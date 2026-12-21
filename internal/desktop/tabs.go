@@ -211,6 +211,14 @@ func (st *ShellState) dispatchTabAction(fn func()) {
 		fn()
 		return
 	}
+	// Only the production PageEditorRuntime can block while evaluating a
+	// synchronous WebView call; keep that off the UI thread. In-memory/test
+	// runtimes finish immediately, so running inline keeps native UI state
+	// deterministic for callers and tests.
+	if _, blocking := rt.(*PageEditorRuntime); !blocking {
+		fn()
+		return
+	}
 	go fn()
 }
 
