@@ -7,6 +7,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/jacktea/gota/internal/app"
 )
 
 // HostShortcutSpec maps a canonical shortcut ID (matching KdocEditor.ignoredShortcuts)
@@ -37,22 +38,67 @@ func HostShortcutIDs() []string {
 
 // ShellState holds the reactive UI state for the Gota desktop shell.
 type ShellState struct {
-	mu              sync.Mutex
-	postFn          func(func())
-	history         []string
+	mu      sync.Mutex
+	postFn  func(func())
+	history []string
+	app     *app.App
+
 	WebView         *ui.Signal[ui.NativeWebView]
 	PaletteOpen     *ui.Signal[bool]
 	LastShortcut    *ui.Signal[string]
 	ShortcutHistory *ui.Signal[[]string]
+
+	// Vault workspace + native tree/trash state.
+	VaultPath         *ui.Signal[string]
+	VaultID           *ui.Signal[string]
+	TreeItems         *ui.Signal[[]TreeItem]
+	TrashItems        *ui.Signal[[]TrashItem]
+	SelectedNodeID    *ui.Signal[string]
+	TrashOpen         *ui.Signal[bool]
+	SettingsOpen      *ui.Signal[bool]
+	NodeActionsOpen   *ui.Signal[bool]
+	VaultPathInput    *ui.Signal[string]
+	NewItemTitle      *ui.Signal[string]
+	NodeTitleInput    *ui.Signal[string]
+	MoveTargetID      *ui.Signal[string]
+	SortOrderInput    *ui.Signal[string]
+	RestoreDialogOpen *ui.Signal[bool]
+	RestorePrompt     *ui.Signal[*RestorePrompt]
+	StatusMessage     *ui.Signal[string]
 }
 
 // NewShellState initializes reactive state for the desktop shell.
 func NewShellState(initialWebView ui.NativeWebView) *ShellState {
+	return NewShellStateWithApp(app.New(), initialWebView)
+}
+
+// NewShellStateWithApp initializes shell state over a supplied application facade.
+func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellState {
+	if a == nil {
+		a = app.New()
+	}
 	return &ShellState{
-		WebView:         ui.NewSignal(initialWebView),
-		PaletteOpen:     ui.NewSignal(false),
-		LastShortcut:    ui.NewSignal("none"),
-		ShortcutHistory: ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		app:               a,
+		WebView:           ui.NewSignal(initialWebView),
+		PaletteOpen:       ui.NewSignal(false),
+		LastShortcut:      ui.NewSignal("none"),
+		ShortcutHistory:   ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		VaultPath:         ui.NewSignal(""),
+		VaultID:           ui.NewSignal(""),
+		TreeItems:         ui.NewSignalFunc([]TreeItem(nil), slices.Equal[[]TreeItem]),
+		TrashItems:        ui.NewSignalFunc([]TrashItem(nil), slices.Equal[[]TrashItem]),
+		SelectedNodeID:    ui.NewSignal(""),
+		TrashOpen:         ui.NewSignal(false),
+		SettingsOpen:      ui.NewSignal(false),
+		NodeActionsOpen:   ui.NewSignal(false),
+		VaultPathInput:    ui.NewSignal(""),
+		NewItemTitle:      ui.NewSignal(""),
+		NodeTitleInput:    ui.NewSignal(""),
+		MoveTargetID:      ui.NewSignal(""),
+		SortOrderInput:    ui.NewSignal(""),
+		RestoreDialogOpen: ui.NewSignal(false),
+		RestorePrompt:     ui.NewSignal[*RestorePrompt](nil),
+		StatusMessage:     ui.NewSignal(""),
 	}
 }
 
@@ -125,16 +171,16 @@ func (b *HostBridge) OnHostShortcut(_ context.Context, shortcut string) string {
 var (
 	shellFill = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 	sidebarSt = s.Of(
-		s.Width(220),
-		s.Padding(16, 12),
-		s.Gap(8),
+		s.Width(240),
+		s.Padding(12, 10),
+		s.Gap(6),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(1),
 		s.BorderColor(s.Palette.Border),
 	)
 	headingSt  = s.Of(s.FontSize(14), s.FontWeight(s.Bold))
 	mutedSt    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	navItemSt  = s.Of(s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Background))
+	navItemSt  = s.Of(s.Padding(6, 8), s.Radius(6), s.Background(s.Palette.Background))
 	mainPaneSt = s.Of(s.Grow(1), s.MinWidth(0), s.Padding(8))
 	webViewSt  = s.Of(s.Grow(1), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 )
@@ -155,6 +201,34 @@ func ShellView(st *ShellState) func() {
 					st.LastShortcut.Set("select:sample-note")
 				})
 				ui.Textf("Host shortcut: %s", st.LastShortcut).Style(mutedSt)
+
+				// Vault workspace controls.
+				ui.Text(st.VaultPath).Style(mutedSt)
+				ui.Text(st.VaultID).Style(mutedSt)
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Button("Vault Settings").Style(navItemSt).OnClick(func() { st.SettingsOpen.Set(true) })
+					ui.Button("Trash").Style(navItemSt).OnClick(func() { st.TrashOpen.Set(true) })
+				})
+
+				// Native directory tree: folder and document rows (Page-as-Folder supported by state).
+				ui.For(st.TreeItems, func(item TreeItem) string { return item.ID }, func(item TreeItem) {
+					rowStyle := s.Of(navItemSt, s.PaddingLeft(float32(8+item.Depth*12)))
+					ui.Button(item.Title).Style(rowStyle).OnClick(func() {
+						st.SelectNode(item.ID)
+					})
+				})
+
+				// Create controls (parent = selected node, or root when nothing selected).
+				ui.TextInput(st.NewItemTitle)
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Button("New Folder").Style(navItemSt).OnClick(st.CreateFolderFromInput)
+					ui.Button("New Document").Style(navItemSt).OnClick(st.CreateDocumentFromInput)
+				})
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Button("Node Actions").Style(navItemSt).OnClick(func() { st.NodeActionsOpen.Set(true) })
+					ui.Button("Delete").Style(navItemSt).OnClick(st.DeleteSelected)
+				})
+				ui.Text(st.StatusMessage).Style(mutedSt)
 				ui.Spacer()
 				ui.Text("Mod-k: Link | Mod-p: Palette").Style(mutedSt)
 			})
@@ -173,6 +247,74 @@ func ShellView(st *ShellState) func() {
 				ui.Text("Routed to native MyGo host UI.").Style(mutedSt)
 				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 					ui.PrimaryButton("Close").OnClick(func() { st.PaletteOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.SettingsOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("Vault Settings").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text("Create a new vault or switch the single active vault directory.").Style(mutedSt)
+				ui.TextInput(st.VaultPathInput)
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.PrimaryButton("Create Vault").OnClick(st.CreateVaultFromInput)
+					ui.Button("Switch Vault").OnClick(st.SwitchVaultFromInput)
+					ui.Button("Close").OnClick(func() { st.SettingsOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.NodeActionsOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("Node Actions").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text("Title").Style(mutedSt)
+				ui.TextInput(st.NodeTitleInput)
+				ui.Text("Parent ID (empty = root)").Style(mutedSt)
+				ui.TextInput(st.MoveTargetID)
+				ui.Text("Sort order").Style(mutedSt)
+				ui.TextInput(st.SortOrderInput)
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.Button("Rename").OnClick(st.RenameSelectedFromInput)
+					ui.Button("Move").OnClick(st.MoveSelectedFromInput)
+					ui.Button("Set Sort").OnClick(st.SortSelectedFromInput)
+					ui.PrimaryButton("Close").OnClick(func() { st.NodeActionsOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.TrashOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("Trash").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text("Deleted nodes stay recoverable for 30 days.").Style(mutedSt)
+				ui.For(st.TrashItems, func(item TrashItem) string { return item.ID }, func(item TrashItem) {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(item.Title)
+						ui.Button("Restore " + item.Title).OnClick(func() {
+							st.RequestRestoreFromTrash(item.ID)
+						})
+					})
+				})
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.Button("Empty Trash").OnClick(st.EmptyTrashFromUI)
+					ui.Button("Purge Expired").OnClick(st.PurgeExpiredTrashFromUI)
+					ui.PrimaryButton("Close").OnClick(func() { st.TrashOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.RestoreDialogOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					prompt := st.RestorePrompt.Get()
+					if prompt == nil {
+						return
+					}
+					ui.Text("Restore from Trash").Style(s.FontSize(16), s.FontWeight(s.Bold))
+					ui.Textf("%s is under deleted parent %s. Choose how to restore.", prompt.NodeTitle, prompt.ParentTitle).Style(mutedSt)
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.PrimaryButton("Restore Ancestors").OnClick(st.ResolveRestoreAncestors)
+						ui.Button("Attach to Root").OnClick(st.ResolveRestoreToRoot)
+					})
 				})
 			})
 		})

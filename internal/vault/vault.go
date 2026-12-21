@@ -1,0 +1,315 @@
+package vault
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// VaultMetaFilename is the synced vault identity file at the vault root.
+	VaultMetaFilename = "vault.json"
+	// DocsDirName is the synced directory holding node envelope files.
+	DocsDirName = "docs"
+	// AssetsDirName is the synced content-addressed attachment directory.
+	AssetsDirName = "assets"
+	// RuntimeDirName is the local-only runtime state directory (never synced).
+	RuntimeDirName = ".vault"
+	// IndexDBFilename is the local SQLite FTS/index database under .vault.
+	IndexDBFilename = "index.db"
+	// SyncStateDBFilename is the local SQLite sync state database under .vault.
+	SyncStateDBFilename = "sync_state.db"
+
+	// CurrentSchemaVersion is the current vault metadata schema version.
+	CurrentSchemaVersion = 1
+	// KDocSchemaVersion is the supported KDoc AST schema version.
+	KDocSchemaVersion = 1
+	// DefaultTrashRetention is the soft-delete retention period before physical purge.
+	DefaultTrashRetention = 30 * 24 * time.Hour
+)
+
+// Meta is the synced vault identity stored in vault.json.
+type Meta struct {
+	VaultID           string    `json:"vault_id"`
+	SchemaVersion     int       `json:"schema_version"`
+	KDocSchemaVersion int       `json:"kdoc_schema_version"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+// Options configures a Vault instance (clock and trash retention are injectable for tests).
+type Options struct {
+	Clock          func() time.Time
+	TrashRetention time.Duration
+}
+
+// Option mutates Vault options.
+type Option func(*Options)
+
+// WithClock injects a deterministic clock for timestamps and retention checks.
+func WithClock(clock func() time.Time) Option {
+	return func(o *Options) {
+		if clock != nil {
+			o.Clock = clock
+		}
+	}
+}
+
+// WithTrashRetention sets the soft-delete retention period before PurgeExpiredTrash deletes nodes.
+func WithTrashRetention(retention time.Duration) Option {
+	return func(o *Options) {
+		if retention > 0 {
+			o.TrashRetention = retention
+		}
+	}
+}
+
+func resolveOptions(opts []Option) Options {
+	o := Options{
+		Clock:          time.Now,
+		TrashRetention: DefaultTrashRetention,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	if o.Clock == nil {
+		o.Clock = time.Now
+	}
+	if o.TrashRetention <= 0 {
+		o.TrashRetention = DefaultTrashRetention
+	}
+	return o
+}
+
+// Vault is a single active vault workspace. All synced files live under the
+// vault root (vault.json, docs/, assets/); all derived/local state lives under
+// .vault/.
+type Vault struct {
+	root      string
+	meta      Meta
+	opts      Options
+	index     *IndexDB
+	syncState *SyncStateDB
+
+	mu sync.RWMutex
+}
+
+// CreateVault creates a new vault at root (creating directories as needed),
+// writes vault.json, and initializes the local runtime zone.
+func CreateVault(ctx context.Context, root string, opts ...Option) (*Vault, error) {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return nil, errors.New("vault: empty vault root")
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("vault: resolve vault root: %w", err)
+	}
+	if err := os.MkdirAll(absRoot, 0o755); err != nil {
+		return nil, fmt.Errorf("vault: create vault root: %w", err)
+	}
+
+	metaPath := filepath.Join(absRoot, VaultMetaFilename)
+	if _, err := os.Stat(metaPath); err == nil {
+		return nil, ErrVaultExists
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("vault: stat vault metadata: %w", err)
+	}
+
+	resolved := resolveOptions(opts)
+	now := resolved.Clock().UTC()
+	vaultID, err := NewID(now)
+	if err != nil {
+		return nil, err
+	}
+	meta := Meta{
+		VaultID:           vaultID,
+		SchemaVersion:     CurrentSchemaVersion,
+		KDocSchemaVersion: KDocSchemaVersion,
+		CreatedAt:         now,
+	}
+	rawMeta, err := CanonicalJSON(meta)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomic(absRoot, metaPath, rawMeta); err != nil {
+		return nil, fmt.Errorf("vault: write vault.json: %w", err)
+	}
+	return openVaultAt(ctx, absRoot, meta, resolved)
+}
+
+// OpenVault opens an existing vault directory and initializes its local runtime zone.
+func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error) {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return nil, errors.New("vault: empty vault root")
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("vault: resolve vault root: %w", err)
+	}
+	info, err := os.Stat(absRoot)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotVault
+		}
+		return nil, fmt.Errorf("vault: stat vault root: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, ErrNotVault
+	}
+	rawMeta, err := os.ReadFile(filepath.Join(absRoot, VaultMetaFilename))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotVault
+		}
+		return nil, fmt.Errorf("vault: read vault.json: %w", err)
+	}
+	var meta Meta
+	if err := json.Unmarshal(rawMeta, &meta); err != nil {
+		return nil, fmt.Errorf("%w: parse vault.json: %v", ErrNotVault, err)
+	}
+	if strings.TrimSpace(meta.VaultID) == "" {
+		return nil, fmt.Errorf("%w: vault.json missing vault_id", ErrNotVault)
+	}
+	if meta.SchemaVersion != CurrentSchemaVersion || meta.KDocSchemaVersion != KDocSchemaVersion {
+		return nil, fmt.Errorf("%w: vault schema %d / kdoc %d", ErrUnsupportedSchema, meta.SchemaVersion, meta.KDocSchemaVersion)
+	}
+	return openVaultAt(ctx, absRoot, meta, resolveOptions(opts))
+}
+
+func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (*Vault, error) {
+	v := &Vault{
+		root: absRoot,
+		meta: meta,
+		opts: opts,
+	}
+	if err := v.ensureLayout(); err != nil {
+		return nil, err
+	}
+	index, err := OpenIndexDB(ctx, filepath.Join(v.RuntimeDir(), IndexDBFilename))
+	if err != nil {
+		return nil, err
+	}
+	v.index = index
+	syncState, err := OpenSyncStateDB(ctx, filepath.Join(v.RuntimeDir(), SyncStateDBFilename))
+	if err != nil {
+		_ = index.Close()
+		return nil, err
+	}
+	v.syncState = syncState
+	return v, nil
+}
+
+func (v *Vault) ensureLayout() error {
+	dirs := []string{
+		v.Root(),
+		v.DocsDir(),
+		v.AssetsDir(),
+		v.RuntimeDir(),
+		filepath.Join(v.RuntimeDir(), "proposals"),
+		filepath.Join(v.RuntimeDir(), "conflicts"),
+		filepath.Join(v.RuntimeDir(), "cache"),
+		filepath.Join(v.RuntimeDir(), "tmp"),
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("vault: create directory %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// Close closes the local runtime databases.
+func (v *Vault) Close() error {
+	if v == nil {
+		return nil
+	}
+	var errs []error
+	if v.syncState != nil {
+		if err := v.syncState.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if v.index != nil {
+		if err := v.index.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Root returns the absolute vault root path.
+func (v *Vault) Root() string { return v.root }
+
+// Meta returns the vault identity metadata.
+func (v *Vault) Meta() Meta { return v.meta }
+
+// DocsDir returns the synced node directory path.
+func (v *Vault) DocsDir() string { return filepath.Join(v.root, DocsDirName) }
+
+// AssetsDir returns the synced content-addressed asset directory path.
+func (v *Vault) AssetsDir() string { return filepath.Join(v.root, AssetsDirName) }
+
+// RuntimeDir returns the local-only runtime directory path (.vault).
+func (v *Vault) RuntimeDir() string { return filepath.Join(v.root, RuntimeDirName) }
+
+// IndexDB returns the local FTS/index database handle.
+func (v *Vault) IndexDB() *IndexDB { return v.index }
+
+// SyncState returns the local sync state database handle.
+func (v *Vault) SyncState() *SyncStateDB { return v.syncState }
+
+func (v *Vault) now() time.Time { return v.opts.Clock().UTC() }
+
+func (v *Vault) nodePath(id string) string {
+	return filepath.Join(v.DocsDir(), NodeFilename(id))
+}
+
+func (v *Vault) tempDir() string {
+	return filepath.Join(v.RuntimeDir(), "tmp")
+}
+
+func writeFileAtomic(tmpDir, target string, data []byte) error {
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(tmpDir, "write-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = os.Remove(tmpName)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpName, target); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}

@@ -30,6 +30,24 @@ func OpenIndexDB(ctx context.Context, dbPath string) (*IndexDB, error) {
 		return nil, fmt.Errorf("vault: create index db dir: %w", err)
 	}
 
+	db, err := openSQLiteDB(ctx, dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("vault: open sqlite index db: %w", err)
+	}
+
+	store := &IndexDB{db: db}
+	if err := store.migrate(ctx); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return store, nil
+}
+
+// openSQLiteDB opens a pure-Go ncruces SQLite database in WAL mode with FTS5 registered.
+func openSQLiteDB(ctx context.Context, dbPath string) (*sql.DB, error) {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		return nil, fmt.Errorf("vault: create sqlite db dir: %w", err)
+	}
 	dsn := (&url.URL{
 		Scheme: "file",
 		Path:   filepath.ToSlash(dbPath),
@@ -39,17 +57,12 @@ func OpenIndexDB(ctx context.Context, dbPath string) (*IndexDB, error) {
 		return fts5.Register(c)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("vault: open sqlite index db: %w", err)
+		return nil, err
 	}
 	// Keep a single writer connection to avoid SQLITE_BUSY under concurrent Go goroutines.
 	db.SetMaxOpenConns(1)
-
-	store := &IndexDB{db: db}
-	if err := store.migrate(ctx); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return store, nil
+	_ = ctx
+	return db, nil
 }
 
 func (s *IndexDB) migrate(ctx context.Context) error {
