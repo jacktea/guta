@@ -6,8 +6,11 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/vault"
 )
+
+type exportMermaidRenderer = export.MermaidRenderer
 
 // ErrNoActiveVault indicates no vault is currently active for the application.
 var ErrNoActiveVault = errors.New("app: no active vault")
@@ -17,6 +20,10 @@ var ErrNoActiveVault = errors.New("app: no active vault")
 type App struct {
 	mu     sync.RWMutex
 	active *vault.Vault
+
+	settingsMu      sync.RWMutex
+	exportSettings  ExportSettings
+	mermaidRenderer exportMermaidRenderer
 }
 
 // New creates an App with no active vault.

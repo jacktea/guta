@@ -29,6 +29,8 @@ var (
 	ErrInvalidTitle = errors.New("vault: title must not be empty")
 	// ErrInvalidID indicates a malformed node ID.
 	ErrInvalidID = errors.New("vault: invalid node id")
+	// ErrIDConflict indicates a caller-supplied node ID is already in use.
+	ErrIDConflict = errors.New("vault: node id already exists")
 	// ErrInvalidDocument indicates a KDoc document failed schema validation.
 	ErrInvalidDocument = errors.New("vault: invalid kdoc document")
 	// ErrNotDocument indicates a document-only operation targeted a folder.
@@ -45,6 +47,10 @@ var (
 	ErrInvalidRestoreStrategy = errors.New("vault: invalid restore strategy")
 	// ErrInvalidAsset indicates an asset upload is empty, oversized, or not a supported image.
 	ErrInvalidAsset = errors.New("vault: invalid asset")
+	// ErrInvalidDrawing indicates an imported drawing snapshot is malformed or unsafe.
+	ErrInvalidDrawing = errors.New("vault: invalid drawing snapshot")
+	// ErrDrawingNotFound indicates no cached snapshot exists for a drawing revision.
+	ErrDrawingNotFound = errors.New("vault: drawing snapshot not found")
 )
 
 // ValidationError carries the KDoc validator issues for an invalid document.

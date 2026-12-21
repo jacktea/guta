@@ -13,6 +13,9 @@ import (
 // CreateNodeInput describes a new folder or document node.
 // For NodeKindDocument, a nil Kdoc creates a minimal valid empty KDoc V1 document.
 type CreateNodeInput struct {
+	// ID optionally supplies a pre-allocated node ID (used by multi-node
+	// imports that must remap cross-document links before writing files).
+	ID        string
 	Kind      NodeKind
 	Title     string
 	ParentID  *string
@@ -103,9 +106,22 @@ func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, erro
 		sortOrder = next
 	}
 
-	id, err := v.newUniqueIDLocked(now)
-	if err != nil {
-		return nil, err
+	id := strings.TrimSpace(in.ID)
+	if id != "" {
+		if !IsValidNodeID(id) {
+			return nil, ErrInvalidID
+		}
+		if _, err := os.Stat(v.nodePath(id)); err == nil {
+			return nil, fmt.Errorf("%w: %q", ErrIDConflict, id)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("vault: check node id: %w", err)
+		}
+	} else {
+		var err error
+		id, err = v.newUniqueIDLocked(now)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	tags := make([]string, 0, len(in.Tags))
