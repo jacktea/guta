@@ -1,0 +1,162 @@
+# Gota
+
+Gota 是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、DocFabric Go 核心包以及 `@docfabric/kdoc-editor-bundle` 构建，当前首期在 macOS 上验证交付。
+
+## 核心特性
+
+- **单 Vault 管理**：本地目录树、节点元信息、双层哈希校验与级联回收站。
+- **桌面编辑体验**：单主 `ui.WebView` 复用多标签页编辑、自动保存与窗口失焦/关闭前刷盘，内容寻址图片资源通过 `mygo://asset/<sha256>` 流式加载。
+- **检索与导航**：SQLite WAL（`ncruces/go-sqlite3`）+ 中英文混合 FTS5 全文搜索、命令面板与文档双向/反向链接，带文件系统监听。
+- **离线导入导出**：支持导入 `.md`/`.markdown`、`.docx`、`.dfpkg`；支持导出 `docx`、`pdf`、`md`、`epub`、`zip`、`dfpkg`。GUI 运行时通过隐藏离屏 WebView 将 Mermaid 渲染为 PNG 嵌入 PDF/DOCX，公式渲染支持本机 `typst` 与内置 `mitex`。
+- **WebDAV 增量同步与冲突处理**：支持 WebDAV 增量拉取/推送、热刷新保护、双层冲突合并以及安全资源 GC。
+- **Proposal 与 AI 协作**：内置 AI 侧边栏（BYOK，支持 OpenAI-Compatible / Ollama 与 Anthropic Messages 流式调用），修改可通过提案（Proposal）差异对比工作流审阅。
+- **MCP 集成**：内置本机 loopback Streamable HTTP 服务（`/mcp`），并提供 `gota mcp` stdio 模式，支持自动代理到 GUI 或 headless 纯 Go 直连 Vault。
+
+## 环境要求
+
+- **Go `1.27.3`**：仓库通过 [go.work](go.work) 与同级目录 `../DocFabric/pkg` 联调，构建前需确保 `../DocFabric/pkg` 存在。
+- **Node.js & `pnpm`**：用于构建前端离线编辑器资源（见 [frontend/package.json](frontend/package.json)）。
+- **可选：`typst`**：导出 PDF/公式编译时使用，程序会自动探测 `PATH`、`/opt/homebrew/bin/typst`、`/usr/local/bin/typst`（Linux 下还会探测 `/usr/bin/typst`）。
+
+## 构建与运行
+
+前端构建产物 `frontend/dist` 会通过 `go:embed` 嵌入到 Go 二进制（见 [frontend/embed.go](frontend/embed.go)），因此首次编译或前端变更后需先构建前端。
+
+```bash
+# 1. 构建前端资源
+cd frontend && pnpm install --offline && pnpm build && cd ..
+
+# 2. 纯 Go 无 CGO 构建二进制
+CGO_ENABLED=0 go build -o gota ./cmd/gota
+
+# 3. 启动桌面客户端
+# 自动打开上次记录的 Vault，并启动本机 MCP Streamable HTTP 服务
+./gota
+
+# 4. 可选：运行 macOS 桌面核心技术尖刺验证后退出
+./gota --spike-verify
+```
+
+## 测试与检查
+
+```bash
+# Go 单元测试（无 CGO）
+CGO_ENABLED=0 go test ./...
+
+# 前端类型检查与测试
+cd frontend && pnpm typecheck && pnpm test
+```
+
+## 常用快捷键
+
+以下宿主快捷键由 Go 桌面外壳接管，其余编辑快捷键保留在编辑器内（见 [internal/desktop/shell.go](internal/desktop/shell.go)）：
+
+| 快捷键 | 功能 |
+| :--- | :--- |
+| `Cmd+P`（`Mod-p`） | 打开命令面板 |
+| `Cmd+S`（`Mod-s`） | 保存/刷盘当前标签 |
+| `Cmd+W`（`Mod-w`） | 关闭当前标签 |
+| `Cmd+T`（`Mod-t`） | 新建/打开标签 |
+| `Cmd+Shift+F`（`Mod-Shift-f`） | 全局搜索 |
+
+## MCP 接入
+
+Gota 提供统一的 MCP 工具注册表（协议版本 `2025-03-26`），支持两种传输方式：
+
+### 1. Stdio 模式（推荐给外部 Agent）
+
+```bash
+./gota mcp
+```
+
+- **在线代理**：若 GUI 正在运行，会自动探测 `runtime/mcp-runtime.json`，携带 Bearer token 代理请求到本机 `/mcp`。
+- **离线 headless**：若 GUI 未运行，会以纯 Go 模式打开 Vault（优先级：`GOTA_VAULT_PATH` → `active-vault.json` → 描述文件中的 `vault_root`）。此时界面相关工具（`ui_open_doc`、`ui_open_diff`）会返回 `ui_unavailable`；导出 PDF/DOCX 时若包含 Mermaid 图表，会在结果中返回 `mermaid_degraded` 与 `mermaid_guidance` 降级提示。
+
+MCP 客户端配置示例：
+
+```json
+{
+  "mcpServers": {
+    "gota": {
+      "command": "/path/to/gota",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### 2. Streamable HTTP 模式
+
+GUI 启动后自动监听本机 loopback `/mcp`，具体地址、端口与 Bearer token 可在本地运行时目录的 `mcp-runtime.json` 中读取（文件权限 `0600`）。
+
+### 已注册工具（15 个）
+
+| 分类 | 工具名 | 说明 |
+| :--- | :--- | :--- |
+| 检索与读取 | `vault_list_tree` | 列出 Vault 目录树 |
+| | `vault_search` | 混合 FTS5 全文搜索 |
+| | `doc_get_links` | 查询文档出链/反向链接 |
+| | `doc_read` | 读取文档内容与块结构 |
+| 写入与传输 | `doc_create` | 创建新文档 |
+| | `doc_update_meta` | 更新文档元信息 |
+| | `doc_patch_blocks` | 按块提交补丁/修改 |
+| | `doc_import` | 离线导入 `.docx`、`.md`/`.markdown`、`.dfpkg` |
+| | `doc_export` | 离线导出为 `docx`、`pdf`、`md`、`epub`、`zip`、`dfpkg` |
+| 提案工作流 | `proposal_list` | 列出待处理/历史提案 |
+| | `proposal_resolve` | 采纳或拒绝提案 |
+| 同步 | `sync_status` | 查看 WebDAV 同步状态 |
+| | `sync_trigger` | 手动触发同步 |
+| 桌面界面 | `ui_open_doc` | 在 GUI 中打开指定文档 |
+| | `ui_open_diff` | 在 GUI 中打开差异审阅视图 |
+
+## 内置 AI 侧边栏（BYOK）
+
+- 支持两类协议（见 [internal/llm/settings.go](internal/llm/settings.go)）：
+  - `openai_compatible`（兼容 OpenAI、本地 Ollama 等，默认 `https://api.openai.com/v1`）
+  - `anthropic`（Anthropic Messages API，默认 `https://api.anthropic.com`）
+- API Key 仅保存在系统钥匙串（macOS Keychain），配置文件 `ai-settings.json` 中只持久化 `secret_ref` 引用名。
+
+## 本地配置、密钥与环境变量
+
+以下文件均存放在本机应用支持目录中（如 macOS 下 `~/Library/Application Support/gota`），**不会写入同步 Vault 目录**：
+
+| 文件 | 用途 |
+| :--- | :--- |
+| `active-vault.json` | 记录当前激活的 Vault 路径，供 GUI 启动与 headless `gota mcp` 复用 |
+| `runtime/mcp-runtime.json` | 运行中 GUI 的 MCP HTTP 端口、URL、PID、Token 与 `vault_root` |
+| `runtime/mcp-token` | 持久化的 256-bit Bearer token（权限 `0600`） |
+| `runtime/ai-settings.json` | 内置 AI 侧边栏 Provider 列表与 `auto_apply` 设置（不含明文 Key） |
+
+WebDAV 密码与 AI Provider API Key 统一存储在系统钥匙串（macOS Keychain；非 macOS 环境目前使用内存存储）。
+
+支持的环境变量：
+
+| 变量名 | 说明 |
+| :--- | :--- |
+| `GOTA_APP_SUPPORT_DIR` | 覆盖本地应用支持目录 |
+| `GOTA_RUNTIME_DIR` | 覆盖运行时目录（默认 `<APP_SUPPORT_DIR>/runtime`） |
+| `GOTA_VAULT_PATH` | 在 headless `gota mcp` 模式下显式指定 Vault 路径 |
+
+## 目录结构
+
+```text
+cmd/gota/           桌面端与 `gota mcp` CLI 入口
+frontend/           React + Vite 前端壳与 @docfabric/kdoc-editor-bundle 集成
+internal/app/       核心应用服务（导入导出、同步、冲突合并、Proposal、GC）
+internal/desktop/   mygo 桌面外壳、WebView 桥接、协议处理、离屏 Mermaid 与 AI UI
+internal/vault/     单 Vault 存储、树、资源、回收站、SQLite FTS5 索引与监听
+internal/websync/   WebDAV 同步引擎、时钟与冲突检测
+internal/mcp/       MCP 协议实现（Streamable HTTP、stdio 代理/headless 与工具注册表）
+internal/agent/     内置 AI Agent 服务与工具调用编排
+internal/llm/       OpenAI-Compatible / Anthropic 流式客户端与本地配置
+internal/export/    Mermaid 与 Typst/mitex 导出管线
+internal/secretstore/ 系统钥匙串凭证存储抽象
+internal/platform/  跨平台目录、active-vault 与 Typst/字体环境探测
+docs/               架构设计与开发规范文档
+```
+
+## 相关文档
+
+- [架构与设计文档](docs/architecture-and-design.md)
+- [DocFabric 重构规范](docs/docfabric-refactoring-spec.md)
+- [Agent 指南](AGENTS.md)
