@@ -38,7 +38,10 @@ func (v *Vault) WriteRemoteNode(ctx context.Context, node *Node, etag string, re
 
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if err := writeFileAtomic(v.tempDir(), v.nodePath(node.ID), sealed); err != nil {
+	path := v.nodePath(node.ID)
+	v.noteSelfWrite(path, SumSHA256Hex(sealed))
+	if err := writeFileAtomic(v.tempDir(), path, sealed); err != nil {
+		v.clearSelfWrite(path)
 		return fmt.Errorf("vault: write remote node %s: %w", node.ID, err)
 	}
 	now := v.now()
@@ -55,7 +58,10 @@ func (v *Vault) WriteRemoteNode(ctx context.Context, node *Node, etag string, re
 		RemoteModTime:        remoteMod,
 		LastSyncedAt:         &now,
 	}
-	return v.syncState.Upsert(ctx, rec)
+	if err := v.syncState.Upsert(ctx, rec); err != nil {
+		return err
+	}
+	return v.syncNodeIndexLocked(ctx, node)
 }
 
 // MarkNodeSynced refreshes the sync watermark for a local node and clears
@@ -105,8 +111,13 @@ func (v *Vault) RemoveLocalNode(ctx context.Context, id string) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if err := os.Remove(v.nodePath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	path := v.nodePath(id)
+	v.noteSelfDelete(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("vault: remove node file %s: %w", id, err)
+	}
+	if err := v.deleteNodeIndexLocked(ctx, id); err != nil {
+		return err
 	}
 	return v.syncState.Delete(ctx, id)
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
@@ -18,6 +19,7 @@ import (
 // IndexDB wraps the local SQLite WAL index database using pure-Go ncruces/go-sqlite3.
 type IndexDB struct {
 	db *sql.DB
+	mu sync.Mutex
 }
 
 // OpenIndexDB opens (or creates) the SQLite index database at dbPath in WAL mode
@@ -54,7 +56,9 @@ func openSQLiteDB(ctx context.Context, dbPath string) (*sql.DB, error) {
 	}).String() + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)"
 
 	db, err := driver.Open(dsn, func(c *sqlite3.Conn) error {
-		return fts5.Register(c)
+		return fts5.RegisterCustom(c, func(a *fts5.API) error {
+			return a.CreateTokenizer(mixedTokenizerName, newMixedTokenizer)
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -80,6 +84,81 @@ CREATE TABLE IF NOT EXISTS assets (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_assets_media_type ON assets(media_type);
+CREATE TABLE IF NOT EXISTS indexed_docs (
+	doc_id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	title TEXT NOT NULL,
+	parent_id TEXT,
+	sort_order INTEGER NOT NULL DEFAULT 0,
+	rev INTEGER NOT NULL DEFAULT 0,
+	content_hash TEXT NOT NULL DEFAULT '',
+	tags_json TEXT NOT NULL DEFAULT '[]',
+	updated_at TEXT NOT NULL DEFAULT '',
+	deleted_at TEXT
+);
+CREATE TABLE IF NOT EXISTS doc_blocks (
+	doc_id TEXT NOT NULL,
+	block_id TEXT NOT NULL,
+	top_level_block_id TEXT NOT NULL,
+	block_type TEXT NOT NULL,
+	heading_level INTEGER NOT NULL DEFAULT 0,
+	ordinal INTEGER NOT NULL DEFAULT 0,
+	text TEXT NOT NULL,
+	PRIMARY KEY (doc_id, block_id)
+);
+CREATE INDEX IF NOT EXISTS idx_doc_blocks_doc ON doc_blocks(doc_id, ordinal);
+CREATE TABLE IF NOT EXISTS headings (
+	doc_id TEXT NOT NULL,
+	block_id TEXT NOT NULL,
+	level INTEGER NOT NULL DEFAULT 0,
+	text TEXT NOT NULL,
+	ordinal INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (doc_id, block_id)
+);
+CREATE TABLE IF NOT EXISTS doc_links (
+	source_doc_id TEXT NOT NULL,
+	occurrence_id TEXT NOT NULL DEFAULT '',
+	source_block_id TEXT NOT NULL DEFAULT '',
+	target_doc_id TEXT NOT NULL,
+	target_block_id TEXT NOT NULL DEFAULT '',
+	ordinal INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_doc_links_source ON doc_links(source_doc_id, ordinal);
+CREATE INDEX IF NOT EXISTS idx_doc_links_target ON doc_links(target_doc_id);
+CREATE TABLE IF NOT EXISTS doc_tags (
+	doc_id TEXT NOT NULL,
+	tag TEXT NOT NULL,
+	PRIMARY KEY (doc_id, tag)
+);
+CREATE INDEX IF NOT EXISTS idx_doc_tags_tag ON doc_tags(tag);
+CREATE TABLE IF NOT EXISTS asset_refs (
+	doc_id TEXT NOT NULL,
+	asset_id TEXT NOT NULL,
+	PRIMARY KEY (doc_id, asset_id)
+);
+CREATE INDEX IF NOT EXISTS idx_asset_refs_asset ON asset_refs(asset_id);
+CREATE TABLE IF NOT EXISTS drawing_refs (
+	doc_id TEXT NOT NULL,
+	drawing_id TEXT NOT NULL,
+	version INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (doc_id, drawing_id, version)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS fts_docs USING fts5(
+	doc_id UNINDEXED,
+	title,
+	tags,
+	tokenize='gota_mixed'
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS fts_blocks USING fts5(
+	doc_id UNINDEXED,
+	block_id UNINDEXED,
+	top_level_block_id UNINDEXED,
+	block_type UNINDEXED,
+	heading_level UNINDEXED,
+	ordinal UNINDEXED,
+	text,
+	tokenize='gota_mixed'
+);
 `
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("vault: migrate index schema: %w", err)

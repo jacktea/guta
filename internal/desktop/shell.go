@@ -86,6 +86,11 @@ type ShellState struct {
 	Tabs        *ui.Signal[[]TabInfo]
 	ActiveTabID *ui.Signal[string]
 
+	// Global command palette / vault search state.
+	PaletteQuery   *ui.Signal[string]
+	PaletteResults *ui.Signal[[]vault.SearchResult]
+	PaletteStatus  *ui.Signal[string]
+
 	// WebDAV settings and sync status/conflict indicators.
 	WebDAVURLInput      *ui.Signal[string]
 	WebDAVUsernameInput *ui.Signal[string]
@@ -107,6 +112,28 @@ type ShellState struct {
 	autosaveGen   uint64
 	autosaveDocID string
 	flushMu       sync.Mutex
+
+	watcherMu       sync.Mutex
+	watcher         *vault.Watcher
+	watcherDebounce time.Duration
+	watcherWarnings []vault.ExternalWarning
+}
+
+func searchResultsEqual(a, b []vault.SearchResult) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.DocID != y.DocID || x.Title != y.Title || x.MatchType != y.MatchType ||
+			x.BlockID != y.BlockID || x.TopLevelBlockID != y.TopLevelBlockID ||
+			x.BlockType != y.BlockType || x.HeadingLevel != y.HeadingLevel ||
+			x.Snippet != y.Snippet || x.PlainSnippet != y.PlainSnippet ||
+			x.Score != y.Score || !slices.Equal(x.Tags, y.Tags) {
+			return false
+		}
+	}
+	return true
 }
 
 // NewShellState initializes reactive state for the desktop shell.
@@ -152,7 +179,11 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		TypstDownloadURL:    ui.NewSignal(export.TypstDownloadURL),
 		Tabs:                ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
 		ActiveTabID:         ui.NewSignal(""),
+		PaletteQuery:        ui.NewSignal(""),
+		PaletteResults:      ui.NewSignalFunc([]vault.SearchResult(nil), searchResultsEqual),
+		PaletteStatus:       ui.NewSignal(""),
 		autosaveDelay:       DefaultAutosaveDelay,
+		watcherDebounce:     DefaultWatcherDebounce,
 		WebDAVURLInput:      ui.NewSignal(""),
 		WebDAVUsernameInput: ui.NewSignal(""),
 		WebDAVPasswordInput: ui.NewSignal(""),
@@ -231,6 +262,10 @@ func (st *ShellState) TriggerShortcut(shortcut string) {
 	}
 
 	switch shortcut {
+	case "Mod-p":
+		if st.app != nil && st.app.ActiveVault() != nil {
+			_, _ = st.SearchPalette(context.Background(), st.PaletteQuery.Peek())
+		}
 	case "Mod-w":
 		st.dispatchTabAction(func() {
 			_, _ = st.CloseActiveTab(context.Background())
@@ -305,6 +340,9 @@ func ShellView(st *ShellState) func() {
 		ui.Row().Style(shellFill).Children(func() {
 			ui.Column().Style(sidebarSt).Children(func() {
 				ui.Text("Gota Vault").Style(headingSt)
+				ui.Button("Search (Mod-p)").Style(navItemSt).OnClick(func() {
+					st.OpenPalette()
+				})
 				ui.Button("Sample Note").Style(navItemSt).OnClick(func() {
 					st.LastShortcut.Set("select:sample-note")
 				})
@@ -402,7 +440,25 @@ func ShellView(st *ShellState) func() {
 				st.TriggerShortcut("Mod-p")
 			}).Children(func() {
 				ui.Text("Command Palette (Mod-p)").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Routed to native MyGo host UI.").Style(mutedSt)
+				ui.TextInput(st.PaletteQuery).OnChange(st.PaletteQueryChanged)
+				ui.Text(st.PaletteStatus).Style(mutedSt)
+				ui.For(st.PaletteResults, func(result vault.SearchResult) string {
+					return result.MatchType + ":" + result.DocID + ":" + result.BlockID
+				}, func(result vault.SearchResult) {
+					label := result.Title
+					if result.PlainSnippet != "" && result.PlainSnippet != result.Title {
+						label = label + " — " + result.PlainSnippet
+					}
+					ui.Button(label).Style(navItemSt).OnClick(func() {
+						r := result
+						st.dispatchTabAction(func() {
+							_ = st.OpenSearchResult(context.Background(), r)
+						})
+					})
+					if result.BlockID != "" {
+						ui.Text("block: " + result.BlockID + " · top: " + result.TopLevelBlockID).Style(mutedSt)
+					}
+				})
 				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 					ui.PrimaryButton("Close").OnClick(func() { st.PaletteOpen.Set(false) })
 				})

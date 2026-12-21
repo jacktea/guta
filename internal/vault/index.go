@@ -1,0 +1,430 @@
+package vault
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jacktea/DocFabric/pkg/kdoc"
+)
+
+// documentIndex is the complete derived FTS/backlink payload for one node.
+type documentIndex struct {
+	DocID       string
+	Kind        NodeKind
+	Title       string
+	ParentID    *string
+	SortOrder   int64
+	Rev         int64
+	ContentHash string
+	UpdatedAt   time.Time
+	Tags        []string
+	Blocks      []kdoc.ExtractedBlock
+	Headings    []kdoc.HeadingItem
+	DocLinks    []kdoc.DocumentLinkRef
+	AssetIDs    []string
+	DrawingRefs []kdoc.DrawingRef
+}
+
+func normalizeTags(tags []string) []string {
+	if len(tags) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]struct{}, len(tags))
+	out := make([]string, 0, len(tags))
+	for _, raw := range tags {
+		tag := strings.TrimSpace(raw)
+		if tag == "" {
+			continue
+		}
+		if _, ok := seen[tag]; ok {
+			continue
+		}
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+	}
+	return out
+}
+
+func buildDocumentIndex(node *Node) documentIndex {
+	out := documentIndex{
+		DocID:       node.ID,
+		Kind:        node.Kind,
+		Title:       node.Title,
+		ParentID:    node.ParentID,
+		SortOrder:   node.SortOrder,
+		Rev:         node.Rev,
+		ContentHash: node.ContentHash,
+		UpdatedAt:   node.UpdatedAt,
+		Tags:        normalizeTags(node.Tags),
+	}
+	if node.Kind == NodeKindDocument && node.Kdoc != nil {
+		extracted := kdoc.ExtractIndex(node.Kdoc)
+		out.Blocks = extracted.Blocks
+		out.Headings = extracted.Headings
+		out.DocLinks = extracted.DocLinks
+		out.AssetIDs = extracted.AssetIDs
+		out.DrawingRefs = extracted.DrawingRefs
+	}
+	return out
+}
+
+func (v *Vault) syncNodeIndexLocked(ctx context.Context, node *Node) error {
+	if v == nil || v.index == nil || node == nil {
+		return nil
+	}
+	if node.IsDeleted() {
+		return v.index.DeleteDocumentIndex(ctx, node.ID)
+	}
+	idx := buildDocumentIndex(node)
+	return v.index.UpsertDocumentIndex(ctx, idx)
+}
+
+func (v *Vault) deleteNodeIndexLocked(ctx context.Context, id string) error {
+	if v == nil || v.index == nil {
+		return nil
+	}
+	return v.index.DeleteDocumentIndex(ctx, id)
+}
+
+func insertDocumentIndexTx(ctx context.Context, tx *sql.Tx, idx documentIndex) error {
+	deleteDocumentIndexTx(ctx, tx, idx.DocID)
+
+	tags := normalizeTags(idx.Tags)
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return fmt.Errorf("vault: encode tags: %w", err)
+	}
+	parentID := any(nil)
+	if idx.ParentID != nil {
+		parentID = *idx.ParentID
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO indexed_docs (doc_id, kind, title, parent_id, sort_order, rev, content_hash, tags_json, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, idx.DocID, string(idx.Kind), idx.Title, parentID, idx.SortOrder, idx.Rev, idx.ContentHash, string(tagsJSON), idx.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
+		return fmt.Errorf("vault: insert indexed doc %s: %w", idx.DocID, err)
+	}
+	for _, tag := range tags {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO doc_tags (doc_id, tag) VALUES (?, ?)`, idx.DocID, tag); err != nil {
+			return fmt.Errorf("vault: insert doc tag: %w", err)
+		}
+	}
+	if idx.Kind != NodeKindDocument {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fts_docs (doc_id, title, tags) VALUES (?, ?, ?)`, idx.DocID, idx.Title, strings.Join(tags, " ")); err != nil {
+		return fmt.Errorf("vault: insert fts doc %s: %w", idx.DocID, err)
+	}
+	for ordinal, block := range idx.Blocks {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO doc_blocks (doc_id, block_id, top_level_block_id, block_type, heading_level, ordinal, text)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, idx.DocID, block.BlockID, block.TopLevelBlockID, block.BlockType, block.HeadingLevel, ordinal, block.Text); err != nil {
+			return fmt.Errorf("vault: insert doc block %s/%s: %w", idx.DocID, block.BlockID, err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO fts_blocks (doc_id, block_id, top_level_block_id, block_type, heading_level, ordinal, text)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, idx.DocID, block.BlockID, block.TopLevelBlockID, block.BlockType, block.HeadingLevel, ordinal, block.Text); err != nil {
+			return fmt.Errorf("vault: insert fts block %s/%s: %w", idx.DocID, block.BlockID, err)
+		}
+	}
+	for ordinal, heading := range idx.Headings {
+		if _, err := tx.ExecContext(ctx, `
+INSERT OR REPLACE INTO headings (doc_id, block_id, level, text, ordinal) VALUES (?, ?, ?, ?, ?)`, idx.DocID, heading.BlockID, heading.Level, heading.Text, ordinal); err != nil {
+			return fmt.Errorf("vault: insert heading %s/%s: %w", idx.DocID, heading.BlockID, err)
+		}
+	}
+	for ordinal, link := range idx.DocLinks {
+		if link.DocumentID == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO doc_links (source_doc_id, occurrence_id, source_block_id, target_doc_id, target_block_id, ordinal)
+VALUES (?, ?, ?, ?, ?, ?)`, idx.DocID, link.OccurrenceID, link.SourceBlockID, link.DocumentID, link.BlockID, ordinal); err != nil {
+			return fmt.Errorf("vault: insert doc link: %w", err)
+		}
+	}
+	for _, assetID := range idx.AssetIDs {
+		if assetID == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO asset_refs (doc_id, asset_id) VALUES (?, ?)`, idx.DocID, assetID); err != nil {
+			return fmt.Errorf("vault: insert asset ref: %w", err)
+		}
+	}
+	for _, drawing := range idx.DrawingRefs {
+		if drawing.DrawingID == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO drawing_refs (doc_id, drawing_id, version) VALUES (?, ?, ?)`, idx.DocID, drawing.DrawingID, drawing.Version); err != nil {
+			return fmt.Errorf("vault: insert drawing ref: %w", err)
+		}
+	}
+	return nil
+}
+
+func deleteDocumentIndexTx(ctx context.Context, tx *sql.Tx, docID string) error {
+	stmts := []string{
+		`DELETE FROM fts_docs WHERE doc_id = ?`,
+		`DELETE FROM fts_blocks WHERE doc_id = ?`,
+		`DELETE FROM doc_blocks WHERE doc_id = ?`,
+		`DELETE FROM headings WHERE doc_id = ?`,
+		`DELETE FROM doc_links WHERE source_doc_id = ?`,
+		`DELETE FROM doc_tags WHERE doc_id = ?`,
+		`DELETE FROM asset_refs WHERE doc_id = ?`,
+		`DELETE FROM drawing_refs WHERE doc_id = ?`,
+		`DELETE FROM indexed_docs WHERE doc_id = ?`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.ExecContext(ctx, stmt, docID); err != nil {
+			return fmt.Errorf("vault: delete index for %s: %w", docID, err)
+		}
+	}
+	return nil
+}
+
+// UpsertDocumentIndex atomically replaces all derived rows for one node.
+func (s *IndexDB) UpsertDocumentIndex(ctx context.Context, idx documentIndex) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("vault: begin index upsert: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := insertDocumentIndexTx(ctx, tx, idx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("vault: commit index upsert: %w", err)
+	}
+	return nil
+}
+
+// DeleteDocumentIndex removes all derived rows for one node.
+func (s *IndexDB) DeleteDocumentIndex(ctx context.Context, docID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("vault: begin index delete: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := deleteDocumentIndexTx(ctx, tx, docID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("vault: commit index delete: %w", err)
+	}
+	return nil
+}
+
+// rebuildIndex atomically clears and repopulates the derived index in a
+// deterministic order (doc ID, then ExtractIndex document order).
+func (s *IndexDB) rebuildIndex(ctx context.Context, docs []documentIndex) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sorted := make([]documentIndex, len(docs))
+	copy(sorted, docs)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].DocID < sorted[j].DocID })
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("vault: begin index rebuild: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{
+		`DELETE FROM fts_docs`,
+		`DELETE FROM fts_blocks`,
+		`DELETE FROM doc_blocks`,
+		`DELETE FROM headings`,
+		`DELETE FROM doc_links`,
+		`DELETE FROM doc_tags`,
+		`DELETE FROM asset_refs`,
+		`DELETE FROM drawing_refs`,
+		`DELETE FROM indexed_docs`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("vault: clear index: %w", err)
+		}
+	}
+	for _, doc := range sorted {
+		if err := insertDocumentIndexTx(ctx, tx, doc); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO vault_meta (key, value) VALUES ('index_built', '1')
+ON CONFLICT(key) DO UPDATE SET value = excluded.value`); err != nil {
+		return fmt.Errorf("vault: mark index built: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("vault: commit index rebuild: %w", err)
+	}
+	return nil
+}
+
+// normalizeNodeForIndex validates an envelope and returns a copy with
+// normalized arrays, recomputed content_hash, and deterministic metadata.
+// When bumpFrom >= 0 and the incoming rev is not greater than bumpFrom, the rev
+// is bumped to bumpFrom+1; otherwise a positive envelope rev is respected.
+func normalizeNodeForIndex(node *Node, bumpFrom int64, bump bool, now time.Time) (*Node, error) {
+	if node == nil {
+		return nil, fmt.Errorf("vault: nil node")
+	}
+	if !IsValidNodeID(node.ID) {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidID, node.ID)
+	}
+	title := strings.TrimSpace(node.Title)
+	if title == "" {
+		return nil, ErrInvalidTitle
+	}
+	cp := *node
+	cp.Title = title
+	cp.Tags = normalizeTags(node.Tags)
+	switch node.Kind {
+	case NodeKindFolder:
+		if node.Kdoc != nil {
+			return nil, ErrFolderHasContent
+		}
+		cp.ContentHash = ""
+	case NodeKindDocument:
+		if node.Kdoc == nil {
+			return nil, fmt.Errorf("%w: document %s missing kdoc", ErrInvalidDocument, node.ID)
+		}
+		normalized, err := NormalizeKDoc(node.Kdoc)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidateKDoc(normalized); err != nil {
+			return nil, err
+		}
+		hash, err := ContentHash(normalized)
+		if err != nil {
+			return nil, err
+		}
+		cp.Kdoc = normalized
+		cp.ContentHash = hash
+	default:
+		return nil, ErrInvalidKind
+	}
+	if bump {
+		if cp.Rev <= bumpFrom {
+			cp.Rev = bumpFrom + 1
+		}
+	}
+	if cp.Rev <= 0 {
+		cp.Rev = 1
+	}
+	if cp.CreatedAt.IsZero() {
+		cp.CreatedAt = now.UTC()
+	}
+	if cp.UpdatedAt.IsZero() {
+		cp.UpdatedAt = cp.CreatedAt
+	}
+	return &cp, nil
+}
+
+// reconcileIndexLocked rebuilds the derived index deterministically from all
+// valid, non-deleted node files on disk. Invalid files are skipped safely.
+func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
+	entries, err := os.ReadDir(v.DocsDir())
+	if err != nil {
+		if os.IsNotExist(err) {
+			entries = nil
+		} else {
+			return fmt.Errorf("vault: read docs dir: %w", err)
+		}
+	}
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(name, NodeFileSuffix) {
+			continue
+		}
+		id := strings.TrimSuffix(name, NodeFileSuffix)
+		if !IsValidNodeID(id) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	now := v.now()
+	docs := make([]documentIndex, 0, len(ids))
+	for _, id := range ids {
+		raw, err := os.ReadFile(v.nodePath(id))
+		if err != nil {
+			continue
+		}
+		var node Node
+		if err := json.Unmarshal(raw, &node); err != nil {
+			continue
+		}
+		if node.ID != id {
+			continue
+		}
+		normalized, err := normalizeNodeForIndex(&node, 0, false, now)
+		if err != nil {
+			continue
+		}
+		if normalized.IsDeleted() {
+			continue
+		}
+		docs = append(docs, buildDocumentIndex(normalized))
+	}
+	return v.index.rebuildIndex(ctx, docs)
+}
+
+func (s *IndexDB) indexedRev(ctx context.Context, docID string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rev int64
+	err := s.db.QueryRowContext(ctx, `SELECT rev FROM indexed_docs WHERE doc_id = ?`, docID).Scan(&rev)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("vault: lookup indexed rev: %w", err)
+	}
+	return rev, nil
+}
+
+func (s *IndexDB) indexedDocIDs(ctx context.Context) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.QueryContext(ctx, `SELECT doc_id FROM indexed_docs ORDER BY doc_id`)
+	if err != nil {
+		return nil, fmt.Errorf("vault: list indexed docs: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("vault: scan indexed doc id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("vault: iterate indexed doc ids: %w", err)
+	}
+	return ids, nil
+}
+
+// RebuildIndex deterministically rebuilds the local FTS/backlink index from
+// every valid node file in the active vault.
+func (v *Vault) RebuildIndex(ctx context.Context) error {
+	if v == nil {
+		return nil
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.reconcileIndexLocked(ctx)
+}

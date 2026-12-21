@@ -169,6 +169,49 @@ return true;
 	return nil
 }
 
+// RefreshDocument hot-refreshes the active editor document after an external
+// disk update without adding to history or emitting a save loop.
+func (r *PageEditorRuntime) RefreshDocument(ctx context.Context, doc ActiveDocument) error {
+	payload, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("desktop: encode refresh document: %w", err)
+	}
+	raw, err := r.eval(ctx, fmt.Sprintf(`
+const host = window.__gotaHost;
+if (!host || typeof host.refreshHostDocument !== "function") {
+  throw new Error("gota editor host bridge does not support hot refresh");
+}
+return host.refreshHostDocument(%s);
+`, payload))
+	if err != nil {
+		return fmt.Errorf("desktop: refresh active document: %w", err)
+	}
+	if ok, isBool := raw.(bool); isBool && !ok {
+		return errors.New("desktop: editor host rejected hot refresh")
+	}
+	return nil
+}
+
+// ScrollToBlock asks the frontend editor handle to scroll and highlight a block.
+func (r *PageEditorRuntime) ScrollToBlock(ctx context.Context, blockID string, highlightMs int) (bool, error) {
+	idJSON, err := json.Marshal(blockID)
+	if err != nil {
+		return false, fmt.Errorf("desktop: encode block id: %w", err)
+	}
+	raw, err := r.eval(ctx, fmt.Sprintf(`
+const host = window.__gotaHost;
+if (!host || typeof host.scrollToBlock !== "function") return false;
+return host.scrollToBlock(%s, { highlightMs: %d });
+`, idJSON, highlightMs))
+	if err != nil {
+		return false, fmt.Errorf("desktop: scroll to block: %w", err)
+	}
+	if ok, isBool := raw.(bool); isBool {
+		return ok, nil
+	}
+	return false, nil
+}
+
 // Clear tells the frontend no document is active in the reused editor.
 func (r *PageEditorRuntime) Clear(ctx context.Context) error {
 	if _, err := r.eval(ctx, `

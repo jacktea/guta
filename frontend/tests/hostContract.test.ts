@@ -25,6 +25,13 @@ import {
   type EditorHandleLike,
 } from "../src/editorHost.ts";
 import { App } from "../src/editorApp.ts";
+import {
+  collectDocumentLinkMarks,
+  collectOrdinaryLinkHrefs,
+  findDoubleBracketEnd,
+  insertDocumentLinkIntoKDoc,
+  replaceTriggerTextKeepingMarks,
+} from "../src/documentLinkPicker.ts";
 
 let win: Window;
 
@@ -841,6 +848,514 @@ test("App renders imported drawingBlock snapshot preview and unavailable placeho
       (missingFigure.textContent ?? "").includes("画板内容不可用"),
       `expected drawing unavailable placeholder, got ${missingFigure.textContent}`,
     );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+test("editor host controller hot refresh preserves selection and scrollToBlock forwards highlight options", () => {
+  const docA = createSpikeSampleDocument("a".repeat(64));
+  const docB = {
+    ...docA,
+    content: [
+      {
+        type: "paragraph" as const,
+        id: "p-refresh",
+        content: [{ type: "text" as const, text: "Externally updated" }],
+      },
+    ],
+  };
+  let liveKdoc: unknown = docA;
+  const replaced: Array<{ next: unknown; options: unknown }> = [];
+  const scrollCalls: Array<{ blockId: string; options: unknown }> = [];
+  const fakeEditor: EditorHandleLike = {
+    getKdoc: () => liveKdoc,
+    replaceDocument: (next, options) => {
+      replaced.push({ next, options });
+      liveKdoc = next;
+      return true;
+    },
+    scrollToBlock: (blockId, options) => {
+      scrollCalls.push({ blockId, options });
+      return true;
+    },
+  };
+  const controller = createEditorHostController({
+    getEditor: () => fakeEditor,
+    getScrollTop: () => 0,
+    setScrollTop: () => undefined,
+  });
+  controller.applyHostDocument({
+    has_document: true,
+    tab_id: "tab-a",
+    doc_id: "doc-a",
+    title: "Alpha",
+    view_mode: "editor",
+    scroll_top: 40,
+    rev: 1,
+    content_hash: "sha256:alpha",
+    kdoc: docA as unknown as Record<string, unknown>,
+  });
+  replaced.length = 0;
+
+  assert.equal(
+    controller.refreshHostDocument({
+      has_document: true,
+      tab_id: "tab-a",
+      doc_id: "doc-a",
+      title: "Alpha v2",
+      view_mode: "editor",
+      scroll_top: 0,
+      rev: 2,
+      content_hash: "sha256:alpha2",
+      kdoc: docB as unknown as Record<string, unknown>,
+    }),
+    true,
+  );
+  assert.equal(replaced.length, 1);
+  assert.deepEqual(replaced[0].options, {
+    preserveSelection: true,
+    addToHistory: false,
+    emitUpdate: false,
+  });
+  assert.equal(controller.getSnapshot().rev, 2);
+  assert.equal(controller.getSnapshot().title, "Alpha v2");
+  assert.equal(controller.getSnapshot().dirty, false);
+
+  // Dirty buffer must never be overwritten by an external hot refresh.
+  controller.handleKdocChange(docB);
+  assert.equal(
+    controller.refreshHostDocument({
+      has_document: true,
+      tab_id: "tab-a",
+      doc_id: "doc-a",
+      title: "Alpha v3",
+      view_mode: "editor",
+      scroll_top: 0,
+      rev: 3,
+      content_hash: "sha256:alpha3",
+      kdoc: docA as unknown as Record<string, unknown>,
+    }),
+    false,
+  );
+  assert.equal(replaced.length, 1);
+
+  assert.equal(controller.scrollToBlock("blk-target", { highlightMs: 777 }), true);
+  assert.deepEqual(scrollCalls, [
+    { blockId: "blk-target", options: { highlightMs: 777 } },
+  ]);
+  assert.equal(controller.scrollToBlock(""), false);
+});
+
+test("documentLink helpers insert standard documentLink marks and never ordinary kdoc:// links", () => {
+  assert.equal(findDoubleBracketEnd("hello [["), 6);
+  assert.equal(findDoubleBracketEnd("hello ["), null);
+  const baseDoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p1",
+        content: [{ type: "text", text: "见 [[" }],
+      },
+    ],
+  };
+  const next = insertDocumentLinkIntoKDoc(baseDoc, {
+    target: { documentId: "doc-b", blockId: "blk-b", title: "目标文档" },
+    trigger: { blockId: "p1", startOffset: 2 },
+    occurrenceId: "link_test_1",
+  });
+  const marks = collectDocumentLinkMarks(next);
+  assert.equal(marks.length, 1);
+  assert.deepEqual(marks[0], {
+    occurrenceId: "link_test_1",
+    documentId: "doc-b",
+    blockId: "blk-b",
+    text: "目标文档",
+  });
+  assert.deepEqual(collectOrdinaryLinkHrefs(next), []);
+  const paragraph = (next.content as Array<Record<string, unknown>>)[0];
+  const text = (paragraph.content as Array<Record<string, unknown>>)
+    .map((n) => n.text)
+    .join("");
+  assert.equal(text, "见 目标文档");
+  assert.ok(!text.includes("[["));
+
+  // Replacing trigger text after request.apply keeps the applied documentLink mark.
+  const applied = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p1",
+        content: [
+          { type: "text", text: "见 " },
+          {
+            type: "text",
+            text: "[[",
+            marks: [
+              {
+                type: "documentLink",
+                attrs: {
+                  occurrenceId: "link_applied",
+                  documentId: "doc-c",
+                  blockId: "blk-c",
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const replaced = replaceTriggerTextKeepingMarks(applied, {
+    trigger: { blockId: "p1", startOffset: 2 },
+    title: "文档 C",
+  });
+  assert.deepEqual(collectDocumentLinkMarks(replaced), [
+    {
+      occurrenceId: "link_applied",
+      documentId: "doc-c",
+      blockId: "blk-c",
+      text: "文档 C",
+    },
+  ]);
+  assert.deepEqual(collectOrdinaryLinkHrefs(replaced), []);
+});
+
+test("resourceAdapter.resolveDocumentTitle resolves via the Go host bridge", async () => {
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      calls.push({ method, args });
+      if (method === "HostBridge.ResolveDocumentTitle") return "目标标题";
+      return null;
+    },
+  };
+  try {
+    const adapter = createGotaResourceAdapter();
+    const resolved = await adapter.resolveDocumentTitle!("doc-b", "zh");
+    assert.deepEqual(resolved, { title: "目标标题" });
+    assert.deepEqual(calls[0], {
+      method: "HostBridge.ResolveDocumentTitle",
+      args: ["doc-b"],
+    });
+  } finally {
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+function findTextNode(root: unknown, needle: string): { node: unknown; index: number } | null {
+  const doc = win.document as unknown as {
+    createTreeWalker(node: unknown, whatToShow: number): {
+      currentNode: unknown;
+      nextNode(): unknown;
+    };
+  };
+  const walker = doc.createTreeWalker(root, 4);
+  let current: unknown = walker.currentNode;
+  while ((current = walker.nextNode())) {
+    const text = (current as { textContent?: string }).textContent ?? "";
+    const idx = text.indexOf(needle);
+    if (idx >= 0) {
+      return { node: current, index: idx };
+    }
+  }
+  return null;
+}
+
+test("App [[ picker inserts documentLink mark, links panel navigates, and scrollToBlock is exposed", async () => {
+  const baseDoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p1",
+        content: [{ type: "text", text: "hello [[" }],
+      },
+    ],
+  };
+  const activePayload = {
+    has_document: true,
+    tab_id: "tab-a",
+    doc_id: "doc-a",
+    title: "Alpha",
+    view_mode: "editor" as const,
+    scroll_top: 0,
+    rev: 1,
+    content_hash: "sha256:alpha",
+    kdoc: baseDoc,
+  };
+  const bridgeCalls: Array<{ method: string; args: unknown[] }> = [];
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      bridgeCalls.push({ method, args });
+      if (method === "HostBridge.GetActiveDocument") return activePayload;
+      if (method === "HostBridge.NotifyEditorDirty") return null;
+      if (method === "HostBridge.UpdateTabScroll") return null;
+      if (method === "HostBridge.OnWindowBlur") return {};
+      if (method === "HostBridge.SampleAssetSHA256") return "c".repeat(64);
+      if (method === "HostBridge.Search") {
+        return {
+          results: [
+            {
+              doc_id: "doc-b",
+              title: "目标文档",
+              match_type: "title",
+              plain_snippet: "目标文档",
+            },
+            {
+              doc_id: "doc-b",
+              title: "目标块",
+              match_type: "block",
+              block_id: "blk-b",
+              top_level_block_id: "blk-b",
+              plain_snippet: "包含检索词的块内容",
+            },
+          ],
+        };
+      }
+      if (method === "HostBridge.GetDocumentLinks") {
+        return {
+          doc_id: "doc-a",
+          title: "Alpha",
+          outlinks: [
+            {
+              doc_id: "doc-b",
+              title: "目标文档",
+              block_id: "blk-b",
+              source_block_id: "p1",
+              occurrence_id: "occ-1",
+              snippet: "目标块内容",
+            },
+          ],
+          backlinks: [
+            {
+              doc_id: "doc-c",
+              title: "来源文档",
+              block_id: "blk-c",
+              source_block_id: "blk-c",
+              occurrence_id: "occ-2",
+              snippet: "引用 Alpha",
+            },
+          ],
+        };
+      }
+      if (method === "HostBridge.ResolveDocumentTitle") return "目标文档";
+      if (method === "HostBridge.OpenDocumentAt") return null;
+      return null;
+    },
+  };
+
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    assert.ok(container.textContent?.includes("hello [["));
+
+    const hostEl = container.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    assert.ok(hostEl);
+    const hostApi = (win as unknown as {
+      __gotaHost?: {
+        probe: () => { doc_id: string; kdoc: Record<string, unknown> };
+        scrollToBlock: (blockId: string, opts?: { highlightMs?: number }) => boolean;
+      };
+    }).__gotaHost;
+    assert.ok(hostApi);
+    assert.equal(typeof hostApi.scrollToBlock, "function");
+
+    // Simulate caret after "[[" and an input event inside the ProseMirror host.
+    const found = findTextNode(container, "hello [[");
+    assert.ok(found, "expected rendered paragraph text");
+    const selection = win.getSelection() as unknown as {
+      removeAllRanges(): void;
+      addRange(range: unknown): void;
+    } | null;
+    assert.ok(selection);
+    const range = win.document.createRange() as unknown as {
+      setStart(node: unknown, offset: number): void;
+      collapse(toStart: boolean): void;
+    };
+    range.setStart(found.node, found.index + "hello [[".length);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const pm = container.querySelector(".ProseMirror") as unknown as HTMLElement;
+    assert.ok(pm);
+    await act(async () => {
+      pm.dispatchEvent(new win.Event("input", { bubbles: true }) as unknown as Event);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+
+    const picker = container.querySelector("[data-testid='document-link-picker']");
+    assert.ok(picker, `expected [[ picker popup, body=${win.document.body.textContent}`);
+    const options = Array.from(container.querySelectorAll("[data-testid='document-link-option']"));
+    assert.equal(options.length, 2);
+    const blockOption = options.find((el) => el.getAttribute("data-block-id") === "blk-b");
+    assert.ok(blockOption, "expected block-level option");
+    await act(async () => {
+      (blockOption as unknown as HTMLElement).click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    const probe = hostApi.probe();
+    const marks = collectDocumentLinkMarks(probe.kdoc);
+    assert.equal(marks.length, 1, `expected documentLink mark, got ${JSON.stringify(marks)} kdoc=${JSON.stringify(probe.kdoc)}`);
+    assert.equal(marks[0].documentId, "doc-b");
+    assert.equal(marks[0].blockId, "blk-b");
+    assert.equal(marks[0].text, "目标块");
+    assert.deepEqual(collectOrdinaryLinkHrefs(probe.kdoc), []);
+    assert.ok(
+      !JSON.stringify(probe.kdoc).includes("kdoc://"),
+      "document links must not use kdoc:// hrefs",
+    );
+
+    // Document links panel renders outlinks/backlinks and navigates via bridge.
+    const toggle = container.querySelector("[data-testid='toggle-links-panel']") as unknown as HTMLElement;
+    assert.ok(toggle);
+    await act(async () => {
+      toggle.click();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    const panel = container.querySelector("[data-testid='document-links-panel']");
+    assert.ok(panel, "expected links panel");
+    assert.ok(panel.textContent?.includes("目标文档"));
+    assert.ok(panel.textContent?.includes("来源文档"));
+    const entries = Array.from(panel.querySelectorAll("[data-testid='document-link-entry']"));
+    assert.ok(entries.length >= 2);
+    await act(async () => {
+      (entries[0] as unknown as HTMLElement).click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const openCall = bridgeCalls.find((c) => c.method === "HostBridge.OpenDocumentAt");
+    assert.ok(openCall, "clicking a link entry should call HostBridge.OpenDocumentAt");
+    assert.deepEqual(openCall.args, ["doc-b", "blk-b"]);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+test("App selection toolbar onRequestDocumentLink opens picker and applies a standard documentLink mark", async () => {
+  const baseDoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p1",
+        content: [{ type: "text", text: "Select me" }],
+      },
+    ],
+  };
+  const activePayload = {
+    has_document: true,
+    tab_id: "tab-a",
+    doc_id: "doc-a",
+    title: "Alpha",
+    view_mode: "editor" as const,
+    scroll_top: 0,
+    rev: 1,
+    content_hash: "sha256:alpha",
+    kdoc: baseDoc,
+  };
+  const bridgeCalls: Array<{ method: string; args: unknown[] }> = [];
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      bridgeCalls.push({ method, args });
+      if (method === "HostBridge.GetActiveDocument") return activePayload;
+      if (method === "HostBridge.Search") {
+        return {
+          results: [
+            { doc_id: "doc-target", title: "目标文档", match_type: "title" },
+          ],
+        };
+      }
+      if (method === "HostBridge.GetDocumentLinks") {
+        return { doc_id: "doc-a", title: "Alpha", outlinks: [], backlinks: [] };
+      }
+      if (method === "HostBridge.ResolveDocumentTitle") return "目标文档";
+      return null;
+    },
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    const found = findTextNode(container, "Select me");
+    assert.ok(found);
+    const selection = win.getSelection() as unknown as {
+      removeAllRanges(): void;
+      addRange(range: unknown): void;
+    } | null;
+    assert.ok(selection);
+    const range = win.document.createRange() as unknown as {
+      setStart(node: unknown, offset: number): void;
+      setEnd(node: unknown, offset: number): void;
+    };
+    range.setStart(found.node, 7);
+    range.setEnd(found.node, 9);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const pm = container.querySelector(".ProseMirror") as unknown as HTMLElement;
+    assert.ok(pm);
+    pm.focus();
+    await act(async () => {
+      (win.document as unknown as { dispatchEvent(ev: unknown): void }).dispatchEvent(new win.Event("selectionchange"));
+      pm.dispatchEvent(new win.Event("mouseup", { bubbles: true }) as unknown as Event);
+      pm.dispatchEvent(new win.Event("keyup", { bubbles: true }) as unknown as Event);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    const linkBtn = container.querySelector('button[aria-label="插入文档链接"]') as unknown as HTMLElement | null;
+    assert.ok(linkBtn, `expected document link toolbar button; body=${win.document.body.textContent}`);
+    await act(async () => {
+      linkBtn.click();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    const picker = container.querySelector("[data-testid='document-link-picker']");
+    assert.ok(picker, "expected picker from onRequestDocumentLink");
+    const option = container.querySelector("[data-testid='document-link-option']") as unknown as HTMLElement;
+    assert.ok(option);
+    await act(async () => {
+      option.click();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    const hostApi = (win as unknown as { __gotaHost?: { probe: () => { kdoc: Record<string, unknown> } } }).__gotaHost;
+    const marks = collectDocumentLinkMarks(hostApi!.probe().kdoc);
+    assert.equal(marks.length, 1, `expected applied documentLink mark, kdoc=${JSON.stringify(hostApi!.probe().kdoc)}`);
+    assert.equal(marks[0].documentId, "doc-target");
+    assert.equal(marks[0].text, "me");
+    assert.ok(!JSON.stringify(hostApi!.probe().kdoc).includes("kdoc://"));
   } finally {
     await act(async () => {
       root.unmount();

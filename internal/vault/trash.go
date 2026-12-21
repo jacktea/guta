@@ -86,6 +86,9 @@ func (v *Vault) DeleteNode(ctx context.Context, id string) (DeleteResult, error)
 		if err := v.writeNodeLocked(ctx, n); err != nil {
 			return DeleteResult{}, err
 		}
+		if err := v.syncNodeIndexLocked(ctx, n); err != nil {
+			return DeleteResult{}, err
+		}
 		ids = append(ids, n.ID)
 	}
 	return DeleteResult{BatchID: batchID, DeletedAt: now, NodeIDs: ids}, nil
@@ -166,7 +169,10 @@ func (v *Vault) RestoreNode(ctx context.Context, id string, strategy RestoreStra
 		n.DeletedAt = nil
 		n.DeletedBatchID = nil
 		bumpNode(n, now)
-		return v.writeNodeLocked(ctx, n)
+		if err := v.writeNodeLocked(ctx, n); err != nil {
+			return err
+		}
+		return v.syncNodeIndexLocked(ctx, n)
 	}
 
 	if target.ParentID != nil {

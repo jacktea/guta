@@ -278,6 +278,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 	if _, err := st.FlushActive(ctx); err != nil {
 		return vault.Meta{}, err
 	}
+	st.stopVaultWatcher()
 	v, err := st.app.CreateVault(ctx, root, opts...)
 	if err != nil {
 		st.setStatusError(err)
@@ -287,6 +288,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 	if err := st.refresh(ctx, "", "Vault created: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
+	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
 	return v.Meta(), nil
 }
@@ -301,6 +303,7 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 	if _, err := st.FlushActive(ctx); err != nil {
 		return vault.Meta{}, err
 	}
+	st.stopVaultWatcher()
 	v, err := st.app.OpenVault(ctx, root, opts...)
 	if err != nil {
 		st.setStatusError(err)
@@ -315,6 +318,7 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 	if err := st.refresh(ctx, "", "Vault opened: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
+	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
 	return v.Meta(), nil
 }
@@ -329,6 +333,7 @@ func (st *ShellState) CloseVault() error {
 	if _, err := st.FlushActive(context.Background()); err != nil {
 		return err
 	}
+	st.stopVaultWatcher()
 	err := st.app.Close()
 	st.resetTabs(context.Background())
 	st.publish(func() {

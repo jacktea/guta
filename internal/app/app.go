@@ -272,3 +272,49 @@ func (a *App) PurgeExpiredTrash(ctx context.Context) (vault.PurgeResult, error) 
 	}
 	return v.PurgeExpiredTrash(ctx)
 }
+
+// Search runs block-level FTS5 search over the active vault (the stable
+// vault_search backend for the command palette and MCP).
+func (a *App) Search(ctx context.Context, req vault.SearchRequest) (vault.SearchResponse, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return vault.SearchResponse{}, err
+	}
+	return v.Search(ctx, req)
+}
+
+// GetDocumentLinks returns indexed outlinks and backlinks for one document.
+func (a *App) GetDocumentLinks(ctx context.Context, docID string) (vault.DocumentLinks, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return vault.DocumentLinks{}, err
+	}
+	return v.GetDocumentLinks(ctx, docID)
+}
+
+// ResolveDocumentTitle returns the indexed title for a document ID.
+func (a *App) ResolveDocumentTitle(ctx context.Context, docID string) (string, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return "", err
+	}
+	return v.GetDocumentTitle(ctx, docID)
+}
+
+// RebuildIndex deterministically rebuilds the full-text/backlink index.
+func (a *App) RebuildIndex(ctx context.Context) error {
+	v, err := a.requireVault()
+	if err != nil {
+		return err
+	}
+	return v.RebuildIndex(ctx)
+}
+
+// StartWatcher starts the docs/ fsnotify watcher on the active vault.
+func (a *App) StartWatcher(ctx context.Context, opts ...vault.WatcherOption) (*vault.Watcher, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.StartWatcher(ctx, opts...)
+}
