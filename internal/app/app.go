@@ -1,0 +1,235 @@
+// Package app exposes the core application facade over a single active Vault.
+package app
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"github.com/jacktea/gota/internal/vault"
+)
+
+// ErrNoActiveVault indicates no vault is currently active for the application.
+var ErrNoActiveVault = errors.New("app: no active vault")
+
+// App owns the single active Vault workspace and exposes the core tree/trash
+// operations used by the desktop shell and downstream tool surfaces.
+type App struct {
+	mu     sync.RWMutex
+	active *vault.Vault
+}
+
+// New creates an App with no active vault.
+func New() *App { return &App{} }
+
+// CreateVault creates a new vault at root and makes it the single active vault,
+// closing any previously active vault.
+func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
+	v, err := vault.CreateVault(ctx, root, opts...)
+	if err != nil {
+		return nil, err
+	}
+	old := a.swapActive(v)
+	if old != nil {
+		_ = old.Close()
+	}
+	return v, nil
+}
+
+// OpenVault opens an existing vault and makes it the single active vault.
+func (a *App) OpenVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
+	v, err := vault.OpenVault(ctx, root, opts...)
+	if err != nil {
+		return nil, err
+	}
+	old := a.swapActive(v)
+	if old != nil {
+		_ = old.Close()
+	}
+	return v, nil
+}
+
+// SwitchVault is an explicit alias for OpenVault used by settings/workspace switching.
+func (a *App) SwitchVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
+	return a.OpenVault(ctx, root, opts...)
+}
+
+func (a *App) swapActive(next *vault.Vault) *vault.Vault {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	old := a.active
+	a.active = next
+	return old
+}
+
+// Close closes the active vault and clears the workspace.
+func (a *App) Close() error {
+	a.mu.Lock()
+	old := a.active
+	a.active = nil
+	a.mu.Unlock()
+	if old != nil {
+		return old.Close()
+	}
+	return nil
+}
+
+// ActiveVault returns the currently active vault, or nil if none is open.
+func (a *App) ActiveVault() *vault.Vault {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.active
+}
+
+// VaultInfo returns the active vault metadata, if any.
+func (a *App) VaultInfo() (vault.Meta, bool) {
+	v := a.ActiveVault()
+	if v == nil {
+		return vault.Meta{}, false
+	}
+	return v.Meta(), true
+}
+
+func (a *App) requireVault() (*vault.Vault, error) {
+	v := a.ActiveVault()
+	if v == nil {
+		return nil, ErrNoActiveVault
+	}
+	return v, nil
+}
+
+// CreateNode delegates to the active vault.
+func (a *App) CreateNode(ctx context.Context, in vault.CreateNodeInput) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.CreateNode(ctx, in)
+}
+
+// CreateFolder creates a folder node under parentID (nil means root).
+func (a *App) CreateFolder(ctx context.Context, parentID *string, title string) (*vault.Node, error) {
+	return a.CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindFolder,
+		Title:    title,
+		ParentID: parentID,
+	})
+}
+
+// CreateDocument creates a document node under parentID (nil means root).
+func (a *App) CreateDocument(ctx context.Context, parentID *string, title string, kdoc map[string]any) (*vault.Node, error) {
+	return a.CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindDocument,
+		Title:    title,
+		ParentID: parentID,
+		Kdoc:     kdoc,
+	})
+}
+
+// GetNode reads a node from the active vault.
+func (a *App) GetNode(ctx context.Context, id string) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.GetNode(ctx, id)
+}
+
+// ListNodes lists nodes from the active vault.
+func (a *App) ListNodes(ctx context.Context, filter vault.ListFilter) ([]vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.ListNodes(ctx, filter)
+}
+
+// ListTrash lists soft-deleted nodes from the active vault.
+func (a *App) ListTrash(ctx context.Context) ([]vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.ListTrash(ctx)
+}
+
+// RenameNode updates a node title in the active vault.
+func (a *App) RenameNode(ctx context.Context, id, title string) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.RenameNode(ctx, id, title)
+}
+
+// SetSortOrder updates a node sort_order in the active vault.
+func (a *App) SetSortOrder(ctx context.Context, id string, sortOrder int64) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.SetSortOrder(ctx, id, sortOrder)
+}
+
+// SetTags updates a node tags in the active vault.
+func (a *App) SetTags(ctx context.Context, id string, tags []string) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.SetTags(ctx, id, tags)
+}
+
+// MoveNode reparents a node in the active vault.
+func (a *App) MoveNode(ctx context.Context, id string, parentID *string) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.MoveNode(ctx, id, parentID)
+}
+
+// UpdateDocument replaces a document body in the active vault.
+func (a *App) UpdateDocument(ctx context.Context, id string, kdoc map[string]any) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.UpdateDocument(ctx, id, kdoc)
+}
+
+// DeleteNode cascade soft-deletes a node in the active vault.
+func (a *App) DeleteNode(ctx context.Context, id string) (vault.DeleteResult, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return vault.DeleteResult{}, err
+	}
+	return v.DeleteNode(ctx, id)
+}
+
+// RestoreNode restores a soft-deleted node with the given strategy.
+func (a *App) RestoreNode(ctx context.Context, id string, strategy vault.RestoreStrategy) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.RestoreNode(ctx, id, strategy)
+}
+
+// EmptyTrash physically purges all soft-deleted nodes in the active vault.
+func (a *App) EmptyTrash(ctx context.Context) (vault.PurgeResult, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return vault.PurgeResult{}, err
+	}
+	return v.EmptyTrash(ctx)
+}
+
+// PurgeExpiredTrash physically purges soft-deleted nodes past retention.
+func (a *App) PurgeExpiredTrash(ctx context.Context) (vault.PurgeResult, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return vault.PurgeResult{}, err
+	}
+	return v.PurgeExpiredTrash(ctx)
+}

@@ -1,0 +1,70 @@
+package vault
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jacktea/DocFabric/pkg/kdoc"
+)
+
+var (
+	// ErrNotVault indicates a directory has no valid vault.json metadata.
+	ErrNotVault = errors.New("vault: not a vault directory")
+	// ErrVaultExists indicates CreateVault was called on a directory that already has vault.json.
+	ErrVaultExists = errors.New("vault: vault already exists")
+	// ErrUnsupportedSchema indicates vault.json uses a schema version this build cannot open.
+	ErrUnsupportedSchema = errors.New("vault: unsupported schema version")
+	// ErrNotFound indicates a node does not exist.
+	ErrNotFound = errors.New("vault: node not found")
+	// ErrParentNotFound indicates a requested parent node does not exist.
+	ErrParentNotFound = errors.New("vault: parent not found")
+	// ErrParentDeleted indicates a requested parent node is in the trash.
+	ErrParentDeleted = errors.New("vault: parent is deleted")
+	// ErrCycle indicates a move would make a node its own ancestor.
+	ErrCycle = errors.New("vault: move would create a cycle")
+	// ErrInvalidKind indicates a node kind other than folder/document.
+	ErrInvalidKind = errors.New("vault: invalid node kind")
+	// ErrInvalidTitle indicates an empty or whitespace-only title.
+	ErrInvalidTitle = errors.New("vault: title must not be empty")
+	// ErrInvalidID indicates a malformed node ID.
+	ErrInvalidID = errors.New("vault: invalid node id")
+	// ErrInvalidDocument indicates a KDoc document failed schema validation.
+	ErrInvalidDocument = errors.New("vault: invalid kdoc document")
+	// ErrNotDocument indicates a document-only operation targeted a folder.
+	ErrNotDocument = errors.New("vault: node is not a document")
+	// ErrFolderHasContent indicates a folder was created or updated with KDoc content.
+	ErrFolderHasContent = errors.New("vault: folder nodes cannot have kdoc content")
+	// ErrNodeDeleted indicates a metadata/content mutation targeted a soft-deleted node.
+	ErrNodeDeleted = errors.New("vault: node is deleted")
+	// ErrAlreadyDeleted indicates DeleteNode targeted a node already in the trash.
+	ErrAlreadyDeleted = errors.New("vault: node already deleted")
+	// ErrNotDeleted indicates RestoreNode targeted a node that is not in the trash.
+	ErrNotDeleted = errors.New("vault: node is not deleted")
+	// ErrInvalidRestoreStrategy indicates an unknown restore strategy.
+	ErrInvalidRestoreStrategy = errors.New("vault: invalid restore strategy")
+)
+
+// ValidationError carries the KDoc validator issues for an invalid document.
+// It unwraps to ErrInvalidDocument.
+type ValidationError struct {
+	Issues []kdoc.Issue
+}
+
+func (e *ValidationError) Error() string {
+	if e == nil || len(e.Issues) == 0 {
+		return ErrInvalidDocument.Error()
+	}
+	var b strings.Builder
+	b.WriteString(ErrInvalidDocument.Error())
+	for i, issue := range e.Issues {
+		if i > 0 {
+			b.WriteString("; ")
+		}
+		fmt.Fprintf(&b, "%s %s: %s", issue.Path, issue.Code, issue.Message)
+	}
+	return b.String()
+}
+
+// Unwrap allows errors.Is(err, ErrInvalidDocument).
+func (e *ValidationError) Unwrap() error { return ErrInvalidDocument }
