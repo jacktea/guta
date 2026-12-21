@@ -10,6 +10,7 @@ import (
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
 	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
 )
@@ -73,6 +74,8 @@ func RegisterCoreTools(reg *Registry, a *app.App, ui UIDriver) error {
 		{toolDocCreateDef(), ct.docCreate},
 		{toolDocUpdateMetaDef(), ct.docUpdateMeta},
 		{toolDocPatchBlocksDef(), ct.docPatchBlocks},
+		{toolDocImportDef(), ct.docImport},
+		{toolDocExportDef(), ct.docExport},
 		{toolProposalListDef(), ct.proposalList},
 		{toolProposalResolveDef(), ct.proposalResolve},
 		{toolSyncStatusDef(), ct.syncStatus},
@@ -374,9 +377,29 @@ func mapAppError(err error) error {
 		}
 		return NewToolErrorWithDetails("invalid_document", verr.Error(), map[string]any{"issues": issues}, err)
 	}
+	var typstErr *export.TypstUnavailableError
+	if errors.As(err, &typstErr) {
+		return NewToolErrorWithDetails("typst_unavailable", typstErr.Error(), map[string]any{
+			"guidance":         typstErr.Status.Guidance,
+			"download_url":     typstErr.Status.DownloadURL,
+			"install_command":  typstErr.Status.InstallCommand,
+			"manual_path_hint": typstErr.Status.ManualPathHint,
+			"typst_status":     typstErr.Status,
+		}, err)
+	}
 	switch {
 	case errors.Is(err, app.ErrNoActiveVault):
 		return NewToolErrorWithDetails("no_active_vault", err.Error(), nil, err)
+	case errors.Is(err, app.ErrImportFileRequired), errors.Is(err, app.ErrExportOutPathRequired):
+		return NewToolErrorWithDetails("invalid_arguments", err.Error(), nil, err)
+	case errors.Is(err, app.ErrUnsupportedImportFormat):
+		return NewToolErrorWithDetails("unsupported_import_format", err.Error(), nil, err)
+	case errors.Is(err, app.ErrUnsupportedExportFormat):
+		return NewToolErrorWithDetails("unsupported_export_format", err.Error(), nil, err)
+	case errors.Is(err, app.ErrInvalidExportRequest):
+		return NewToolErrorWithDetails("invalid_arguments", err.Error(), nil, err)
+	case errors.Is(err, export.ErrTypstUnavailable):
+		return NewToolErrorWithDetails("typst_unavailable", err.Error(), nil, err)
 	case errors.Is(err, app.ErrProposalNotFound):
 		return NewToolErrorWithDetails("proposal_not_found", err.Error(), nil, err)
 	case errors.Is(err, app.ErrInvalidProposal):

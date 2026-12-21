@@ -20,12 +20,17 @@ import (
 	"github.com/jacktea/gota/internal/desktop"
 	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/mcp"
+	"github.com/jacktea/gota/internal/platform"
 	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(mcp.RunCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	spikeVerify := flag.Bool("spike-verify", false, "run live macOS desktop technical spikes and exit")
 	flag.Parse()
 
@@ -37,7 +42,24 @@ func main() {
 	shellState.AISidebarOpen.Set(true)
 	// Production credentials live in the macOS Keychain (in-memory off macOS).
 	shellState.SetSecretStore(secretstore.PlatformStore("Gota"))
+	// Persist the active vault in local app support (never inside the synced vault)
+	// so `gota mcp` headless mode opens the same vault when the GUI is not running.
+	shellState.App().SetActiveVaultPersistence(func(root string) error {
+		if root == "" {
+			return platform.ClearActiveVaultPath()
+		}
+		return platform.SaveActiveVaultPath(root)
+	})
 	defer shellState.StopSync()
+	if !*spikeVerify {
+		if root, err := platform.LoadActiveVaultPath(); err == nil && root != "" {
+			if _, err := shellState.OpenVault(context.Background(), root); err != nil {
+				log.Printf("open persisted active vault %q: %v", root, err)
+			}
+		} else if err != nil && !errors.Is(err, platform.ErrNoActiveVault) {
+			log.Printf("load active vault config: %v", err)
+		}
+	}
 	assetResolver := desktop.NewChainAssetResolver(
 		desktop.NewVaultAssetResolver(func() *vault.Vault { return shellState.App().ActiveVault() }),
 		assetStore.Resolve,
@@ -52,16 +74,13 @@ func main() {
 
 	mygo.Bind(desktop.NewHostBridge(shellState, sampleAsset.SHA256))
 
-	if mcpServer, err := mcp.NewServer(mcp.ServerOptions{App: shellState.App(), UI: shellState}); err != nil {
+	var mcpServer *mcp.Server
+	if srv, err := mcp.NewServer(mcp.ServerOptions{App: shellState.App(), UI: shellState}); err != nil {
 		log.Printf("initialize MCP server: %v", err)
-	} else if err := mcpServer.Start(context.Background()); err != nil {
+	} else if err := srv.Start(context.Background()); err != nil {
 		log.Printf("start MCP server: %v", err)
 	} else {
-		defer func() {
-			if err := mcpServer.Close(context.Background()); err != nil {
-				log.Printf("stop MCP server: %v", err)
-			}
-		}()
+		mcpServer = srv
 		shellState.App().SubscribeVaultChanged(func(v *vault.Vault) {
 			root := ""
 			if v != nil {
@@ -90,7 +109,10 @@ func main() {
 			URL: "/?asset=" + sampleAsset.SHA256,
 		})
 		if err != nil {
-			log.Fatalf("create main ui.WebView: %v", err)
+			log.Printf("create main ui.WebView: %v", err)
+			exitCode = 1
+			app.Quit()
+			return
 		}
 		shellState.WebView.Set(wv)
 		shellState.SetEditorRuntime(desktop.NewPageEditorRuntime(func() *mygo.Page { return wv.Page() }))
@@ -143,11 +165,18 @@ func main() {
 		}
 	})
 
-	if err := app.Run(); err != nil {
-		offscreenMermaid.Close()
-		log.Fatal(err)
+	runErr := app.Run()
+	if mcpServer != nil {
+		if err := mcpServer.Close(context.Background()); err != nil {
+			log.Printf("stop MCP server: %v", err)
+		}
 	}
 	offscreenMermaid.Close()
+	shellState.StopSync()
+	if runErr != nil {
+		log.Printf("desktop app exited with error: %v", runErr)
+		os.Exit(1)
+	}
 	if exitCode != 0 {
 		os.Exit(exitCode)
 	}
