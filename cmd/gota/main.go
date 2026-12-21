@@ -32,9 +32,7 @@ func main() {
 	}
 
 	shellState := desktop.NewShellState(nil)
-	shellState.SampleAssetSHA = sampleAsset.SHA256
-	bridge := desktop.NewHostBridge(shellState, sampleAsset.SHA256)
-	mygo.Bind(bridge)
+	mygo.Bind(desktop.NewHostBridge(shellState, sampleAsset.SHA256))
 
 	exitCode := 0
 
@@ -82,8 +80,30 @@ func runLiveSpikes(wv *mygo.WebView, st *desktop.ShellState, sampleSHA string) e
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
-	// Wait for WKWebView editor mount & image load.
 	page := wv.Page()
+	if err := verifyEditorAndAssetSpike(page, sampleSHA); err != nil {
+		return err
+	}
+	if err := verifyShortcutRoutingSpike(ctx, page, st); err != nil {
+		return err
+	}
+
+	tmpDir, err := os.MkdirTemp("", "gota-spike-verify-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	if err := verifySQLiteWALSpike(ctx, tmpDir); err != nil {
+		return err
+	}
+	if err := verifyMermaidOffscreenSpike(ctx); err != nil {
+		return err
+	}
+	return verifyTypstMitexSpike(ctx, tmpDir)
+}
+
+func verifyEditorAndAssetSpike(page *mygo.Page, sampleSHA string) error {
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		ready, err := mygo.EvalAs[bool](page, `
@@ -103,14 +123,15 @@ return Boolean(window.__gotaEditorReady && img && img.complete && img.naturalWid
 	if err != nil {
 		return fmt.Errorf("query rendered image src: %w", err)
 	}
-	wantSrc := "mygo://asset/" + sampleSHA
-	if imgSrc != wantSrc {
+	if wantSrc := "mygo://asset/" + sampleSHA; imgSrc != wantSrc {
 		return fmt.Errorf("rendered image src = %q, want %q", imgSrc, wantSrc)
 	}
 	fmt.Printf("[PASS] Spike 1 & 2: ui.WebView loaded @docfabric/kdoc-editor-bundle and streamed %s\n", imgSrc)
+	return nil
+}
 
-	// Verify Mod-p/Mod-s/Mod-w/Mod-t/Mod-Shift-f route back to Go host, while Mod-k stays inside editor.
-	_, err = page.EvalContext(ctx, `
+func verifyShortcutRoutingSpike(ctx context.Context, page *mygo.Page, st *desktop.ShellState) error {
+	_, err := page.EvalContext(ctx, `
 const pm = document.querySelector(".ProseMirror");
 if (!pm) throw new Error("missing .ProseMirror");
 pm.focus();
@@ -139,21 +160,11 @@ return true;
 		return fmt.Errorf("shortcut routing eval failed: %w", err)
 	}
 
-	// Wait briefly for async IPC from onHostShortcut -> HostBridge.OnHostShortcut.
-	wantShortcuts := []string{"Mod-p", "Mod-s", "Mod-w", "Mod-t", "Mod-Shift-f"}
+	wantShortcuts := desktop.HostShortcutIDs()
 	shortcutDeadline := time.Now().Add(3 * time.Second)
 	for {
 		got := st.HistorySnapshot()
-		allPresent := len(got) == len(wantShortcuts)
-		if allPresent {
-			for _, w := range wantShortcuts {
-				if !slices.Contains(got, w) {
-					allPresent = false
-					break
-				}
-			}
-		}
-		if allPresent {
+		if len(got) == len(wantShortcuts) && allShortcutsPresent(got, wantShortcuts) {
 			break
 		}
 		if time.Now().After(shortcutDeadline) {
@@ -162,14 +173,19 @@ return true;
 		time.Sleep(25 * time.Millisecond)
 	}
 	fmt.Printf("[PASS] Spike 1b: WebView Mod-k preserved in editor; host shortcuts %v routed to Go\n", wantShortcuts)
+	return nil
+}
 
-	// Spike 3: ncruces/go-sqlite3 WAL read/write.
-	tmpDir, err := os.MkdirTemp("", "gota-spike-verify-*")
-	if err != nil {
-		return err
+func allShortcutsPresent(got, want []string) bool {
+	for _, w := range want {
+		if !slices.Contains(got, w) {
+			return false
+		}
 	}
-	defer os.RemoveAll(tmpDir)
+	return true
+}
 
+func verifySQLiteWALSpike(ctx context.Context, tmpDir string) error {
 	db, err := vault.OpenIndexDB(ctx, filepath.Join(tmpDir, "index.db"))
 	if err != nil {
 		return fmt.Errorf("sqlite WAL spike: %w", err)
@@ -180,9 +196,14 @@ return true;
 		return fmt.Errorf("sqlite journal_mode = %q, err = %v", mode, err)
 	}
 	fmt.Println("[PASS] Spike 3: ncruces/go-sqlite3 WAL initialized cleanly under CGO_ENABLED=0")
+	return nil
+}
 
-	// Spike 4a: Hidden offscreen WebView Mermaid -> PNG.
-	pngBytes, err := desktop.RenderMermaidPNG(ctx, "flowchart TD\n  A[Gota Spike] --> B[Offscreen PNG]")
+func verifyMermaidOffscreenSpike(ctx context.Context) error {
+	renderer := desktop.NewOffscreenMermaidRenderer()
+	defer renderer.Close()
+
+	pngBytes, err := renderer.RenderPNG(ctx, "flowchart TD\n  A[Gota Spike] --> B[Offscreen PNG]")
 	if err != nil {
 		return fmt.Errorf("offscreen mermaid PNG spike: %w", err)
 	}
@@ -190,8 +211,10 @@ return true;
 		return fmt.Errorf("offscreen mermaid PNG unexpectedly small: %d bytes", len(pngBytes))
 	}
 	fmt.Printf("[PASS] Spike 4a: Hidden offscreen WebView rendered Mermaid to PNG (%d bytes)\n", len(pngBytes))
+	return nil
+}
 
-	// Spike 4b: Typst + embedded mitex formula PDF.
+func verifyTypstMitexSpike(ctx context.Context, tmpDir string) error {
 	typstStatus, err := export.ProbeTypstEnvironment(export.ProbeOptions{
 		CacheDir: filepath.Join(tmpDir, "typst-cache"),
 	})
@@ -206,6 +229,5 @@ return true;
 		return fmt.Errorf("typst formula PDF compile failed: %v", err)
 	}
 	fmt.Printf("[PASS] Spike 4b: Typst + embedded mitex compiled formula PDF (%d bytes)\n", len(pdfBytes))
-
 	return nil
 }

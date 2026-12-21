@@ -99,6 +99,7 @@ export function App() {
           window.__gotaEditorReady = true;
         }}
         onHostShortcut={(shortcut, event) => {
+          // Prevent WKWebView from also forwarding the key as an unhandled WebViewKey.
           event.preventDefault();
           window.__gotaLastHostShortcut = shortcut;
           void window.mygo?.call("HostBridge.OnHostShortcut", shortcut);

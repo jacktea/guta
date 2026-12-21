@@ -9,13 +9,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// HostShortcuts lists the shortcuts routed to the Go desktop host rather than ProseMirror.
-var HostShortcuts = []string{
-	"Mod-p",
-	"Mod-s",
-	"Mod-w",
-	"Mod-t",
-	"Mod-Shift-f",
+// HostShortcutSpec maps a canonical shortcut ID (matching KdocEditor.ignoredShortcuts)
+// to its native MyGo UI modifier and key binding.
+type HostShortcutSpec struct {
+	ID   string
+	Mods ui.Modifiers
+	Key  ui.Key
+}
+
+// HostShortcutSpecs defines the single source of truth for host-owned shortcuts.
+var HostShortcutSpecs = []HostShortcutSpec{
+	{ID: "Mod-p", Mods: ui.Cmd, Key: ui.KeyP},
+	{ID: "Mod-s", Mods: ui.Cmd, Key: ui.KeyS},
+	{ID: "Mod-w", Mods: ui.Cmd, Key: ui.KeyW},
+	{ID: "Mod-t", Mods: ui.Cmd, Key: ui.KeyT},
+	{ID: "Mod-Shift-f", Mods: ui.Cmd | ui.Shift, Key: ui.KeyF},
+}
+
+// HostShortcutIDs returns the ordered list of host-owned shortcut IDs.
+func HostShortcutIDs() []string {
+	ids := make([]string, len(HostShortcutSpecs))
+	for i, spec := range HostShortcutSpecs {
+		ids[i] = spec.ID
+	}
+	return ids
 }
 
 // ShellState holds the reactive UI state for the Gota desktop shell.
@@ -27,7 +44,6 @@ type ShellState struct {
 	PaletteOpen     *ui.Signal[bool]
 	LastShortcut    *ui.Signal[string]
 	ShortcutHistory *ui.Signal[[]string]
-	SampleAssetSHA  string
 }
 
 // NewShellState initializes reactive state for the desktop shell.
@@ -127,19 +143,16 @@ var (
 func ShellView(st *ShellState) func() {
 	return func() {
 		st.BindUI(ui.Current().Post)
-		ui.Shortcut(ui.Cmd, ui.KeyP, func() { st.TriggerShortcut("Mod-p") })
-		ui.Shortcut(ui.Cmd, ui.KeyS, func() { st.TriggerShortcut("Mod-s") })
-		ui.Shortcut(ui.Cmd, ui.KeyW, func() { st.TriggerShortcut("Mod-w") })
-		ui.Shortcut(ui.Cmd, ui.KeyT, func() { st.TriggerShortcut("Mod-t") })
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { st.TriggerShortcut("Mod-Shift-f") })
+		for _, spec := range HostShortcutSpecs {
+			id := spec.ID
+			ui.Shortcut(spec.Mods, spec.Key, func() { st.TriggerShortcut(id) })
+		}
 
 		ui.Row().Style(shellFill).Children(func() {
 			ui.Column().Style(sidebarSt).Children(func() {
 				ui.Text("Gota Vault").Style(headingSt)
 				ui.Button("Sample Note").Style(navItemSt).OnClick(func() {
-					if wv := st.WebView.Peek(); wv != nil {
-						// Focus stays accessible via button or clicking WebView
-					}
+					st.LastShortcut.Set("select:sample-note")
 				})
 				ui.Textf("Host shortcut: %s", st.LastShortcut).Style(mutedSt)
 				ui.Spacer()

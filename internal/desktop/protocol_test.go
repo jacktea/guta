@@ -34,7 +34,6 @@ func TestProtocolHandlerServesAssetsBySHA256AndRejectsInvalidPaths(t *testing.T)
 		return &desktop.AssetStream{
 			MediaType: "image/png",
 			Reader:    bytes.NewReader(pngSample),
-			Size:      int64(len(pngSample)),
 		}, nil
 	}
 

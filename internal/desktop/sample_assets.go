@@ -53,7 +53,6 @@ func (s *MemoryAssetStore) Resolve(_ context.Context, sha256Hex string) (*AssetS
 	return &AssetStream{
 		MediaType: asset.MediaType,
 		Reader:    bytes.NewReader(asset.Data),
-		Size:      int64(len(asset.Data)),
 		ModTime:   asset.ModTime,
 	}, nil
 }

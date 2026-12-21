@@ -19,7 +19,6 @@ import (
 type AssetStream struct {
 	MediaType string
 	Reader    io.ReadSeeker
-	Size      int64
 	ModTime   time.Time
 	CloseFn   func() error
 }

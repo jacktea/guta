@@ -149,6 +149,71 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
   assert.ok(img, "expected rendered <img> in KdocEditor");
   assert.equal(img.getAttribute("src"), `mygo://asset/${sampleSha}`);
 
+  // Verify KdocEditor DOM blocks illegal schemes (javascript:, file:) under asset-only + mygo scheme policy
+  await act(async () => {
+    root.render(
+      React.createElement(KdocEditor, {
+        key: "illegal-img-check",
+        defaultValue: {
+          schema: "kdoc",
+          version: 1,
+          type: "document",
+          content: [
+            {
+              type: "image",
+              id: "bad-js-img",
+              attrs: {
+                src: "javascript:alert(1)",
+                altText: "blocked js",
+              },
+            },
+            {
+              type: "image",
+              id: "bad-file-img",
+              attrs: {
+                src: "file:///etc/passwd",
+                altText: "blocked file",
+              },
+            },
+          ],
+        },
+        imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
+        allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+        resourceAdapter: adapter,
+      }),
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+  const renderedSrcs = Array.from(container.querySelectorAll("img")).map((el) =>
+    el.getAttribute("src"),
+  );
+  assert.ok(
+    !renderedSrcs.some((src) => src?.startsWith("javascript:") || src?.startsWith("file:")),
+    `illegal schemes leaked into KdocEditor DOM: ${JSON.stringify(renderedSrcs)}`,
+  );
+
+  // Restore sample doc for shortcut routing checks
+  await act(async () => {
+    root.render(
+      React.createElement(KdocEditor, {
+        key: "shortcut-check",
+        defaultValue: sampleDoc,
+        imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
+        allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+        resourceAdapter: adapter,
+        ignoredShortcuts: [...GOTA_HOST_SHORTCUTS],
+        onHostShortcut: (shortcut) => {
+          routed.push(shortcut);
+        },
+      }),
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+
   const pm = container.querySelector(".ProseMirror") as HTMLElement | null;
   assert.ok(pm, "expected .ProseMirror editor element");
   pm.focus();

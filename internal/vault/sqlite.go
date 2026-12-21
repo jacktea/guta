@@ -21,7 +21,7 @@ type IndexDB struct {
 }
 
 // OpenIndexDB opens (or creates) the SQLite index database at dbPath in WAL mode
-// with FTS5 enabled and initializes the bootstrap tables.
+// with FTS5 enabled and initializes the bootstrap metadata table.
 func OpenIndexDB(ctx context.Context, dbPath string) (*IndexDB, error) {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil, errors.New("vault: empty index db path")
@@ -57,12 +57,6 @@ func (s *IndexDB) migrate(ctx context.Context) error {
 CREATE TABLE IF NOT EXISTS vault_meta (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL
-);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS blocks_fts USING fts5(
-	doc_id UNINDEXED,
-	block_id UNINDEXED,
-	content
 );
 `
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
@@ -113,45 +107,4 @@ func (s *IndexDB) GetMeta(ctx context.Context, key string) (string, bool, error)
 		return "", false, fmt.Errorf("vault: get meta %q: %w", key, err)
 	}
 	return value, true, nil
-}
-
-// IndexProbeBlock inserts a block row into the FTS5 index table.
-func (s *IndexDB) IndexProbeBlock(ctx context.Context, docID, blockID, content string) error {
-	_, err := s.db.ExecContext(
-		ctx,
-		`INSERT INTO blocks_fts(doc_id, block_id, content) VALUES(?, ?, ?)`,
-		docID,
-		blockID,
-		content,
-	)
-	if err != nil {
-		return fmt.Errorf("vault: index probe block: %w", err)
-	}
-	return nil
-}
-
-// SearchProbeBlocks queries blocks_fts using FTS5 MATCH and returns "doc_id#block_id" hits.
-func (s *IndexDB) SearchProbeBlocks(ctx context.Context, query string) ([]string, error) {
-	rows, err := s.db.QueryContext(
-		ctx,
-		`SELECT doc_id, block_id FROM blocks_fts WHERE blocks_fts MATCH ?`,
-		query,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("vault: search probe blocks: %w", err)
-	}
-	defer rows.Close()
-
-	var hits []string
-	for rows.Next() {
-		var docID, blockID string
-		if err := rows.Scan(&docID, &blockID); err != nil {
-			return nil, fmt.Errorf("vault: scan probe hit: %w", err)
-		}
-		hits = append(hits, docID+"#"+blockID)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("vault: iterate probe hits: %w", err)
-	}
-	return hits, nil
 }

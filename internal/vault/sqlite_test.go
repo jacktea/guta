@@ -47,15 +47,4 @@ func TestOpenIndexDBEnablesWALAndPersistsReadWrite(t *testing.T) {
 	if !ok || got != "ok-wal-v1" {
 		t.Fatalf("GetMeta() = (%q, %v), want (%q, true)", got, ok, "ok-wal-v1")
 	}
-
-	if err := reopened.IndexProbeBlock(ctx, "doc-1", "blk-1", "Gota desktop pure Go SQLite WAL spike"); err != nil {
-		t.Fatalf("IndexProbeBlock() failed: %v", err)
-	}
-	hits, err := reopened.SearchProbeBlocks(ctx, "sqlite")
-	if err != nil {
-		t.Fatalf("SearchProbeBlocks() failed: %v", err)
-	}
-	if len(hits) != 1 || hits[0] != "doc-1#blk-1" {
-		t.Fatalf("SearchProbeBlocks() = %v, want [doc-1#blk-1]", hits)
-	}
 }
