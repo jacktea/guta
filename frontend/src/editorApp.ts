@@ -501,6 +501,12 @@ export function App() {
   const mergeResult = conflictMerge?.kind === "content"
     ? controller.getConflictMergeResult()
     : null;
+  const proposalMerge = controller.getProposalMergePayload();
+  const proposalMergeDecisions = controller.getProposalMergeDecisions();
+  const proposalMergeResult =
+    proposalMerge && proposalMerge.kind !== "meta" && proposalMerge.target_kdoc
+      ? controller.getProposalMergeResult()
+      : null;
 
   useEffect(() => {
     if (isMermaidWorker || !activeDocId) {
@@ -844,19 +850,73 @@ export function App() {
                   },
                   "仅元数据冲突：请在原生冲突面板逐字段确认（无需正文 Diff）。",
                 )
-              : createElement(
-                  "div",
-                  {
-                    className: "gota-diff-placeholder",
-                    "data-testid": "gota-diff-placeholder",
-                  },
-                  createElement("strong", null, snapshot.title || "Diff"),
-                  createElement(
-                    "p",
-                    null,
-                    "Diff review view is not wired in this ticket yet.",
-                  ),
-                ),
+              : proposalMerge && proposalMerge.kind !== "meta" && proposalMerge.target_kdoc
+                ? createElement(
+                    "div",
+                    {
+                      "data-testid": "gota-proposal-diff",
+                      "data-proposal-id": proposalMerge.proposal_id,
+                      "data-stale": proposalMerge.stale ? "true" : "false",
+                    },
+                    createElement(KdocDiffView, {
+                      left: {
+                        label: proposalMerge.local_label || "当前本地 (Local)",
+                        format: "kdoc",
+                        content: proposalMerge.local?.kdoc ?? EMPTY_KDOC,
+                      },
+                      right: {
+                        label: proposalMerge.target_label || "提案目标 (Proposal)",
+                        format: "kdoc",
+                        content: proposalMerge.target_kdoc ?? EMPTY_KDOC,
+                      },
+                      mode: "merge",
+                      decisions: proposalMergeDecisions,
+                      onDecisionChange: (
+                        decisions: Parameters<
+                          NonNullable<
+                            React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
+                          >
+                        >[0],
+                        change: Parameters<
+                          NonNullable<
+                            React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
+                          >
+                        >[1],
+                      ) => {
+                        controller.handleProposalMergeDecisionChange(decisions, change);
+                        forceRender();
+                      },
+                      resourceAdapter,
+                      imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
+                      allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+                      allowLoopbackHttp: false,
+                      previewHost: previewHostRef,
+                      locale: "zh",
+                      className: "gota-proposal-diff",
+                    }),
+                  )
+                : proposalMerge?.kind === "meta"
+                  ? createElement(
+                      "div",
+                      {
+                        className: "gota-metadata-proposal-notice",
+                        "data-testid": "gota-metadata-proposal-notice",
+                      },
+                      "仅元数据提案：请在原生提案队列中接受或拒绝（无需正文 Diff）。",
+                    )
+                  : createElement(
+                      "div",
+                      {
+                        className: "gota-diff-placeholder",
+                        "data-testid": "gota-diff-placeholder",
+                      },
+                      createElement("strong", null, snapshot.title || "Diff"),
+                      createElement(
+                        "p",
+                        null,
+                        "Diff review view is not wired in this ticket yet.",
+                      ),
+                    ),
           mergeResult?.error
             ? createElement(
                 "div",
@@ -866,6 +926,17 @@ export function App() {
                   role: "alert",
                 },
                 mergeResult.error,
+              )
+            : null,
+          proposalMergeResult?.error
+            ? createElement(
+                "div",
+                {
+                  className: "gota-proposal-merge-error",
+                  "data-testid": "gota-proposal-merge-error",
+                  role: "alert",
+                },
+                proposalMergeResult.error,
               )
             : null,
         )

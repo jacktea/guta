@@ -25,6 +25,12 @@ type App struct {
 	mu     sync.RWMutex
 	active *vault.Vault
 	gcMu   sync.Mutex
+	propMu sync.Mutex
+
+	propListenersMu  sync.Mutex
+	propListeners    []func()
+	vaultListenersMu sync.Mutex
+	vaultListeners   []func(*vault.Vault)
 
 	syncMu        sync.Mutex
 	engine        *websync.Engine
@@ -70,6 +76,7 @@ func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option
 		_ = old.Close()
 	}
 	_, _ = a.ensureEngine()
+	a.notifyVaultChanged(v)
 	return v, nil
 }
 
@@ -85,6 +92,7 @@ func (a *App) OpenVault(ctx context.Context, root string, opts ...vault.Option) 
 		_ = old.Close()
 	}
 	_, _ = a.ensureEngine()
+	a.notifyVaultChanged(v)
 	// Automatic conservative cleanup of expired trash (local + bound remote).
 	_, _ = a.PurgeExpiredTrash(ctx)
 	return v, nil
@@ -110,6 +118,7 @@ func (a *App) Close() error {
 	a.active = nil
 	a.mu.Unlock()
 	a.closeEngineFor(old)
+	a.notifyVaultChanged(nil)
 	if old != nil {
 		return old.Close()
 	}

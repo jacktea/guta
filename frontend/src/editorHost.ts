@@ -5,8 +5,11 @@ import {
 } from "./editorConfig.ts";
 import {
   computeMergedConflictKdoc,
+  computeMergedProposalKdoc,
   type ConflictMergePayload,
   type ConflictMergeResultPayload,
+  type ProposalMergePayload,
+  type ProposalMergeResultPayload,
 } from "./conflictMerge.ts";
 import type {
   KdocDiffMergeChoice,
@@ -35,6 +38,8 @@ export interface HostDocumentPayload {
   replace?: ReplaceDocumentOptionsLike;
   /** Active merge view payload for sync conflict resolution (content conflicts only). */
   conflict_merge?: ConflictMergePayload | null;
+  /** Active proposal review merge payload (KdocDiffView merge mode). */
+  proposal_merge?: ProposalMergePayload | null;
 }
 
 export interface DirtyProbe {
@@ -85,6 +90,7 @@ export interface EditorHostSnapshot {
   dirty: boolean;
   conflict_merge_id: string;
   conflict_merge_kind: string;
+  proposal_merge_id: string;
 }
 
 export interface EditorHostControllerOptions {
@@ -117,6 +123,13 @@ export interface EditorHostController {
     change: { anchorId: string; choice: KdocDiffMergeChoice },
   ): void;
   getConflictMergeResult(): ConflictMergeResultPayload | null;
+  getProposalMergePayload(): ProposalMergePayload | null;
+  getProposalMergeDecisions(): KdocDiffMergeDecisions;
+  handleProposalMergeDecisionChange(
+    decisions: KdocDiffMergeDecisions,
+    change: { anchorId: string; choice: KdocDiffMergeChoice },
+  ): void;
+  getProposalMergeResult(): ProposalMergeResultPayload | null;
 }
 
 export interface GotaEditorHostWindowApi extends EditorHostController {
@@ -145,6 +158,8 @@ export function createEditorHostController(
   let lastEmittedDirty = false;
   let conflictMerge: ConflictMergePayload | null = null;
   let mergeDecisions: KdocDiffMergeDecisions = {};
+  let proposalMerge: ProposalMergePayload | null = null;
+  let proposalMergeDecisions: KdocDiffMergeDecisions = {};
 
   function snapshot(): EditorHostSnapshot {
     return {
@@ -157,6 +172,7 @@ export function createEditorHostController(
       dirty,
       conflict_merge_id: conflictMerge?.conflict_id ?? "",
       conflict_merge_kind: conflictMerge?.kind ?? "",
+      proposal_merge_id: proposalMerge?.proposal_id ?? "",
     };
   }
 
@@ -180,9 +196,20 @@ export function createEditorHostController(
         mergeDecisions = {};
       }
       conflictMerge = payload.conflict_merge;
+      proposalMerge = null;
+      proposalMergeDecisions = {};
+    } else if (payload.proposal_merge) {
+      if (!proposalMerge || proposalMerge.proposal_id !== payload.proposal_merge.proposal_id) {
+        proposalMergeDecisions = {};
+      }
+      proposalMerge = payload.proposal_merge;
+      conflictMerge = null;
+      mergeDecisions = {};
     } else {
       conflictMerge = null;
       mergeDecisions = {};
+      proposalMerge = null;
+      proposalMergeDecisions = {};
     }
 
     const editor = options.getEditor();
@@ -335,6 +362,8 @@ export function createEditorHostController(
       pending = null;
       conflictMerge = null;
       mergeDecisions = {};
+      proposalMerge = null;
+      proposalMergeDecisions = {};
       emitState(true);
     },
 
@@ -379,6 +408,40 @@ export function createEditorHostController(
       return {
         conflict_id: conflictMerge.conflict_id,
         decisions: { ...mergeDecisions },
+        merged_kdoc: merged,
+        error,
+      };
+    },
+
+    getProposalMergePayload(): ProposalMergePayload | null {
+      return proposalMerge;
+    },
+
+    getProposalMergeDecisions(): KdocDiffMergeDecisions {
+      return proposalMergeDecisions;
+    },
+
+    handleProposalMergeDecisionChange(
+      decisions: KdocDiffMergeDecisions,
+      _change: { anchorId: string; choice: KdocDiffMergeChoice },
+    ): void {
+      proposalMergeDecisions = { ...decisions };
+    },
+
+    getProposalMergeResult(): ProposalMergeResultPayload | null {
+      if (!proposalMerge) return null;
+      let merged: Record<string, unknown> | null = null;
+      let error = "";
+      if (proposalMerge.kind !== "meta" && proposalMerge.target_kdoc) {
+        try {
+          merged = computeMergedProposalKdoc(proposalMerge, proposalMergeDecisions);
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+      }
+      return {
+        proposal_id: proposalMerge.proposal_id,
+        decisions: { ...proposalMergeDecisions },
         merged_kdoc: merged,
         error,
       };

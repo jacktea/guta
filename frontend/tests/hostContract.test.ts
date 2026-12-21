@@ -26,6 +26,7 @@ import {
 } from "../src/editorHost.ts";
 import {
   computeMergedConflictKdoc,
+  computeMergedProposalKdoc,
   defaultMetadataMergeChoice,
   resolveMetadataMergeChoice,
 } from "../src/conflictMerge.ts";
@@ -1652,6 +1653,262 @@ test("App renders KdocDiffView in merge mode and handles onDecisionChange", asyn
     });
     assert.equal(container.querySelector("[data-kdoc-diff]"), null);
     assert.ok(container.querySelector("[data-testid='gota-metadata-conflict-notice']"));
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+test("proposal host controller computes merged KDoc from per-block decisions", () => {
+  const localKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "local proposal side" }] }],
+  };
+  const targetKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "target proposal side" }] }],
+  };
+  const fakeEditor: EditorHandleLike = {
+    getKdoc: () => localKdoc,
+    replaceDocument: () => true,
+  };
+  const controller = createEditorHostController({
+    getEditor: () => fakeEditor,
+    getScrollTop: () => 0,
+    setScrollTop: () => {},
+  });
+  assert.equal(
+    controller.applyHostDocument({
+      has_document: true,
+      tab_id: "proposal_prop_1",
+      doc_id: "doc-prop",
+      title: "Proposal Doc",
+      view_mode: "diff",
+      scroll_top: 0,
+      rev: 2,
+      content_hash: "sha256:local",
+      kdoc: localKdoc as unknown as Record<string, unknown>,
+      proposal_merge: {
+        proposal_id: "prop_1",
+        doc_id: "doc-prop",
+        kind: "patch",
+        base_rev: 1,
+        current_rev: 2,
+        stale: true,
+        local: { id: "doc-prop", title: "Local", kdoc: localKdoc },
+        target_kdoc: targetKdoc,
+      },
+    }),
+    true,
+  );
+  assert.equal(controller.getSnapshot().proposal_merge_id, "prop_1");
+  assert.ok(controller.getProposalMergePayload());
+  const initial = controller.getProposalMergeResult();
+  assert.ok(initial);
+  assert.equal(initial!.proposal_id, "prop_1");
+  assert.equal(initial!.error, "");
+  assert.equal(
+    (initial!.merged_kdoc as { content: Array<{ content: Array<{ text: string }> }> }).content[0].content[0].text,
+    "local proposal side",
+  );
+
+  controller.handleProposalMergeDecisionChange(
+    { "blk-p1": "right" },
+    { anchorId: "blk-p1", choice: "right" },
+  );
+  const updated = controller.getProposalMergeResult();
+  assert.ok(updated);
+  assert.deepEqual(updated!.decisions, { "blk-p1": "right" });
+  assert.equal(
+    (updated!.merged_kdoc as { content: Array<{ content: Array<{ text: string }> }> }).content[0].content[0].text,
+    "target proposal side",
+  );
+
+  const payload = controller.getProposalMergePayload()!;
+  const merged = computeMergedProposalKdoc(payload, { "blk-p1": "right" });
+  assert.equal(
+    (merged as { content: Array<{ content: Array<{ text: string }> }> }).content[0].content[0].text,
+    "target proposal side",
+  );
+});
+
+test("replaceDocument apply payload preserves addToHistory undo contract and avoids dirty loop", () => {
+  const docA = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p-a", content: [{ type: "text", text: "Original" }] }],
+  };
+  const docB = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p-a", content: [{ type: "text", text: "AI changed" }] }],
+  };
+  const replaced: Array<{ next: unknown; options: unknown }> = [];
+  const notified: string[] = [];
+  let liveKdoc: unknown = docA;
+  const fakeEditor: EditorHandleLike = {
+    getKdoc: () => liveKdoc,
+    replaceDocument: (next, options) => {
+      replaced.push({ next, options });
+      liveKdoc = next;
+      return true;
+    },
+  };
+  const controller = createEditorHostController({
+    getEditor: () => fakeEditor,
+    getScrollTop: () => 40,
+    setScrollTop: () => {},
+    notifyDirty: (docId) => notified.push(docId),
+  });
+  assert.equal(
+    controller.applyHostDocument({
+      has_document: true,
+      tab_id: "tab-a",
+      doc_id: "doc-a",
+      title: "A",
+      view_mode: "editor",
+      scroll_top: 40,
+      rev: 2,
+      content_hash: "sha256:new",
+      kdoc: docB as unknown as Record<string, unknown>,
+      replace: { preserveSelection: true, addToHistory: true, emitUpdate: false },
+    }),
+    true,
+  );
+  assert.deepEqual(replaced[0].options, {
+    preserveSelection: true,
+    addToHistory: true,
+    emitUpdate: false,
+  });
+  assert.equal(controller.isDirty(), false);
+  assert.equal(controller.probe().edit_seq, 0);
+  assert.deepEqual(notified, []);
+  assert.deepEqual(controller.probe().kdoc, docB);
+});
+
+test("App renders stale proposal KdocDiffView merge view and applies decisions", async () => {
+  const localKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "local proposal side" }] }],
+  };
+  const targetKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "target proposal side" }] }],
+  };
+  const payload = {
+    has_document: true,
+    tab_id: "proposal_prop_1",
+    doc_id: "doc-prop",
+    title: "Proposal Doc",
+    view_mode: "diff" as const,
+    scroll_top: 0,
+    rev: 2,
+    content_hash: "sha256:local",
+    kdoc: localKdoc,
+    proposal_merge: {
+      proposal_id: "prop_1",
+      doc_id: "doc-prop",
+      kind: "patch",
+      doc_title: "Proposal Doc",
+      base_rev: 1,
+      current_rev: 2,
+      stale: true,
+      local_label: "当前本地 (Local)",
+      target_label: "提案目标 (Proposal)",
+      local: { id: "doc-prop", title: "Local", kdoc: localKdoc },
+      target_kdoc: targetKdoc,
+    },
+  };
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string) => {
+      if (method === "HostBridge.GetActiveDocument") return payload;
+      if (method === "HostBridge.SampleAssetSHA256") return "d".repeat(64);
+      return null;
+    },
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    const proposalRoot = container.querySelector("[data-testid='gota-proposal-diff']");
+    assert.ok(proposalRoot, "expected proposal diff container");
+    assert.equal(proposalRoot!.getAttribute("data-stale"), "true");
+    const diffRoot = proposalRoot!.querySelector("[data-kdoc-diff]");
+    assert.ok(diffRoot, "expected KdocDiffView for stale proposal");
+    assert.equal(diffRoot!.getAttribute("data-diff-mode"), "merge");
+    assert.ok((container.textContent ?? "").includes("当前本地 (Local)"));
+    assert.ok((container.textContent ?? "").includes("提案目标 (Proposal)"));
+    const hostApi = (
+      win as unknown as {
+        __gotaHost?: {
+          getProposalMergeResult: () => {
+            proposal_id: string;
+            decisions: Record<string, "left" | "right">;
+            merged_kdoc: { content: Array<{ content: Array<{ text: string }> }> } | null;
+            error: string;
+          } | null;
+        };
+      }
+    ).__gotaHost;
+    assert.ok(hostApi);
+    assert.equal(hostApi!.getProposalMergeResult()!.proposal_id, "prop_1");
+    assert.equal(hostApi!.getProposalMergeResult()!.error, "");
+    assert.equal(
+      hostApi!.getProposalMergeResult()!.merged_kdoc!.content[0].content[0].text,
+      "local proposal side",
+    );
+    const acceptRight = container.querySelector(
+      'button[data-diff-merge-pick="right"][data-diff-merge-anchor="blk-p1"]',
+    ) as unknown as HTMLElement | null;
+    assert.ok(acceptRight, "expected per-block merge pick button");
+    await act(async () => {
+      acceptRight!.click();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    const result = hostApi!.getProposalMergeResult();
+    assert.ok(result);
+    assert.equal(result!.merged_kdoc!.content[0].content[0].text, "target proposal side");
+    assert.deepEqual(result!.decisions, { "blk-p1": "right" });
+
+    await act(async () => {
+      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument({
+        ...payload,
+        tab_id: "proposal_prop_2",
+        proposal_merge: {
+          proposal_id: "prop_2",
+          doc_id: "doc-prop",
+          kind: "meta",
+          base_rev: 1,
+          current_rev: 1,
+          stale: false,
+          local: { id: "doc-prop", kdoc: localKdoc },
+          target_meta: { title: "New Title" },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    assert.equal(container.querySelector("[data-kdoc-diff]"), null);
+    assert.ok(container.querySelector("[data-testid='gota-metadata-proposal-notice']"));
   } finally {
     await act(async () => {
       root.unmount();

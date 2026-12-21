@@ -105,6 +105,14 @@ type ShellState struct {
 	ConflictMergeOpen   *ui.Signal[bool]
 	ConflictMergePanel  *ui.Signal[*ConflictMergePanel]
 
+	// Proposal queue / diff review state.
+	ProposalCount      *ui.Signal[int]
+	Proposals          *ui.Signal[[]app.Proposal]
+	ProposalsOpen      *ui.Signal[bool]
+	ProposalBanner     *ui.Signal[string]
+	ProposalDiffOpen   *ui.Signal[bool]
+	ProposalMergePanel *ui.Signal[*ProposalMergePayload]
+
 	// Manual asset GC settings/report state.
 	AssetGCSafetyDaysInput *ui.Signal[string]
 	AssetGCReport          *ui.Signal[string]
@@ -113,6 +121,8 @@ type ShellState struct {
 	syncStateMu     sync.Mutex
 	conflictMergeMu sync.Mutex
 	conflictMerge   *conflictMergeSession
+	proposalMergeMu sync.Mutex
+	proposalMerge   *proposalMergeSession
 	tabs            []*tabRecord
 	activeTabID     string
 	editorRuntime   EditorRuntime
@@ -215,12 +225,21 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		ConflictBanner:         ui.NewSignal(""),
 		ConflictMergeOpen:      ui.NewSignal(false),
 		ConflictMergePanel:     ui.NewSignal[*ConflictMergePanel](nil),
+		ProposalCount:          ui.NewSignal(0),
+		Proposals:              ui.NewSignalFunc([]app.Proposal(nil), proposalsEqual),
+		ProposalsOpen:          ui.NewSignal(false),
+		ProposalBanner:         ui.NewSignal(""),
+		ProposalDiffOpen:       ui.NewSignal(false),
+		ProposalMergePanel:     ui.NewSignal[*ProposalMergePayload](nil),
 		AssetGCSafetyDaysInput: ui.NewSignal(formatSafetyDays(vault.DefaultAssetGCSafetyWindow)),
 		AssetGCReport:          ui.NewSignal(""),
 	}
 	st.app.SetSyncGuard(st, st)
 	st.app.SubscribeSyncStatus(func(status websync.Status) {
 		st.updateSyncSignals(status)
+	})
+	st.app.SubscribeProposalChanges(func() {
+		_ = st.refreshProposals(context.Background())
 	})
 	st.app.SubscribeSyncEvents(func(ev websync.Event) {
 		if ev.Status.State != "" {
@@ -385,11 +404,16 @@ func ShellView(st *ShellState) func() {
 				// WebDAV sync status indicator, conflict indicator and manual trigger.
 				ui.Text(st.SyncStatusText).Style(mutedSt)
 				ui.Text(st.ConflictBanner).Style(mutedSt, s.FontWeight(s.Bold))
+				ui.Text(st.ProposalBanner).Style(mutedSt, s.FontWeight(s.Bold))
 				ui.Row().Style(s.Gap(6)).Children(func() {
 					ui.Button("Sync Now").Style(navItemSt).OnClick(st.SyncNowFromUI)
 					ui.Button("Conflicts").Style(navItemSt).OnClick(func() {
 						st.ConflictsOpen.Set(true)
 						go st.refreshSyncState(context.Background())
+					})
+					ui.Button("Proposals").Style(navItemSt).OnClick(func() {
+						st.ProposalsOpen.Set(true)
+						go func() { _ = st.refreshProposals(context.Background()) }()
 					})
 					ui.Button("Cleanup Assets").Style(navItemSt).OnClick(st.CleanupAssetsFromUI)
 				})
@@ -606,6 +630,57 @@ func ShellView(st *ShellState) func() {
 					if panel.Error != "" {
 						ui.Text("Error: "+panel.Error).Style(mutedSt, s.FontWeight(s.Bold))
 					}
+				})
+			})
+		})
+
+		ui.Dialog(st.ProposalsOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("Pending Proposals").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text("Agent edits are staged locally under .vault/proposals. Review block-by-block in the diff view or accept/reject here.").Style(mutedSt)
+				ui.For(st.Proposals, func(p app.Proposal) string { return p.ID }, func(p app.Proposal) {
+					prop := p
+					staleMark := ""
+					if prop.Stale {
+						staleMark = " [STALE]"
+					}
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Textf("%s: %s (%s, base_rev=%d)%s", prop.ID, prop.DocTitle, prop.Kind, prop.BaseRev, staleMark)
+						ui.Button("Review").Style(navItemSt).OnClick(func() { st.OpenProposalDiffFromUI(prop.ID) })
+						ui.Button("Accept").Style(navItemSt).OnClick(func() { st.AcceptProposalFromUI(prop.ID) })
+						ui.Button("Reject").Style(navItemSt).OnClick(func() { st.RejectProposalFromUI(prop.ID) })
+					})
+				})
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.PrimaryButton("Close").OnClick(func() { st.ProposalsOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.ProposalDiffOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					panel := st.ProposalMergePanel.Get()
+					if panel == nil {
+						return
+					}
+					ui.Text("Proposal Review").Style(s.FontSize(16), s.FontWeight(s.Bold))
+					ui.Textf("Proposal %s · %s (%s)", panel.ProposalID, panel.DocTitle, panel.Kind)
+					if panel.Stale {
+						ui.Text("Proposal base_rev is stale: KdocDiffView compares latest local document (left) with proposal target (right). Choose blocks then confirm.").Style(mutedSt)
+					} else if panel.Kind == app.ProposalKindPatch {
+						ui.Text("Review blocks in KdocDiffView (left=local, right=proposal target), then confirm to persist the merged KDoc.").Style(mutedSt)
+					} else {
+						ui.Text("Metadata-only proposal notice: accept or reject from the proposal queue.").Style(mutedSt)
+					}
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						if panel.Kind == app.ProposalKindPatch {
+							ui.PrimaryButton("Confirm Merge").OnClick(st.ConfirmProposalMergeFromUI)
+						}
+						ui.Button("Accept Proposal").OnClick(func() { st.AcceptProposalFromUI(panel.ProposalID) })
+						ui.Button("Reject").OnClick(func() { st.RejectProposalFromUI(panel.ProposalID) })
+						ui.Button("Cancel").OnClick(st.CancelProposalDiffFromUI)
+					})
 				})
 			})
 		})
