@@ -18,29 +18,18 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
-type ackRecord struct {
-	DocID       string
-	EditSeq     int64
-	Rev         int64
-	ContentHash string
-}
-
 type fakeEditorRuntime struct {
-	mu         sync.Mutex
-	buf        desktop.EditorBuffer
-	probeErr   error
-	applyErr   error
-	ackErr     error
-	applied    []desktop.ActiveDocument
-	acks       []ackRecord
-	clearCalls int
-	probes     int
+	mu       sync.Mutex
+	buf      desktop.EditorBuffer
+	current  desktop.ActiveDocument
+	probeErr error
+	applyErr error
+	ackErr   error
 }
 
 func (f *fakeEditorRuntime) Probe(_ context.Context) (desktop.EditorBuffer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.probes++
 	if f.probeErr != nil {
 		return desktop.EditorBuffer{}, f.probeErr
 	}
@@ -53,7 +42,7 @@ func (f *fakeEditorRuntime) ApplyDocument(_ context.Context, doc desktop.ActiveD
 	if f.applyErr != nil {
 		return f.applyErr
 	}
-	f.applied = append(f.applied, doc)
+	f.current = doc
 	f.buf = desktop.EditorBuffer{
 		DocID:     doc.DocID,
 		Dirty:     false,
@@ -68,7 +57,6 @@ func (f *fakeEditorRuntime) ApplyDocument(_ context.Context, doc desktop.ActiveD
 func (f *fakeEditorRuntime) AckSaved(_ context.Context, docID string, editSeq, rev int64, contentHash string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.acks = append(f.acks, ackRecord{DocID: docID, EditSeq: editSeq, Rev: rev, ContentHash: contentHash})
 	if f.ackErr != nil {
 		return f.ackErr
 	}
@@ -76,14 +64,20 @@ func (f *fakeEditorRuntime) AckSaved(_ context.Context, docID string, editSeq, r
 		f.buf.Dirty = false
 		f.buf.Rev = rev
 	}
+	if f.current.DocID == docID {
+		f.current.Rev = rev
+		if contentHash != "" {
+			f.current.ContentHash = contentHash
+		}
+	}
 	return nil
 }
 
 func (f *fakeEditorRuntime) Clear(_ context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.clearCalls++
 	f.buf = desktop.EditorBuffer{}
+	f.current = desktop.ActiveDocument{}
 	return nil
 }
 
@@ -105,40 +99,12 @@ func (f *fakeEditorRuntime) buffer() desktop.EditorBuffer {
 	return f.buf
 }
 
-func (f *fakeEditorRuntime) lastApplied() desktop.ActiveDocument {
+// activeDocument returns the current observable editor document/view state
+// (content, rev, view mode, replace options) without exposing spy call history.
+func (f *fakeEditorRuntime) activeDocument() desktop.ActiveDocument {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.applied) == 0 {
-		return desktop.ActiveDocument{}
-	}
-	return f.applied[len(f.applied)-1]
-}
-
-func (f *fakeEditorRuntime) appliedCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.applied)
-}
-
-func (f *fakeEditorRuntime) lastAck() ackRecord {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.acks) == 0 {
-		return ackRecord{}
-	}
-	return f.acks[len(f.acks)-1]
-}
-
-func (f *fakeEditorRuntime) ackCount() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.acks)
-}
-
-func (f *fakeEditorRuntime) cleared() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.clearCalls
+	return f.current
 }
 
 func testDocMap(text string) map[string]any {
@@ -212,7 +178,7 @@ func TestTabsOpenSwitchRestoreScrollAndClose(t *testing.T) {
 	if state.ActiveTabID.Peek() != tabA.ID {
 		t.Fatalf("ActiveTabID signal = %q, want %q", state.ActiveTabID.Peek(), tabA.ID)
 	}
-	applied := rt.lastApplied()
+	applied := rt.activeDocument()
 	if !applied.HasDocument || applied.DocID != docA.ID || applied.Kdoc == nil || applied.ScrollTop != 0 {
 		t.Fatalf("applied doc A = %+v", applied)
 	}
@@ -226,7 +192,7 @@ func TestTabsOpenSwitchRestoreScrollAndClose(t *testing.T) {
 	if tabB.DocID != docB.ID || !tabB.Active {
 		t.Fatalf("tabB = %+v", tabB)
 	}
-	applied = rt.lastApplied()
+	applied = rt.activeDocument()
 	if applied.DocID != docB.ID || applied.ScrollTop != 0 {
 		t.Fatalf("applied doc B = %+v, want B at scroll 0", applied)
 	}
@@ -240,7 +206,7 @@ func TestTabsOpenSwitchRestoreScrollAndClose(t *testing.T) {
 	if _, err := state.ActivateTab(ctx, tabA.ID); err != nil {
 		t.Fatalf("ActivateTab(A): %v", err)
 	}
-	applied = rt.lastApplied()
+	applied = rt.activeDocument()
 	if applied.DocID != docA.ID || applied.ScrollTop != 240 {
 		t.Fatalf("applied restored A = %+v, want scroll 240", applied)
 	}
@@ -267,7 +233,7 @@ func TestTabsOpenSwitchRestoreScrollAndClose(t *testing.T) {
 	if next.DocID != docB.ID || !next.Active {
 		t.Fatalf("close active next = %+v, want B active", next)
 	}
-	applied = rt.lastApplied()
+	applied = rt.activeDocument()
 	if applied.DocID != docB.ID || applied.ScrollTop != 75 {
 		t.Fatalf("applied doc after close = %+v, want B scroll 75", applied)
 	}
@@ -280,8 +246,8 @@ func TestTabsOpenSwitchRestoreScrollAndClose(t *testing.T) {
 	if len(tabs) != 0 || state.ActiveTabID.Peek() != "" {
 		t.Fatalf("tabs after closing last = %+v active=%q", tabs, state.ActiveTabID.Peek())
 	}
-	if rt.cleared() == 0 {
-		t.Fatalf("expected runtime Clear after closing last tab")
+	if rt.activeDocument().HasDocument || rt.buffer().DocID != "" {
+		t.Fatalf("expected editor cleared after closing last tab: doc=%+v buf=%+v", rt.activeDocument(), rt.buffer())
 	}
 }
 
@@ -347,20 +313,16 @@ func TestAutosaveDebouncePersistsDirtyBuffer(t *testing.T) {
 		t.Fatalf("sync record = %+v, want local_dirty rev2 hashes matching node", syncRec)
 	}
 
-	ack := rt.lastAck()
-	if ack.DocID != docA.ID || ack.EditSeq != 2 || ack.Rev != 2 || ack.ContentHash != wantHash {
-		t.Fatalf("last ack = %+v, want editSeq=2 rev=2", ack)
-	}
-	if rt.buffer().Dirty {
-		t.Fatalf("fake frontend buffer still dirty after ack")
+	if buf := rt.buffer(); buf.Dirty || buf.Rev != 2 || buf.DocID != docA.ID {
+		t.Fatalf("frontend editor buffer after autosave = %+v, want clean rev=2", buf)
 	}
 	tabs, _ := state.ListTabs(ctx)
 	if len(tabs) != 1 || tabs[0].Dirty || tabs[0].Rev != 2 || tabs[0].ContentHash != wantHash {
 		t.Fatalf("tab after autosave = %+v", tabs)
 	}
-	// Coalesced debounce saved exactly once (rev 1 -> 2).
-	if got := rt.ackCount(); got != 1 {
-		t.Fatalf("ack count = %d, want 1 coalesced save", got)
+	// Coalesced debounce persisted exactly once (rev 1 -> 2).
+	if node.Rev != 2 {
+		t.Fatalf("coalesced autosave saved rev=%d, want 2", node.Rev)
 	}
 }
 
@@ -387,10 +349,10 @@ func TestFlushBeforeTabSwitchViewSwitchWindowBlurAndClose(t *testing.T) {
 	if nodeA.Rev != 2 {
 		t.Fatalf("tab switch did not flush A: rev=%d, want 2", nodeA.Rev)
 	}
-	if ack := rt.lastAck(); ack.DocID != docA.ID || ack.EditSeq != 1 || ack.Rev != 2 {
-		t.Fatalf("tab switch ack = %+v", ack)
+	if nodeA.ContentHash == "" || nodeA.Rev != 2 || kdocTextMap(nodeA.Kdoc, "p1") != "Tab switch draft" {
+		t.Fatalf("tab switch did not persist draft A: rev=%d text=%q", nodeA.Rev, kdocTextMap(nodeA.Kdoc, "p1"))
 	}
-	applied := rt.lastApplied()
+	applied := rt.activeDocument()
 	if applied.DocID != docB.ID {
 		t.Fatalf("runtime applied = %+v, want doc B", applied)
 	}
@@ -412,7 +374,7 @@ func TestFlushBeforeTabSwitchViewSwitchWindowBlurAndClose(t *testing.T) {
 	if nodeA.Rev != 3 {
 		t.Fatalf("view switch did not flush A: rev=%d, want 3", nodeA.Rev)
 	}
-	applied = rt.lastApplied()
+	applied = rt.activeDocument()
 	if applied.DocID != docA.ID || applied.ViewMode != desktop.TabViewDiff {
 		t.Fatalf("runtime applied after view switch = %+v, want doc A diff", applied)
 	}
@@ -445,8 +407,8 @@ func TestFlushBeforeTabSwitchViewSwitchWindowBlurAndClose(t *testing.T) {
 	if nodeA.Rev != 5 {
 		t.Fatalf("close active did not flush A: rev=%d, want 5", nodeA.Rev)
 	}
-	if rt.lastApplied().DocID != docB.ID {
-		t.Fatalf("after closing A, runtime should show B, got %+v", rt.lastApplied())
+	if rt.activeDocument().DocID != docB.ID {
+		t.Fatalf("after closing A, runtime should show B, got %+v", rt.activeDocument())
 	}
 
 	// 5. Dirty probe returns live kdoc without clearing; flush clears via ack.
@@ -506,6 +468,65 @@ func TestFlushBeforeTabSwitchViewSwitchWindowBlurAndClose(t *testing.T) {
 	if activeDoc != docA.ID {
 		t.Fatalf("active doc after failed switch = %q, want %q", activeDoc, docA.ID)
 	}
+}
+
+func TestDirtyProbeDetectsUnsignaledKdocMutationAndFlushPersists(t *testing.T) {
+	ctx, state, rt, docA, _ := setupTabState(t)
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	silent := testDocMapFor("p1", "Unsignaled mutation")
+	// Frontend reports dirty=false, but live Kdoc differs from persisted baseline.
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID: docA.ID, Dirty: false, EditSeq: 0, ScrollTop: 14, Kdoc: silent,
+	})
+	status, err := state.ProbeDirtyBuffer(ctx)
+	if err != nil {
+		t.Fatalf("ProbeDirtyBuffer: %v", err)
+	}
+	if !status.Dirty {
+		t.Fatalf("probe missed Kdoc mutation: %+v", status)
+	}
+	tabs, _ := state.ListTabs(ctx)
+	if len(tabs) != 1 || !tabs[0].Dirty {
+		t.Fatalf("tab dirty state not marked after baseline mismatch: %+v", tabs)
+	}
+	if node, _ := state.App().GetNode(ctx, docA.ID); node.Rev != 1 {
+		t.Fatalf("probe persisted rev=%d, want 1", node.Rev)
+	}
+	flushed, err := state.FlushActive(ctx)
+	if err != nil {
+		t.Fatalf("FlushActive: %v", err)
+	}
+	if !flushed.Saved || flushed.Rev != 2 {
+		t.Fatalf("FlushActive = %+v, want saved rev=2", flushed)
+	}
+	node, err := state.App().GetNode(ctx, docA.ID)
+	if err != nil || node.Rev != 2 || kdocTextMap(node.Kdoc, "p1") != "Unsignaled mutation" {
+		t.Fatalf("persisted node = %+v err=%v", node, err)
+	}
+	// After ack/baseline update the unchanged live document is clean.
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID: docA.ID, Dirty: false, EditSeq: 0, ScrollTop: 14, Kdoc: node.Kdoc,
+	})
+	status, err = state.ProbeDirtyBuffer(ctx)
+	if err != nil || status.Dirty {
+		t.Fatalf("probe after flush = %+v err=%v, want clean", status, err)
+	}
+}
+
+func kdocTextMap(doc map[string]any, _ string) string {
+	paras, _ := doc["content"].([]any)
+	if len(paras) == 0 {
+		return ""
+	}
+	para, _ := paras[0].(map[string]any)
+	content, _ := para["content"].([]any)
+	if len(content) == 0 {
+		return ""
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	return text
 }
 
 func TestHostBridgeAssetUploadDedupeAndValidation(t *testing.T) {
@@ -579,17 +600,16 @@ func TestTabsShortcutsModTAndModW(t *testing.T) {
 	if _, err := state.CreateVault(ctx, root); err != nil {
 		t.Fatalf("CreateVault: %v", err)
 	}
-	// No runtime is installed, so shortcut tab actions run synchronously in tests.
 	state.TriggerShortcut("Mod-t")
-	tabs, _ := state.ListTabs(ctx)
-	if len(tabs) != 1 || tabs[0].Title != "Untitled" || !tabs[0].Active {
-		t.Fatalf("tabs after Mod-t = %+v, want one active Untitled tab", tabs)
-	}
+	eventually(t, 2*time.Second, "Mod-t opens Untitled tab", func() bool {
+		tabs, _ := state.ListTabs(ctx)
+		return len(tabs) == 1 && tabs[0].Title == "Untitled" && tabs[0].Active
+	})
 	state.TriggerShortcut("Mod-w")
-	tabs, _ = state.ListTabs(ctx)
-	if len(tabs) != 0 || state.ActiveTabID.Peek() != "" {
-		t.Fatalf("tabs after Mod-w = %+v active=%q, want empty", tabs, state.ActiveTabID.Peek())
-	}
+	eventually(t, 2*time.Second, "Mod-w closes active tab", func() bool {
+		tabs, _ := state.ListTabs(ctx)
+		return len(tabs) == 0 && state.ActiveTabID.Peek() == ""
+	})
 }
 
 func TestShellViewRendersTabsOverSingleReusedWebView(t *testing.T) {
@@ -614,11 +634,12 @@ func TestShellViewRendersTabsOverSingleReusedWebView(t *testing.T) {
 	if err := tt.Click("Close Doc B"); err != nil {
 		t.Fatalf("Click Close Doc B: %v", err)
 	}
+	eventually(t, 2*time.Second, "UI close removes tab", func() bool {
+		tt.Frame()
+		tabs, _ := state.ListTabs(ctx)
+		return len(tabs) == 1 && tabs[0].DocID == docA.ID
+	})
 	tt.Frame()
-	tabs, _ := state.ListTabs(ctx)
-	if len(tabs) != 1 || tabs[0].DocID != docA.ID {
-		t.Fatalf("tabs after UI close = %+v, want only Doc A", tabs)
-	}
 	if got := tt.WebViewAt(ui.Point{X: 900, Y: 420}); got != ui.NativeWebView(testWV) {
 		t.Fatalf("WebViewAt after tab close = %v, want same single TestWebView", got)
 	}

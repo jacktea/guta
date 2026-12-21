@@ -13,6 +13,7 @@ import (
 
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
+	"github.com/jacktea/gota/internal/jsonutil"
 	"github.com/jacktea/gota/internal/vault"
 )
 
@@ -530,7 +531,7 @@ func MetaUpdateFromMap(raw map[string]any) (vault.MetaUpdate, error) {
 		}
 	}
 	if v, ok := raw["sort_order"]; ok {
-		f, ok := toInt64Value(v)
+		f, ok := jsonutil.ToInt64(v)
 		if !ok {
 			return u, fmt.Errorf("app: invalid sort_order in proposal")
 		}
@@ -557,25 +558,6 @@ func MetaUpdateFromMap(raw map[string]any) (vault.MetaUpdate, error) {
 		u.Tags = &tags
 	}
 	return u, nil
-}
-
-func toInt64Value(v any) (int64, bool) {
-	switch n := v.(type) {
-	case int:
-		return int64(n), true
-	case int64:
-		return n, true
-	case float64:
-		if n != float64(int64(n)) {
-			return 0, false
-		}
-		return int64(n), true
-	case json.Number:
-		i, err := n.Int64()
-		return i, err == nil
-	default:
-		return 0, false
-	}
 }
 
 // ListProposals lists persisted proposals with computed stale status.

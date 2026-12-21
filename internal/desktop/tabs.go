@@ -150,6 +150,23 @@ func (st *ShellState) activeTabCopyLocked() *tabRecord {
 	return &cp
 }
 
+// kdocDiffersFromBaseline reports whether the live editor KDoc differs from
+// the tab's last-persisted content_hash baseline (detects unsignaled mutations
+// even when the frontend dirty flag is false).
+func kdocDiffersFromBaseline(kdoc map[string]any, baselineContentHash string) bool {
+	if len(kdoc) == 0 {
+		return false
+	}
+	liveHash, err := vault.ContentHash(kdoc)
+	if err != nil {
+		return true
+	}
+	if baselineContentHash == "" {
+		return liveHash != ""
+	}
+	return liveHash != baselineContentHash
+}
+
 func (st *ShellState) autosaveStopLocked() {
 	st.autosaveGen++
 	if st.autosaveTimer != nil {
@@ -204,21 +221,10 @@ func (st *ShellState) dispatchTabAction(fn func()) {
 	if st == nil || fn == nil {
 		return
 	}
-	st.tabMu.Lock()
-	rt := st.editorRuntime
-	st.tabMu.Unlock()
-	if rt == nil {
-		fn()
-		return
-	}
-	// Only the production PageEditorRuntime can block while evaluating a
-	// synchronous WebView call; keep that off the UI thread. In-memory/test
-	// runtimes finish immediately, so running inline keeps native UI state
-	// deterministic for callers and tests.
-	if _, blocking := rt.(*PageEditorRuntime); !blocking {
-		fn()
-		return
-	}
+	// Native UI actions may synchronously evaluate the WebView editor runtime and
+	// must never block the UI thread. Dispatch uniformly off-thread for every
+	// runtime (including none/in-memory); callers synchronize on observable shell
+	// state rather than relying on runtime type inspection.
 	go fn()
 }
 
@@ -310,6 +316,7 @@ func (st *ShellState) OpenTab(ctx context.Context, docID string) (TabInfo, error
 	info := rec.info(st.activeTabID)
 	st.tabMu.Unlock()
 
+	st.clearAISelectionForDoc(docID)
 	st.publishTabsAndSelect(docID)
 	if err := st.applyActiveRuntime(ctx); err != nil {
 		st.setStatusError(err)
@@ -368,6 +375,7 @@ func (st *ShellState) ActivateTab(ctx context.Context, tabID string) (TabInfo, e
 	info := rec.info(st.activeTabID)
 	st.tabMu.Unlock()
 
+	st.clearAISelectionForDoc(info.DocID)
 	st.publishTabsAndSelect(info.DocID)
 	if err := st.applyActiveRuntime(ctx); err != nil {
 		st.setStatusError(err)
@@ -455,6 +463,7 @@ func (st *ShellState) CloseTab(ctx context.Context, tabID string) (TabInfo, erro
 		return TabInfo{}, nil
 	}
 	if nextInfo == nil {
+		st.clearAISelectionForDoc("")
 		st.publishTabs()
 		if rt := st.EditorRuntime(); rt != nil {
 			if err := rt.Clear(ctx); err != nil {
@@ -464,6 +473,7 @@ func (st *ShellState) CloseTab(ctx context.Context, tabID string) (TabInfo, erro
 		}
 		return TabInfo{}, nil
 	}
+	st.clearAISelectionForDoc(nextInfo.DocID)
 	st.publishTabsAndSelect(nextInfo.DocID)
 	if err := st.applyActiveRuntime(ctx); err != nil {
 		st.setStatusError(err)
@@ -686,13 +696,22 @@ func (st *ShellState) ProbeDirtyBuffer(ctx context.Context) (DirtyBufferStatus, 
 		st.setStatusError(err)
 		return status, err
 	}
-	status.Dirty = buf.Dirty
+	unsignaledChange := kdocDiffersFromBaseline(buf.Kdoc, tab.ContentHash)
+	status.Dirty = buf.Dirty || unsignaledChange
 	status.EditSeq = buf.EditSeq
 	status.ScrollTop = buf.ScrollTop
 	if buf.Rev > 0 {
 		status.Rev = buf.Rev
 	}
 	status.Kdoc = buf.Kdoc
+	if unsignaledChange && !tab.Dirty {
+		st.tabMu.Lock()
+		if rec := st.findTabByIDLocked(tab.ID); rec != nil {
+			rec.Dirty = true
+		}
+		st.tabMu.Unlock()
+		st.publishTabs()
+	}
 	return status, nil
 }
 
@@ -782,8 +801,10 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 	tabNow := st.findTabCopyByIDLocked(tab.ID)
 	st.tabMu.Unlock()
 
-	if !buf.Dirty || len(buf.Kdoc) == 0 {
-		if buf.Dirty && len(buf.Kdoc) == 0 {
+	unsignaledChange := kdocDiffersFromBaseline(buf.Kdoc, tab.ContentHash)
+	effectiveDirty := buf.Dirty || unsignaledChange
+	if !effectiveDirty || len(buf.Kdoc) == 0 {
+		if effectiveDirty && len(buf.Kdoc) == 0 {
 			err := errors.New("desktop: dirty editor buffer has no document content")
 			st.setStatusError(err)
 			return res, err

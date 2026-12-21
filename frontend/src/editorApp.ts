@@ -10,11 +10,6 @@ import {
   KdocEditor,
   type KdocEditorHandle,
 } from "@docfabric/kdoc-editor-bundle";
-import { KdocDiffView } from "@docfabric/kdoc-editor-bundle/diff";
-import {
-  renderMermaidToPng,
-  type MermaidPngResult,
-} from "@docfabric/kdoc-editor-bundle/renderer";
 import {
   GOTA_ALLOWED_IMAGE_SCHEMES,
   GOTA_HOST_SHORTCUTS,
@@ -32,6 +27,7 @@ import {
   type HostDocumentPayload,
   type MygoCall,
 } from "./editorHost.ts";
+import { selectedBlockIdsFromSelection } from "./editorSelection.ts";
 import {
   detectDoubleBracketTrigger,
   findDoubleBracketEnd,
@@ -42,126 +38,21 @@ import {
   type DocumentLinkTrigger,
   type LinkSearchResult,
 } from "./documentLinkPicker.ts";
-
-interface MygoBridge {
-  call<T = unknown>(method: string, ...args: unknown[]): Promise<T>;
-}
-
-interface LinkPickerState {
-  open: boolean;
-  query: string;
-  results: LinkSearchResult[];
-  selectedIndex: number;
-  loading: boolean;
-  error: string;
-  anchor: DocumentLinkAnchor;
-  replacing: boolean;
-}
-
-interface DocumentLinkEntryPayload {
-  doc_id: string;
-  title: string;
-  block_id?: string;
-  source_block_id?: string;
-  occurrence_id?: string;
-  snippet?: string;
-}
-
-interface DocumentLinksPayload {
-  doc_id: string;
-  title: string;
-  outlinks: DocumentLinkEntryPayload[];
-  backlinks: DocumentLinkEntryPayload[];
-}
-
-interface LinkSearchResponsePayload {
-  results?: LinkSearchResult[];
-}
-
-declare global {
-  interface Window {
-    mygo?: MygoBridge;
-    __gotaRenderMermaidPng?: (code: string) => Promise<MermaidPngResult>;
-    __gotaLastHostShortcut?: string;
-    __gotaEditorReady?: boolean;
-    __gotaHost?: ReturnType<typeof createEditorHostController>;
-    __gotaPendingDocumentLinkRequest?: DocumentLinkRequestLike | null;
-  }
-}
-
-const DEFAULT_SAMPLE_SHA =
-  "0000000000000000000000000000000000000000000000000000000000000000";
-
-const EMPTY_KDOC: Record<string, unknown> = {
-  schema: "kdoc",
-  version: 1,
-  type: "document",
-  content: [],
-};
-
-const EMPTY_LINKS: DocumentLinksPayload = {
-  doc_id: "",
-  title: "",
-  outlinks: [],
-  backlinks: [],
-};
-
-const INITIAL_LINK_PICKER: LinkPickerState = {
-  open: false,
-  query: "",
-  results: [],
-  selectedIndex: 0,
-  loading: false,
-  error: "",
-  anchor: { left: 16, top: 16 },
-  replacing: false,
-};
-
-function MermaidOffscreenWorker() {
-  useEffect(() => {
-    window.__gotaRenderMermaidPng = async (code: string) => {
-      return renderMermaidToPng(code, {
-        scale: 2,
-        maxWidthPx: 1400,
-      });
-    };
-    return () => {
-      delete window.__gotaRenderMermaidPng;
-    };
-  }, []);
-
-  return createElement("div", { "data-testid": "mermaid-worker-ready" }, "mermaid-worker-ready");
-}
-
-function selectionAnchor(rootEl: HTMLElement | null): DocumentLinkAnchor {
-  try {
-    const selection = window.getSelection?.();
-    if (selection && selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
-      const rect = range.getBoundingClientRect();
-      if (rect && (rect.left !== 0 || rect.top !== 0 || rect.width !== 0 || rect.height !== 0)) {
-        return {
-          left: Math.max(8, Math.round(rect.left)),
-          top: Math.max(8, Math.round(rect.bottom + 4)),
-        };
-      }
-    }
-  } catch {
-    // fall through to editor bounds
-  }
-  try {
-    const hostRect = rootEl?.getBoundingClientRect();
-    if (hostRect && (hostRect.left !== 0 || hostRect.top !== 0)) {
-      return {
-        left: Math.max(8, Math.round(hostRect.left + 40)),
-        top: Math.max(8, Math.round(hostRect.top + 40)),
-      };
-    }
-  } catch {
-    // ignore
-  }
-  return { left: 16, top: 16 };
-}
+import {
+  DEFAULT_SAMPLE_SHA,
+  EMPTY_LINKS,
+  INITIAL_LINK_PICKER,
+  MermaidOffscreenWorker,
+  selectionAnchor,
+  type DocumentLinksPayload,
+  type LinkPickerState,
+  type LinkSearchResponsePayload,
+} from "./editorAppShared.ts";
+import {
+  renderDocumentLinksPanel,
+  renderLinkPickerDialog,
+} from "./editorLinkPanels.ts";
+import { renderDiffPanel } from "./editorDiffPanel.ts";
 
 export function App() {
   const params = useMemo(
@@ -463,6 +354,29 @@ export function App() {
     return () => host.removeEventListener("scroll", onScroll);
   }, [controller, isMermaidWorker]);
 
+  // Report selected KDoc block IDs to the Go host so the AI sidebar can attach
+  // focused selected-block context (doc_read BlockIDFilter).
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || isMermaidWorker) return;
+    let lastKey = "";
+    const reportSelection = () => {
+      const docId = controller.getActiveDocId();
+      if (!docId) return;
+      const ids = selectedBlockIdsFromSelection(host, window.getSelection?.() ?? null);
+      const key = `${docId}|${ids.join(",")}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      void Promise.resolve(
+        window.mygo?.call("HostBridge.UpdateEditorSelection", docId, ids),
+      ).catch(() => {
+        // Host bridge unavailable in standalone preview.
+      });
+    };
+    document.addEventListener("selectionchange", reportSelection);
+    return () => document.removeEventListener("selectionchange", reportSelection);
+  }, [controller, isMermaidWorker]);
+
   // Detect "[[" typed in the editor body and open the cursor-anchored picker.
   useEffect(() => {
     const host = hostRef.current;
@@ -626,129 +540,25 @@ export function App() {
   const showDiff =
     snapshot.has_document && snapshot.view_mode === "diff";
 
-  const renderLinkEntry = (entry: DocumentLinkEntryPayload) =>
-    createElement(
-      "button",
-      {
-        type: "button",
-        className: "gota-links-entry",
-        "data-testid": "document-link-entry",
-        "data-doc-id": entry.doc_id,
-        ...(entry.block_id ? { "data-block-id": entry.block_id } : {}),
-        key: `${entry.doc_id}:${entry.block_id ?? ""}:${entry.occurrence_id ?? ""}`,
-        onClick: () => {
-          void window.mygo
-            ?.call("HostBridge.OpenDocumentAt", entry.doc_id, entry.block_id ?? "")
-            .catch(() => {
-              // Ignore bridge errors in standalone preview.
-            });
-        },
-      },
-      createElement("span", { className: "gota-links-entry-title" }, entry.title || entry.doc_id),
-      entry.snippet
-        ? createElement("span", { className: "gota-links-entry-snippet" }, entry.snippet)
-        : null,
-    );
-
-  const linkPickerElement = linkPicker.open
-    ? createElement(
-        "div",
-        {
-          className: "gota-link-picker",
-          "data-testid": "document-link-picker",
-          role: "dialog",
-          "aria-label": "Insert document link",
-          style: {
-            position: "fixed",
-            left: `${Math.max(8, linkPicker.anchor.left)}px`,
-            top: `${Math.max(8, linkPicker.anchor.top)}px`,
-            zIndex: 40,
-          },
-        },
-        createElement("input", {
-          ref: linkPickerInputRef,
-          type: "text",
-          className: "gota-link-picker-input",
-          "data-testid": "document-link-picker-input",
-          placeholder: "搜索文档或块…",
-          value: linkPicker.query,
-          onChange: (ev: { target: { value: string } }) => {
-            const value = ev.target.value;
-            setLinkPicker((prev) => ({ ...prev, query: value }));
-            void runLinkSearch(value);
-          },
-          onKeyDown: (ev: {
-            key: string;
-            preventDefault?: () => void;
-          }) => {
-            if (ev.key === "Escape") {
-              ev.preventDefault?.();
-              closeLinkPicker();
-              return;
-            }
-            if (ev.key === "ArrowDown") {
-              ev.preventDefault?.();
-              setLinkPicker((prev) => ({
-                ...prev,
-                selectedIndex: Math.min(
-                  prev.results.length - 1,
-                  prev.selectedIndex + 1,
-                ),
-              }));
-              return;
-            }
-            if (ev.key === "ArrowUp") {
-              ev.preventDefault?.();
-              setLinkPicker((prev) => ({
-                ...prev,
-                selectedIndex: Math.max(0, prev.selectedIndex - 1),
-              }));
-              return;
-            }
-            if (ev.key === "Enter") {
-              ev.preventDefault?.();
-              const choice =
-                linkPicker.results[linkPicker.selectedIndex] ??
-                linkPicker.results[0];
-              if (choice) applyDocumentLinkResult(choice);
-            }
-          },
-        }),
-        linkPicker.loading
-          ? createElement("div", { className: "gota-link-picker-status" }, "搜索中…")
-          : null,
-        linkPicker.error
-          ? createElement("div", { className: "gota-link-picker-error" }, linkPicker.error)
-          : null,
-        createElement(
-          "div",
-          { className: "gota-link-picker-results" },
-          ...linkPicker.results.map((result, index) =>
-            createElement(
-              "button",
-              {
-                type: "button",
-                key: `${result.match_type ?? "hit"}:${result.doc_id}:${result.block_id ?? ""}`,
-                className:
-                  index === linkPicker.selectedIndex
-                    ? "gota-link-picker-option is-selected"
-                    : "gota-link-picker-option",
-                "data-testid": "document-link-option",
-                "data-doc-id": result.doc_id,
-                ...(result.block_id ? { "data-block-id": result.block_id } : {}),
-                onMouseDown: (ev: { preventDefault?: () => void }) =>
-                  ev.preventDefault?.(),
-                onClick: () => applyDocumentLinkResult(result),
-              },
-              createElement("span", { className: "gota-link-picker-title" }, result.title || result.doc_id),
-              result.plain_snippet && result.plain_snippet !== result.title
-                ? createElement("span", { className: "gota-link-picker-snippet" }, result.plain_snippet)
-                : null,
-            ),
-          ),
-        ),
-      )
-    : null;
+  const linkPickerElement = renderLinkPickerDialog({
+    state: linkPicker,
+    inputRef: linkPickerInputRef,
+    onQueryChange: (value: string) => {
+      setLinkPicker((prev) => ({ ...prev, query: value }));
+      void runLinkSearch(value);
+    },
+    onCancel: closeLinkPicker,
+    onMoveSelection: (delta: number) => {
+      setLinkPicker((prev) => ({
+        ...prev,
+        selectedIndex:
+          delta > 0
+            ? Math.min(prev.results.length - 1, prev.selectedIndex + 1)
+            : Math.max(0, prev.selectedIndex - 1),
+      }));
+    },
+    onSelect: applyDocumentLinkResult,
+  });
 
   return createElement(
     "div",
@@ -797,150 +607,20 @@ export function App() {
         },
       }),
     ),
-    showDiff
-      ? createElement(
-          "div",
-          {
-            className: "gota-diff-container",
-            "data-testid": "gota-diff-container",
-          },
-          conflictMerge?.kind === "content"
-            ? createElement(KdocDiffView, {
-                left: {
-                  label: conflictMerge.local_label || "本地 (Local)",
-                  format: "kdoc",
-                  content: conflictMerge.local?.kdoc ?? EMPTY_KDOC,
-                },
-                right: {
-                  label: conflictMerge.remote_label || "远端 (Remote)",
-                  format: "kdoc",
-                  content: conflictMerge.remote?.kdoc ?? EMPTY_KDOC,
-                },
-                mode: "merge",
-                decisions: mergeDecisions,
-                onDecisionChange: (
-                  decisions: Parameters<
-                    NonNullable<
-                      React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
-                    >
-                  >[0],
-                  change: Parameters<
-                    NonNullable<
-                      React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
-                    >
-                  >[1],
-                ) => {
-                  controller.handleMergeDecisionChange(decisions, change);
-                  forceRender();
-                },
-                resourceAdapter,
-                imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-                allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
-                allowLoopbackHttp: false,
-                previewHost: previewHostRef,
-                locale: "zh",
-                className: "gota-conflict-diff",
-              })
-            : conflictMerge?.kind === "metadata"
-              ? createElement(
-                  "div",
-                  {
-                    className: "gota-metadata-conflict-notice",
-                    "data-testid": "gota-metadata-conflict-notice",
-                  },
-                  "仅元数据冲突：请在原生冲突面板逐字段确认（无需正文 Diff）。",
-                )
-              : proposalMerge && proposalMerge.kind !== "meta" && proposalMerge.target_kdoc
-                ? createElement(
-                    "div",
-                    {
-                      "data-testid": "gota-proposal-diff",
-                      "data-proposal-id": proposalMerge.proposal_id,
-                      "data-stale": proposalMerge.stale ? "true" : "false",
-                    },
-                    createElement(KdocDiffView, {
-                      left: {
-                        label: proposalMerge.local_label || "当前本地 (Local)",
-                        format: "kdoc",
-                        content: proposalMerge.local?.kdoc ?? EMPTY_KDOC,
-                      },
-                      right: {
-                        label: proposalMerge.target_label || "提案目标 (Proposal)",
-                        format: "kdoc",
-                        content: proposalMerge.target_kdoc ?? EMPTY_KDOC,
-                      },
-                      mode: "merge",
-                      decisions: proposalMergeDecisions,
-                      onDecisionChange: (
-                        decisions: Parameters<
-                          NonNullable<
-                            React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
-                          >
-                        >[0],
-                        change: Parameters<
-                          NonNullable<
-                            React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
-                          >
-                        >[1],
-                      ) => {
-                        controller.handleProposalMergeDecisionChange(decisions, change);
-                        forceRender();
-                      },
-                      resourceAdapter,
-                      imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-                      allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
-                      allowLoopbackHttp: false,
-                      previewHost: previewHostRef,
-                      locale: "zh",
-                      className: "gota-proposal-diff",
-                    }),
-                  )
-                : proposalMerge?.kind === "meta"
-                  ? createElement(
-                      "div",
-                      {
-                        className: "gota-metadata-proposal-notice",
-                        "data-testid": "gota-metadata-proposal-notice",
-                      },
-                      "仅元数据提案：请在原生提案队列中接受或拒绝（无需正文 Diff）。",
-                    )
-                  : createElement(
-                      "div",
-                      {
-                        className: "gota-diff-placeholder",
-                        "data-testid": "gota-diff-placeholder",
-                      },
-                      createElement("strong", null, snapshot.title || "Diff"),
-                      createElement(
-                        "p",
-                        null,
-                        "Diff review view is not wired in this ticket yet.",
-                      ),
-                    ),
-          mergeResult?.error
-            ? createElement(
-                "div",
-                {
-                  className: "gota-merge-error",
-                  "data-testid": "gota-merge-error",
-                  role: "alert",
-                },
-                mergeResult.error,
-              )
-            : null,
-          proposalMergeResult?.error
-            ? createElement(
-                "div",
-                {
-                  className: "gota-proposal-merge-error",
-                  "data-testid": "gota-proposal-merge-error",
-                  role: "alert",
-                },
-                proposalMergeResult.error,
-              )
-            : null,
-        )
-      : null,
+    renderDiffPanel({
+      showDiff,
+      title: snapshot.title,
+      controller,
+      forceRender,
+      resourceAdapter,
+      previewHost: previewHostRef,
+      conflictMerge,
+      mergeDecisions,
+      mergeResult,
+      proposalMerge,
+      proposalMergeDecisions,
+      proposalMergeResult,
+    }),
     createElement(
       "div",
       { className: "gota-links-toggle-wrap" },
@@ -956,37 +636,18 @@ export function App() {
       ),
     ),
     linksPanelOpen
-      ? createElement(
-          "aside",
-          {
-            className: "gota-links-panel",
-            "data-testid": "document-links-panel",
+      ? renderDocumentLinksPanel({
+          linksData,
+          linksError,
+          fallbackTitle: snapshot.title,
+          onEntryClick: (entry) => {
+            void window.mygo
+              ?.call("HostBridge.OpenDocumentAt", entry.doc_id, entry.block_id ?? "")
+              .catch(() => {
+                // Ignore bridge errors in standalone preview.
+              });
           },
-          createElement(
-            "div",
-            { className: "gota-links-panel-title" },
-            `双链 · ${linksData.title || snapshot.title || "文档"}`,
-          ),
-          linksError
-            ? createElement("div", { className: "gota-links-error" }, linksError)
-            : null,
-          createElement(
-            "section",
-            { className: "gota-links-section", "data-testid": "outlinks-section" },
-            createElement("h4", null, `出链 (${linksData.outlinks.length})`),
-            ...(linksData.outlinks.length > 0
-              ? linksData.outlinks.map(renderLinkEntry)
-              : [createElement("div", { className: "gota-links-empty" }, "没有出链")]),
-          ),
-          createElement(
-            "section",
-            { className: "gota-links-section", "data-testid": "backlinks-section" },
-            createElement("h4", null, `反向链接 (${linksData.backlinks.length})`),
-            ...(linksData.backlinks.length > 0
-              ? linksData.backlinks.map(renderLinkEntry)
-              : [createElement("div", { className: "gota-links-empty" }, "没有反向链接")]),
-          ),
-        )
+        })
       : null,
     linkPickerElement,
   );

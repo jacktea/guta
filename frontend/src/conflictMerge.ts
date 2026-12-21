@@ -91,56 +91,22 @@ export const CONFLICT_METADATA_FIELDS = [
 export type ConflictMetadataField = (typeof CONFLICT_METADATA_FIELDS)[number];
 
 /**
- * Conservative per-field metadata defaults: local wins by default, while a
- * deleted_at conflict always preselects the non-deleted side.
+ * Resolves metadata defaults for a conflict payload. Go is the single authority
+ * for conservative metadata merge rules (including deleted_at), delivered in
+ * payload.metadata_defaults. The frontend only applies a trivial base fallback
+ * when defaults are absent.
  */
-export function defaultMetadataMergeChoice(
-  local?: ConflictNodeMeta | null,
-  remote?: ConflictNodeMeta | null,
-): MetadataMergeChoice {
-  const base: ConflictSideChoice = !local && remote ? "remote" : "local";
-  const choice: MetadataMergeChoice = {
-    title: base,
-    parent_id: base,
-    sort_order: base,
-    tags: base,
-    deleted_at: base,
-  };
-  if (!remote) {
-    return {
-      title: "local",
-      parent_id: "local",
-      sort_order: "local",
-      tags: "local",
-      deleted_at: "local",
-    };
-  }
-  if (!local) return choice;
-  const localDeleted = Boolean(local.deleted_at);
-  const remoteDeleted = Boolean(remote.deleted_at);
-  if (localDeleted && !remoteDeleted) {
-    choice.deleted_at = "remote";
-  } else if (!localDeleted && remoteDeleted) {
-    choice.deleted_at = "local";
-  } else {
-    choice.deleted_at = base;
-  }
-  return choice;
-}
-
-/** Resolves metadata defaults for a conflict payload, honoring explicit host defaults. */
 export function resolveMetadataMergeChoice(
   payload: ConflictMergePayload,
 ): MetadataMergeChoice {
-  const defaults = defaultMetadataMergeChoice(payload.local, payload.remote);
+  const base: ConflictSideChoice = !payload.local && payload.remote ? "remote" : "local";
   const provided = payload.metadata_defaults;
-  if (!provided) return defaults;
   return {
-    title: provided.title ?? defaults.title,
-    parent_id: provided.parent_id ?? defaults.parent_id,
-    sort_order: provided.sort_order ?? defaults.sort_order,
-    tags: provided.tags ?? defaults.tags,
-    deleted_at: provided.deleted_at ?? defaults.deleted_at,
+    title: provided?.title ?? base,
+    parent_id: provided?.parent_id ?? base,
+    sort_order: provided?.sort_order ?? base,
+    tags: provided?.tags ?? base,
+    deleted_at: provided?.deleted_at ?? base,
   };
 }
 

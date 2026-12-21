@@ -909,7 +909,11 @@ func TestStartupAndTickerPullWithFakeClock(t *testing.T) {
 	putRemoteNode(t, srv, rn)
 	// Advance fake clock past 60s tick -> ticker pull updates local.
 	clock.Advance(60 * time.Second)
-	eventually(t, 2*time.Second, "ticker pull", func() bool {
+	eventually(t, 2*time.Second, "ticker pull completed", func() bool {
+		st := eng.Status()
+		if st.LastTrigger != websync.TriggerTicker || st.Running {
+			return false
+		}
 		local, err := v.GetNode(ctx, doc.ID)
 		if err != nil {
 			return false
@@ -935,36 +939,73 @@ func TestStartupAndTickerPullWithFakeClock(t *testing.T) {
 }
 
 type fakeGuard struct {
-	mu        sync.Mutex
-	dirty     bool
-	calls     []string
-	refreshed []string
-	removed   []string
-	hotErr    error
+	mu           sync.Mutex
+	dirty        bool
+	hotErr       error
+	editorNodeID string
+	editorKdoc   map[string]any
+	editorRev    int64
+	removedID    string
 }
 
 func (g *fakeGuard) PrepareRemoteWrite(_ context.Context, nodeID string) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.calls = append(g.calls, nodeID)
 	return g.dirty, nil
 }
 
 func (g *fakeGuard) HotRefreshRemoteNode(_ context.Context, node *vault.Node) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.refreshed = append(g.refreshed, node.ID)
-	return g.hotErr
+	if g.hotErr != nil {
+		return g.hotErr
+	}
+	g.editorNodeID = node.ID
+	g.editorKdoc = node.Kdoc
+	g.editorRev = node.Rev
+	return nil
 }
 
 func (g *fakeGuard) RemoteNodeRemoved(_ context.Context, nodeID string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.removed = append(g.removed, nodeID)
+	g.removedID = nodeID
+	g.editorNodeID = ""
+	g.editorKdoc = nil
+	g.editorRev = 0
 	return nil
 }
 
-func TestCleanRemoteUpdateCallsHotRefreshAndDirtyGuardStagesConflict(t *testing.T) {
+func (g *fakeGuard) editorState() (string, map[string]any, int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.editorNodeID, g.editorKdoc, g.editorRev
+}
+
+func (g *fakeGuard) setDirty(dirty bool) {
+	g.mu.Lock()
+	g.dirty = dirty
+	g.mu.Unlock()
+}
+
+func kdocTextOf(node *vault.Node) string {
+	if node == nil || node.Kdoc == nil {
+		return ""
+	}
+	paras, _ := node.Kdoc["content"].([]any)
+	if len(paras) == 0 {
+		return ""
+	}
+	para, _ := paras[0].(map[string]any)
+	content, _ := para["content"].([]any)
+	if len(content) == 0 {
+		return ""
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	return text
+}
+
+func TestCleanRemoteUpdateRefreshesEditorAndDirtyGuardStagesConflict(t *testing.T) {
 	guard := &fakeGuard{}
 	f := newFixture(t, nil, func(o *websync.Options) {
 		o.Guard = guard
@@ -982,22 +1023,13 @@ func TestCleanRemoteUpdateCallsHotRefreshAndDirtyGuardStagesConflict(t *testing.
 	if res.Pulled != 1 {
 		t.Fatalf("clean pull result = %+v", res)
 	}
-	guard.mu.Lock()
-	calls, refreshed := append([]string(nil), guard.calls...), append([]string(nil), guard.refreshed...)
-	guard.mu.Unlock()
-	if len(calls) != 1 || calls[0] != doc.ID {
-		t.Fatalf("guard PrepareRemoteWrite calls = %v, want [%s]", calls, doc.ID)
-	}
-	if len(refreshed) != 1 || refreshed[0] != doc.ID {
-		t.Fatalf("HotRefreshRemoteNode calls = %v, want [%s]", refreshed, doc.ID)
+	refreshedID, refreshedKdoc, refreshedRev := guard.editorState()
+	if refreshedID != doc.ID || kdocTextOf(&vault.Node{Kdoc: refreshedKdoc}) != "v2 remote" || refreshedRev != rn.Rev {
+		t.Fatalf("editor state after clean pull = id=%q kdoc=%q rev=%d, want remote v2", refreshedID, kdocTextOf(&vault.Node{Kdoc: refreshedKdoc}), refreshedRev)
 	}
 
-	// Dirty buffer must route to conflict and never call hot refresh.
-	guard.mu.Lock()
-	guard.dirty = true
-	guard.calls = nil
-	guard.refreshed = nil
-	guard.mu.Unlock()
+	// Dirty buffer must route to conflict and never replace the editor contents.
+	guard.setDirty(true)
 	rn = remoteNode(t, f.server, doc.ID)
 	rn.Kdoc = testKDoc("v3 remote while typing")
 	rn.Rev++
@@ -1014,11 +1046,9 @@ func TestCleanRemoteUpdateCallsHotRefreshAndDirtyGuardStagesConflict(t *testing.
 	if localAfter.Rev != localBefore.Rev {
 		t.Fatalf("local modified despite dirty guard: %d -> %d", localBefore.Rev, localAfter.Rev)
 	}
-	guard.mu.Lock()
-	refreshed = append([]string(nil), guard.refreshed...)
-	guard.mu.Unlock()
-	if len(refreshed) != 0 {
-		t.Fatalf("dirty guard still hot refreshed: %v", refreshed)
+	editorID, editorKdoc, editorRev := guard.editorState()
+	if editorID != doc.ID || kdocTextOf(&vault.Node{Kdoc: editorKdoc}) != "v2 remote" || editorRev != rn.Rev-1 {
+		t.Fatalf("dirty guard replaced editor state: id=%q kdoc=%q rev=%d", editorID, kdocTextOf(&vault.Node{Kdoc: editorKdoc}), editorRev)
 	}
 	conflicts, _ := f.engine.ListConflicts(ctx)
 	if len(conflicts) != 1 || conflicts[0].Kind != websync.ConflictContent {
@@ -1112,5 +1142,103 @@ func TestConflictClassificationKindHelpersAndSortedConflicts(t *testing.T) {
 	sort.Sort(got)
 	if strings.Join(got, ",") != "content,metadata,remote_deleted" {
 		t.Fatalf("conflict kinds = %v", got)
+	}
+}
+
+type reverseBlobCipher struct{}
+
+func (reverseBlobCipher) Encrypt(plaintext []byte) ([]byte, error) {
+	out := append([]byte(nil), plaintext...)
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
+func (reverseBlobCipher) Decrypt(ciphertext []byte) ([]byte, error) {
+	return reverseBlobCipher{}.Encrypt(ciphertext)
+}
+
+func TestDefaultSyncPathUsesConfiguredVaultBlobCipher(t *testing.T) {
+	ctx := context.Background()
+	srv := webtest.New()
+	t.Cleanup(srv.Close)
+	cipher := reverseBlobCipher{}
+	rootA := filepath.Join(t.TempDir(), "vault-cipher-a")
+	vA, err := vault.CreateVault(ctx, rootA, vault.WithCipher(cipher))
+	if err != nil {
+		t.Fatalf("CreateVault A: %v", err)
+	}
+	t.Cleanup(func() { _ = vA.Close() })
+	engA, err := websync.NewEngine(websync.Options{Vault: vA, SecretStore: secretstore.NewMemoryStore()})
+	if err != nil {
+		t.Fatalf("NewEngine A: %v", err)
+	}
+	t.Cleanup(func() { _ = engA.Close() })
+	if _, err := engA.Configure(ctx, websync.WebDAVSettings{RemoteURL: srv.URL()}); err != nil {
+		t.Fatalf("Configure A: %v", err)
+	}
+	if _, err := engA.BindRemote(ctx, false); err != nil {
+		t.Fatalf("BindRemote A: %v", err)
+	}
+	secretMarker := "CipherSecretMarker-9f2a"
+	doc, err := createDocNode(vA, "Cipher Doc", testKDoc(secretMarker))
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	if _, err := engA.Sync(ctx, websync.TriggerManual); err != nil {
+		t.Fatalf("Sync A: %v", err)
+	}
+	rawDoc, ok := srv.Data(docPath(doc.ID))
+	if !ok {
+		t.Fatalf("remote doc missing")
+	}
+	if bytes.Contains(rawDoc, []byte(secretMarker)) || bytes.Contains(rawDoc, []byte("Cipher Doc")) {
+		t.Fatalf("default sync path wrote plaintext remote node under configured cipher")
+	}
+	rawMeta, ok := srv.Data("vault.json")
+	if !ok || bytes.Contains(rawMeta, []byte(vA.Meta().VaultID)) {
+		t.Fatalf("default sync path wrote plaintext remote vault.json under configured cipher")
+	}
+
+	// A second device configured with the same cipher can pull and decrypt.
+	rootB := filepath.Join(t.TempDir(), "vault-cipher-b")
+	if err := os.MkdirAll(rootB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	localMetaRaw, err := os.ReadFile(filepath.Join(rootA, vault.VaultMetaFilename))
+	if err != nil {
+		t.Fatalf("read local vault.json: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(rootB, vault.VaultMetaFilename), localMetaRaw, 0o644); err != nil {
+		t.Fatalf("write vault B meta: %v", err)
+	}
+	vB, err := vault.OpenVault(ctx, rootB, vault.WithCipher(cipher))
+	if err != nil {
+		t.Fatalf("OpenVault B: %v", err)
+	}
+	t.Cleanup(func() { _ = vB.Close() })
+	engB, err := websync.NewEngine(websync.Options{Vault: vB, SecretStore: secretstore.NewMemoryStore()})
+	if err != nil {
+		t.Fatalf("NewEngine B: %v", err)
+	}
+	t.Cleanup(func() { _ = engB.Close() })
+	if _, err := engB.Configure(ctx, websync.WebDAVSettings{RemoteURL: srv.URL()}); err != nil {
+		t.Fatalf("Configure B: %v", err)
+	}
+	res, err := engB.Sync(ctx, websync.TriggerManual)
+	if err != nil {
+		t.Fatalf("Sync B: %v", err)
+	}
+	if res.Pulled != 1 {
+		t.Fatalf("Sync B result = %+v, want 1 pulled", res)
+	}
+	got, err := vB.GetNode(ctx, doc.ID)
+	if err != nil {
+		t.Fatalf("GetNode B: %v", err)
+	}
+	text := got.Kdoc["content"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)["text"]
+	if text != secretMarker {
+		t.Fatalf("pulled decrypted node text = %q, want %q", text, secretMarker)
 	}
 }

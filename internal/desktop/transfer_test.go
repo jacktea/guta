@@ -44,7 +44,6 @@ func TestShellImportExportTypstGuidanceAndDrawingPreview(t *testing.T) {
 	if err := state.UpdateTabScroll(ctx, docA.ID, 42); err != nil {
 		t.Fatal(err)
 	}
-	appliedBefore := rt.appliedCount()
 	bufBefore := rt.buffer()
 	state.SelectedNodeID.Set("")
 
@@ -267,10 +266,7 @@ func TestShellImportExportTypstGuidanceAndDrawingPreview(t *testing.T) {
 			t.Fatalf("tab %d changed during export: before=%+v after=%+v", i, tabsBefore[i], tabsAfter[i])
 		}
 	}
-	if rt.appliedCount() != appliedBefore {
-		t.Fatalf("editor runtime ApplyDocument called during export: got=%d want=%d", rt.appliedCount(), appliedBefore)
-	}
-	if buf := rt.buffer(); buf.DocID != bufBefore.DocID || buf.Dirty != bufBefore.Dirty || buf.ScrollTop != bufBefore.ScrollTop || buf.Rev != bufBefore.Rev {
+	if buf := rt.buffer(); buf.DocID != bufBefore.DocID || buf.Dirty != bufBefore.Dirty || buf.ScrollTop != bufBefore.ScrollTop || buf.Rev != bufBefore.Rev || string(mustJSON(t, buf.Kdoc)) != string(mustJSON(t, bufBefore.Kdoc)) {
 		t.Fatalf("editor buffer changed during export: before=%+v after=%+v", bufBefore, buf)
 	}
 

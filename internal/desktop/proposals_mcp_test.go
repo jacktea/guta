@@ -181,7 +181,7 @@ func TestDesktopMCPDocCreateDoesNotStealFocusAndOpenDoc(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenTab A: %v", err)
 	}
-	appliedBefore := f.base.appliedCount()
+	activeBefore := f.base.activeDocument()
 
 	created := f.mustTool(mcp.ToolDocCreate, map[string]any{
 		"title":    "Created by MCP",
@@ -198,8 +198,9 @@ func TestDesktopMCPDocCreateDoesNotStealFocusAndOpenDoc(t *testing.T) {
 	if f.state.ActiveTabID.Peek() != tabA.ID {
 		t.Fatalf("active tab changed: %q want %q", f.state.ActiveTabID.Peek(), tabA.ID)
 	}
-	if f.base.appliedCount() != appliedBefore {
-		t.Fatalf("doc_create applied runtime unexpectedly: before=%d after=%d", appliedBefore, f.base.appliedCount())
+	if activeAfter := f.base.activeDocument(); activeAfter.DocID != activeBefore.DocID ||
+		activeAfter.Rev != activeBefore.Rev || kdocTextFromMap(activeAfter.Kdoc) != kdocTextFromMap(activeBefore.Kdoc) {
+		t.Fatalf("doc_create changed active editor document: before=%+v after=%+v", activeBefore, activeAfter)
 	}
 
 	// ui_open_doc drives the shell tab and runtime.
@@ -227,7 +228,7 @@ func TestDesktopMCPDocCreateDoesNotStealFocusAndOpenDoc(t *testing.T) {
 	if activeDoc != docBID || f.state.SelectedNodeID.Peek() != docBID {
 		t.Fatalf("ui_open_doc did not activate doc: active=%q selected=%q", activeDoc, f.state.SelectedNodeID.Peek())
 	}
-	if applied := f.base.lastApplied(); applied.DocID != docBID {
+	if applied := f.base.activeDocument(); applied.DocID != docBID {
 		t.Fatalf("runtime not refreshed for ui_open_doc: %+v", applied)
 	}
 }
@@ -262,8 +263,6 @@ func TestDesktopMCPApplyActiveDocHotUpdateUndoOptionsAndStale(t *testing.T) {
 	if _, err := f.state.OpenTab(f.ctx, doc.ID); err != nil {
 		t.Fatalf("OpenTab: %v", err)
 	}
-	appliedBefore := f.base.appliedCount()
-
 	applied := f.mustTool(mcp.ToolDocPatchBlocks, map[string]any{
 		"doc_id":   doc.ID,
 		"base_rev": 1,
@@ -279,10 +278,7 @@ func TestDesktopMCPApplyActiveDocHotUpdateUndoOptionsAndStale(t *testing.T) {
 	if err != nil || node.Rev != 2 || kdocText(&vault.Node{Kdoc: node.Kdoc}) != "AI updated" {
 		t.Fatalf("persisted node = %+v err=%v", node, err)
 	}
-	if f.base.appliedCount() == appliedBefore {
-		t.Fatalf("active editor was not hot-updated")
-	}
-	last := f.base.lastApplied()
+	last := f.base.activeDocument()
 	if last.DocID != doc.ID || last.Replace == nil {
 		t.Fatalf("last applied payload = %+v", last)
 	}
@@ -300,7 +296,7 @@ func TestDesktopMCPApplyActiveDocHotUpdateUndoOptionsAndStale(t *testing.T) {
 	}
 
 	// Stale base_rev apply rejects and does not touch the active editor.
-	countBefore := f.base.appliedCount()
+	activeBeforeStale := f.base.activeDocument()
 	stale := f.mustToolError(mcp.ToolDocPatchBlocks, map[string]any{
 		"doc_id":   doc.ID,
 		"base_rev": 1,
@@ -312,8 +308,10 @@ func TestDesktopMCPApplyActiveDocHotUpdateUndoOptionsAndStale(t *testing.T) {
 	if stale["code"] != "stale_base_rev" || stale["current_rev"].(float64) != 2 {
 		t.Fatalf("stale apply error = %v", stale)
 	}
-	if f.base.appliedCount() != countBefore {
-		t.Fatalf("stale apply updated editor")
+	if activeAfterStale := f.base.activeDocument(); activeAfterStale.DocID != activeBeforeStale.DocID ||
+		activeAfterStale.Rev != activeBeforeStale.Rev ||
+		kdocTextFromMap(activeAfterStale.Kdoc) != kdocTextFromMap(activeBeforeStale.Kdoc) {
+		t.Fatalf("stale apply updated editor: before=%+v after=%+v", activeBeforeStale, activeAfterStale)
 	}
 	after, _ := f.state.App().GetNode(f.ctx, doc.ID)
 	if kdocText(&vault.Node{Kdoc: after.Kdoc}) != "AI updated" {
@@ -352,7 +350,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	if diffOut["ui_opened"] != true || diffOut["proposal_id"] != propID || diffOut["stale"] != false || diffOut["merge_open"] != true {
 		t.Fatalf("ui_open_diff fresh result = %v", diffOut)
 	}
-	applied := f.base.lastApplied()
+	applied := f.base.activeDocument()
 	if applied.ViewMode != desktop.TabViewDiff || applied.ProposalMerge == nil {
 		t.Fatalf("runtime not switched to proposal diff: %+v", applied)
 	}
@@ -438,7 +436,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	if cur.Rev != 3 || kdocText(&vault.Node{Kdoc: cur.Kdoc}) != "local latest" {
 		t.Fatalf("stale accept overwrote local document: %+v", cur)
 	}
-	staleApplied := f.base.lastApplied()
+	staleApplied := f.base.activeDocument()
 	if staleApplied.ViewMode != desktop.TabViewDiff || staleApplied.ProposalMerge == nil {
 		t.Fatalf("stale accept did not open diff view: %+v", staleApplied)
 	}
@@ -505,7 +503,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	if err != nil || acceptedRes.Status != "accepted" || acceptedRes.Rev != 5 {
 		t.Fatalf("state.AcceptProposal = %+v err=%v", acceptedRes, err)
 	}
-	lastAccepted := f.base.lastApplied()
+	lastAccepted := f.base.activeDocument()
 	if lastAccepted.Replace == nil || !lastAccepted.Replace.AddToHistory || lastAccepted.Replace.EmitUpdate ||
 		kdocText(&vault.Node{Kdoc: lastAccepted.Kdoc}) != "native accepted" {
 		t.Fatalf("native accepted editor update = %+v", lastAccepted)

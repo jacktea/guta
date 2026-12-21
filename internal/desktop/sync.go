@@ -294,39 +294,42 @@ func (st *ShellState) HotRefreshRemoteNode(ctx context.Context, node *vault.Node
 		cp := *tab
 		activeTab = &cp
 	}
-	if tab != nil {
-		tab.Title = node.Title
-		tab.Rev = node.Rev
-		tab.ContentHash = node.ContentHash
-		tab.Dirty = false
-	}
 	st.tabMu.Unlock()
 	if tab == nil {
 		return nil
 	}
+	if activeTab != nil && activeTab.ID == activeID && rt != nil {
+		doc := ActiveDocument{
+			HasDocument: true,
+			TabID:       activeTab.ID,
+			DocID:       node.ID,
+			Title:       node.Title,
+			ViewMode:    activeTab.ViewMode,
+			ScrollTop:   activeTab.ScrollTop,
+			Rev:         node.Rev,
+			ContentHash: node.ContentHash,
+			Kdoc:        node.Kdoc,
+			Replace: &ReplaceDocumentOptions{
+				PreserveSelection: true,
+				AddToHistory:      false,
+				EmitUpdate:        false,
+			},
+		}
+		if err := rt.ApplyDocument(ctx, doc); err != nil {
+			return err
+		}
+	}
+	// Update the persisted baseline only after the editor accepted the hot
+	// refresh, so emitUpdate:false refreshes stay clean under baseline probing.
+	st.tabMu.Lock()
+	if rec := st.findTabByDocLocked(node.ID); rec != nil {
+		rec.Title = node.Title
+		rec.Rev = node.Rev
+		rec.ContentHash = node.ContentHash
+		rec.Dirty = false
+	}
+	st.tabMu.Unlock()
 	st.publishTabs()
-	if activeTab == nil || activeTab.ID != activeID || rt == nil {
-		return nil
-	}
-	doc := ActiveDocument{
-		HasDocument: true,
-		TabID:       activeTab.ID,
-		DocID:       node.ID,
-		Title:       node.Title,
-		ViewMode:    activeTab.ViewMode,
-		ScrollTop:   activeTab.ScrollTop,
-		Rev:         node.Rev,
-		ContentHash: node.ContentHash,
-		Kdoc:        node.Kdoc,
-		Replace: &ReplaceDocumentOptions{
-			PreserveSelection: true,
-			AddToHistory:      false,
-			EmitUpdate:        false,
-		},
-	}
-	if err := rt.ApplyDocument(ctx, doc); err != nil {
-		return err
-	}
 	return nil
 }
 

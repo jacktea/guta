@@ -519,22 +519,20 @@ func (a *App) ExportNodes(ctx context.Context, req ExportRequest) (*ExportResult
 		}
 		data, filename, mediaType = res.Data, res.Filename, res.MediaType
 	case ExportFormatMD:
-		mdOpts := markdown.Options{UseKDocURIs: true}
+		mdOpts := markdown.Options{
+			IncludeBlockIDs:        true,
+			UseKDocURIs:            true,
+			IncludeDrawingMetadata: true,
+		}
 		if src.single {
-			if len(bundle.OrderedDocs[0].ReferencedDrawings) > 0 {
-				// Drawing snapshots need paired .svg/.drawing.json files and reversible
-				// metadata comments, so use the symmetric Markdown ZIP exporter.
-				res, err := markdown.ExportSpaceZip(bundle, mdOpts)
-				if err != nil {
-					return nil, fmt.Errorf("app: export markdown: %w", err)
-				}
-				data, filename, mediaType = res.Data, res.Filename, res.MediaType
-			} else {
-				md := markdown.RenderDocument(bundle, bundle.OrderedDocs[0], mdOpts)
-				data = []byte(md)
-				filename = bundle.OrderedDocs[0].SanitizedName + ".md"
-				mediaType = "text/markdown; charset=utf-8"
-			}
+			// Single-document Markdown is always a .md file (never silently zipped),
+			// even when the document references drawings or assets. Block IDs and
+			// kdoc:// URIs keep links reversible and drawing metadata comments retain
+			// static drawing identity.
+			md := markdown.RenderDocument(bundle, bundle.OrderedDocs[0], mdOpts)
+			data = []byte(md)
+			filename = bundle.OrderedDocs[0].SanitizedName + ".md"
+			mediaType = "text/markdown; charset=utf-8"
 		} else {
 			if bundle.SpaceName == "" {
 				bundle.SpaceName = singleName
@@ -551,7 +549,7 @@ func (a *App) ExportNodes(ctx context.Context, req ExportRequest) (*ExportResult
 		if bundle.SpaceName == "" {
 			bundle.SpaceName = singleName
 		}
-		res, err := markdown.ExportSpaceZip(bundle, markdown.Options{UseKDocURIs: true})
+		res, err := markdown.ExportSpaceZip(bundle, markdown.Options{IncludeBlockIDs: true, UseKDocURIs: true})
 		if err != nil {
 			return nil, fmt.Errorf("app: export zip: %w", err)
 		}
@@ -665,22 +663,29 @@ type dfNode struct {
 	children []*dfNode
 }
 
-func flattenDFNodes(nodes []*transfer.ExportNode, parentKind transfer.NodeKind, isRoot bool, addLift func(*transfer.ExportNode)) []*dfNode {
+// buildDFNodes normalizes the export tree to satisfy the .dfpkg space schema:
+// folders may only have folder parents. Gota also allows pure folders under a
+// container document (Page-as-Folder); for .dfpkg those folders are represented
+// as empty container document nodes so the hierarchy is preserved instead of
+// lifting/losing levels. Every converted folder is reported to addConverted.
+func buildDFNodes(nodes []*transfer.ExportNode, parentKind transfer.NodeKind, isRoot bool, addConverted func(*transfer.ExportNode)) []*dfNode {
 	out := make([]*dfNode, 0, len(nodes))
 	for _, n := range nodes {
 		if n == nil {
 			continue
 		}
+		effectiveKind := n.Kind
+		spaceNode := n
 		if n.Kind == transfer.NodeKindFolder && !isRoot && parentKind == transfer.NodeKindDocument {
-			// .dfpkg space schema only permits folders under folders. Gota allows a
-			// folder under a container document (Page-as-Folder), so lift its
-			// children into the document parent rather than failing the export.
-			addLift(n)
-			out = append(out, flattenDFNodes(n.Children, parentKind, false, addLift)...)
-			continue
+			addConverted(n)
+			cp := *n
+			cp.Kind = transfer.NodeKindDocument
+			cp.DocumentID = n.ID
+			spaceNode = &cp
+			effectiveKind = transfer.NodeKindDocument
 		}
-		dn := &dfNode{node: n}
-		dn.children = flattenDFNodes(n.Children, n.Kind, false, addLift)
+		dn := &dfNode{node: spaceNode}
+		dn.children = buildDFNodes(n.Children, effectiveKind, false, addConverted)
 		out = append(out, dn)
 	}
 	return out
@@ -838,9 +843,28 @@ func buildDFPKGPackage(ctx context.Context, v *vault.Vault, bundle *transfer.Exp
 		kind = nativepkg.KindDocument
 		scope = nativepkg.ScopeDocument
 	} else {
-		flattened := flattenDFNodes(bundle.Nodes, "", true, func(folder *transfer.ExportNode) {
-			addWarning("folder_lifted_for_dfpkg", fmt.Sprintf("folder %q under a container document was lifted for .dfpkg space compatibility", folder.Title))
+		convertedFolders := make([]*transfer.ExportNode, 0)
+		normalized := buildDFNodes(bundle.Nodes, "", true, func(folder *transfer.ExportNode) {
+			convertedFolders = append(convertedFolders, folder)
+			addWarning("folder_converted_to_document_for_dfpkg", fmt.Sprintf("folder %q under a container document was converted to an empty container document to preserve hierarchy in .dfpkg", folder.Title), folder.ID)
 		})
+		for _, folder := range convertedFolders {
+			title := strings.TrimSpace(folder.Title)
+			if title == "" {
+				title = folder.ID
+			}
+			title = transfer.ClampTitle(title, folder.ID)
+			documents = append(documents, nativepkg.DocumentBundle{
+				Document: nativepkg.DocumentMetadata{OriginalID: folder.ID},
+				Variants: []nativepkg.Variant{{
+					Locale:      src.locale,
+					Title:       title,
+					Audience:    "Internal",
+					SourceState: nativepkg.ContentModeWorkingCopy,
+					Body:        normalizeClonedKDoc(vault.EmptyDocument()),
+				}},
+			})
+		}
 		var spaceNodes []nativepkg.SpaceNode
 		var emit func(list []*dfNode, parentID *string)
 		emit = func(list []*dfNode, parentID *string) {
@@ -856,6 +880,9 @@ func buildDFPKGPackage(ctx context.Context, v *vault.Vault, bundle *transfer.Exp
 				if n.Kind == transfer.NodeKindDocument {
 					sn.Kind = nativepkg.NodeKindDocument
 					docID := n.DocumentID
+					if docID == "" {
+						docID = n.ID
+					}
 					sn.DocumentID = &docID
 				} else {
 					sn.Kind = nativepkg.NodeKindFolder
@@ -867,7 +894,7 @@ func buildDFPKGPackage(ctx context.Context, v *vault.Vault, bundle *transfer.Exp
 				}
 			}
 		}
-		emit(flattened, nil)
+		emit(normalized, nil)
 		vaultID := v.Meta().VaultID
 		if !transfer.IsValidKDocID(vaultID) {
 			vaultID = "gota_space"

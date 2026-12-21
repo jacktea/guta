@@ -123,10 +123,13 @@ type BindResult struct {
 
 // Options configures a sync Engine.
 type Options struct {
-	Vault         *vault.Vault
-	SecretStore   secretstore.Store
-	Clock         Clock
-	HTTPClient    *http.Client
+	Vault       *vault.Vault
+	SecretStore secretstore.Store
+	Clock       Clock
+	HTTPClient  *http.Client
+	// Cipher optionally overrides the vault's configured BlobCipher. When nil,
+	// the engine uses Vault.Cipher() (NoopCipher unless configured via
+	// vault.WithCipher) for all WebDAV transfer and conflict staging.
 	Cipher        vault.BlobCipher
 	DebounceDelay time.Duration
 	PollInterval  time.Duration

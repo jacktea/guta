@@ -127,6 +127,8 @@ type ShellState struct {
 	AIActiveProviderID         *ui.Signal[string]
 	AIAutoApply                *ui.Signal[bool]
 	AIAttachDocument           *ui.Signal[bool]
+	AIAttachSelection          *ui.Signal[bool]
+	AISelectedBlockIDs         *ui.Signal[[]string]
 	AIMessages                 *ui.Signal[[]agent.Message]
 	AIGenerating               *ui.Signal[bool]
 	AIStatus                   *ui.Signal[string]
@@ -142,12 +144,13 @@ type ShellState struct {
 	AIProviderMaxTokensInput   *ui.Signal[string]
 	AIProviderAPIKeyInput      *ui.Signal[string]
 
-	aiMu             sync.Mutex
-	aiService        *agent.Service
-	aiSettingsPath   string
-	aiHTTPClient     *http.Client
-	aiSelectedBlocks []string
-	secretStore      secretstore.Store
+	aiMu                  sync.Mutex
+	aiService             *agent.Service
+	aiSettingsPath        string
+	aiHTTPClient          *http.Client
+	aiSelectedBlocks      []string
+	aiSelectedBlocksDocID string
+	secretStore           secretstore.Store
 
 	tabMu           sync.Mutex
 	syncStateMu     sync.Mutex
@@ -271,6 +274,8 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		AIActiveProviderID:         ui.NewSignal(""),
 		AIAutoApply:                ui.NewSignal(false),
 		AIAttachDocument:           ui.NewSignal(true),
+		AIAttachSelection:          ui.NewSignal(true),
+		AISelectedBlockIDs:         ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
 		AIMessages:                 ui.NewSignalFunc([]agent.Message(nil), messagesEqual),
 		AIGenerating:               ui.NewSignal(false),
 		AIStatus:                   ui.NewSignal("Ready"),
