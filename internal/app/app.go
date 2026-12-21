@@ -4,9 +4,13 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync"
+	"time"
 
+	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/gota/internal/websync"
 )
 
 // ErrNoActiveVault indicates no vault is currently active for the application.
@@ -17,10 +21,33 @@ var ErrNoActiveVault = errors.New("app: no active vault")
 type App struct {
 	mu     sync.RWMutex
 	active *vault.Vault
+
+	syncMu        sync.Mutex
+	engine        *websync.Engine
+	engineVault   *vault.Vault
+	secretStore   secretstore.Store
+	syncClock     websync.Clock
+	httpClient    *http.Client
+	debounceDelay time.Duration
+	pollInterval  time.Duration
+	guard         websync.HostGuard
+	refresher     websync.HotRefresher
+	syncStarted   bool
+	syncCtx       context.Context
+
+	listenersMu     sync.Mutex
+	eventListeners  []func(websync.Event)
+	statusListeners []func(websync.Status)
 }
 
-// New creates an App with no active vault.
-func New() *App { return &App{} }
+// New creates an App with no active vault. The default secret store is in-memory;
+// the desktop entrypoint injects the macOS Keychain store explicitly.
+func New() *App {
+	return &App{
+		secretStore: secretstore.NewMemoryStore(),
+		syncClock:   websync.SystemClock{},
+	}
+}
 
 // CreateVault creates a new vault at root and makes it the single active vault,
 // closing any previously active vault.
@@ -30,9 +57,11 @@ func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option
 		return nil, err
 	}
 	old := a.swapActive(v)
+	a.closeEngineFor(old)
 	if old != nil {
 		_ = old.Close()
 	}
+	_, _ = a.ensureEngine()
 	return v, nil
 }
 
@@ -43,9 +72,11 @@ func (a *App) OpenVault(ctx context.Context, root string, opts ...vault.Option) 
 		return nil, err
 	}
 	old := a.swapActive(v)
+	a.closeEngineFor(old)
 	if old != nil {
 		_ = old.Close()
 	}
+	_, _ = a.ensureEngine()
 	return v, nil
 }
 
@@ -68,6 +99,7 @@ func (a *App) Close() error {
 	old := a.active
 	a.active = nil
 	a.mu.Unlock()
+	a.closeEngineFor(old)
 	if old != nil {
 		return old.Close()
 	}

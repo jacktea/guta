@@ -9,18 +9,27 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// ReplaceDocumentOptions mirrors KdocEditorHandle.replaceDocument options so
+// remote hot refresh can preserve selection and suppress update loops.
+type ReplaceDocumentOptions struct {
+	PreserveSelection bool `json:"preserve_selection"`
+	AddToHistory      bool `json:"add_to_history"`
+	EmitUpdate        bool `json:"emit_update"`
+}
+
 // ActiveDocument is the payload Go pushes into the single reused WebView when
 // a tab is opened/activated or a view mode changes.
 type ActiveDocument struct {
-	HasDocument bool           `json:"has_document"`
-	TabID       string         `json:"tab_id"`
-	DocID       string         `json:"doc_id"`
-	Title       string         `json:"title"`
-	ViewMode    TabViewMode    `json:"view_mode"`
-	ScrollTop   float64        `json:"scroll_top"`
-	Rev         int64          `json:"rev"`
-	ContentHash string         `json:"content_hash"`
-	Kdoc        map[string]any `json:"kdoc,omitempty"`
+	HasDocument bool                    `json:"has_document"`
+	TabID       string                  `json:"tab_id"`
+	DocID       string                  `json:"doc_id"`
+	Title       string                  `json:"title"`
+	ViewMode    TabViewMode             `json:"view_mode"`
+	ScrollTop   float64                 `json:"scroll_top"`
+	Rev         int64                   `json:"rev"`
+	ContentHash string                  `json:"content_hash"`
+	Kdoc        map[string]any          `json:"kdoc,omitempty"`
+	Replace     *ReplaceDocumentOptions `json:"replace,omitempty"`
 }
 
 // EditorBuffer is the synchronous snapshot returned by the frontend dirty

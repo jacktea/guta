@@ -287,6 +287,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 	if err := st.refresh(ctx, "", "Vault created: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
+	_ = st.refreshSyncState(ctx)
 	return v.Meta(), nil
 }
 
@@ -314,6 +315,7 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 	if err := st.refresh(ctx, "", "Vault opened: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
+	_ = st.refreshSyncState(ctx)
 	return v.Meta(), nil
 }
 
@@ -338,6 +340,11 @@ func (st *ShellState) CloseVault() error {
 		st.RestorePrompt.Set(nil)
 		st.RestoreDialogOpen.Set(false)
 		st.StatusMessage.Set("Vault closed")
+		st.SyncState.Set("unconfigured")
+		st.SyncStatusText.Set("Sync: not configured")
+		st.SyncRunning.Set(false)
+		st.SyncConflictCount.Set(0)
+		st.SyncConflicts.Set(nil)
 	})
 	return err
 }

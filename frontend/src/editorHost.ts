@@ -16,6 +16,8 @@ export interface HostDocumentPayload {
   rev: number;
   content_hash: string;
   kdoc?: Record<string, unknown> | null;
+  /** Optional hot-refresh options overriding the default replaceDocument options. */
+  replace?: ReplaceDocumentOptionsLike;
 }
 
 export interface DirtyProbe {
@@ -138,14 +140,21 @@ export function createEditorHostController(
       return false;
     }
 
+    const replaceOptions: ReplaceDocumentOptionsLike = payload.replace
+      ? {
+          preserveSelection: Boolean(payload.replace.preserveSelection),
+          addToHistory: Boolean(payload.replace.addToHistory),
+          emitUpdate: Boolean(payload.replace.emitUpdate),
+        }
+      : {
+          preserveSelection: false,
+          addToHistory: false,
+          emitUpdate: false,
+        };
     suppressChanges = true;
     let replaced = false;
     try {
-      replaced = editor.replaceDocument(payload.kdoc ?? EMPTY_KDOC, {
-        preserveSelection: false,
-        addToHistory: false,
-        emitUpdate: false,
-      });
+      replaced = editor.replaceDocument(payload.kdoc ?? EMPTY_KDOC, replaceOptions);
     } finally {
       suppressChanges = false;
     }
@@ -154,7 +163,9 @@ export function createEditorHostController(
       emitState(true);
       return false;
     }
-    options.setScrollTop(Number.isFinite(payload.scroll_top) ? payload.scroll_top : 0);
+    if (!(payload.replace && payload.replace.preserveSelection)) {
+      options.setScrollTop(Number.isFinite(payload.scroll_top) ? payload.scroll_top : 0);
+    }
     emitState(true);
     return true;
   }

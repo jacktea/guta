@@ -22,7 +22,11 @@ func (v *Vault) writeNodeLocked(ctx context.Context, node *Node) error {
 		return err
 	}
 	fileHash := SumSHA256Hex(canonical)
-	if err := writeFileAtomic(v.tempDir(), v.nodePath(node.ID), canonical); err != nil {
+	sealed, err := v.encryptBlob(canonical)
+	if err != nil {
+		return fmt.Errorf("vault: encrypt node %s: %w", node.ID, err)
+	}
+	if err := writeFileAtomic(v.tempDir(), v.nodePath(node.ID), sealed); err != nil {
 		return fmt.Errorf("vault: write node %s: %w", node.ID, err)
 	}
 
@@ -46,6 +50,7 @@ func (v *Vault) writeNodeLocked(ctx context.Context, node *Node) error {
 	if err := v.syncState.Upsert(ctx, rec); err != nil {
 		return err
 	}
+	v.notifyNodeChanged(node.ID)
 	return nil
 }
 
@@ -61,8 +66,12 @@ func (v *Vault) readNodeFileLocked(id string) (*Node, error) {
 		}
 		return nil, fmt.Errorf("vault: read node %s: %w", id, err)
 	}
+	plaintext, err := v.decryptBlob(raw)
+	if err != nil {
+		return nil, fmt.Errorf("vault: decrypt node %s: %w", id, err)
+	}
 	var node Node
-	if err := json.Unmarshal(raw, &node); err != nil {
+	if err := json.Unmarshal(plaintext, &node); err != nil {
 		return nil, fmt.Errorf("vault: parse node %s: %w", id, err)
 	}
 	if node.ID != id {

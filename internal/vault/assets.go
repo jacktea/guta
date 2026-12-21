@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,8 +37,10 @@ type AssetRecord struct {
 
 // AssetFile is an open stream over a stored asset.
 type AssetFile struct {
-	Record  AssetRecord
-	File    *os.File
+	Record AssetRecord
+	File   *os.File
+	// Data holds decrypted bytes when a non-Noop BlobCipher is configured.
+	Data    []byte
 	ModTime time.Time
 }
 
@@ -47,6 +50,24 @@ func (f *AssetFile) Close() error {
 		return nil
 	}
 	return f.File.Close()
+}
+
+// Bytes returns the decrypted asset content. It reads from Data when present,
+// otherwise from the open file.
+func (f *AssetFile) Bytes() ([]byte, error) {
+	if f == nil {
+		return nil, errors.New("vault: nil asset file")
+	}
+	if f.Data != nil {
+		return append([]byte(nil), f.Data...), nil
+	}
+	if f.File == nil {
+		return nil, errors.New("vault: asset file has no data")
+	}
+	if _, err := f.File.Seek(0, 0); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(f.File)
 }
 
 var assetMediaTypeExtensions = map[string]string{
@@ -112,7 +133,11 @@ func (v *Vault) StoreAsset(ctx context.Context, filename, mediaTypeHint string, 
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("vault: stat asset %s: %w", sha, err)
 	} else {
-		if err := writeFileAtomic(v.tempDir(), target, data); err != nil {
+		sealed, err := v.encryptBlob(data)
+		if err != nil {
+			return nil, fmt.Errorf("vault: encrypt asset %s: %w", sha, err)
+		}
+		if err := writeFileAtomic(v.tempDir(), target, sealed); err != nil {
 			return nil, fmt.Errorf("vault: write asset %s: %w", sha, err)
 		}
 	}
@@ -219,6 +244,24 @@ func (v *Vault) OpenAsset(ctx context.Context, assetID string) (*AssetFile, erro
 		return nil, err
 	}
 	path := filepath.Join(v.Root(), filepath.FromSlash(rec.RelPath))
+	if _, isNoop := v.Cipher().(NoopCipher); !isNoop {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, ErrNotFound
+			}
+			return nil, fmt.Errorf("vault: read asset %s: %w", sha, err)
+		}
+		plaintext, err := v.decryptBlob(raw)
+		if err != nil {
+			return nil, fmt.Errorf("vault: decrypt asset %s: %w", sha, err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, fmt.Errorf("vault: stat asset %s: %w", sha, err)
+		}
+		return &AssetFile{Record: rec, Data: plaintext, ModTime: info.ModTime()}, nil
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

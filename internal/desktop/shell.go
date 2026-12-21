@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/gota/internal/app"
 	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/gota/internal/websync"
 )
 
 // HostShortcutSpec maps a canonical shortcut ID (matching KdocEditor.ignoredShortcuts)
@@ -72,7 +73,19 @@ type ShellState struct {
 	Tabs        *ui.Signal[[]TabInfo]
 	ActiveTabID *ui.Signal[string]
 
+	// WebDAV settings and sync status/conflict indicators.
+	WebDAVURLInput      *ui.Signal[string]
+	WebDAVUsernameInput *ui.Signal[string]
+	WebDAVPasswordInput *ui.Signal[string]
+	SyncStatusText      *ui.Signal[string]
+	SyncState           *ui.Signal[string]
+	SyncRunning         *ui.Signal[bool]
+	SyncConflictCount   *ui.Signal[int]
+	SyncConflicts       *ui.Signal[[]websync.Conflict]
+	ConflictsOpen       *ui.Signal[bool]
+
 	tabMu         sync.Mutex
+	syncStateMu   sync.Mutex
 	tabs          []*tabRecord
 	activeTabID   string
 	editorRuntime EditorRuntime
@@ -93,32 +106,68 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 	if a == nil {
 		a = app.New()
 	}
-	return &ShellState{
-		app:               a,
-		WebView:           ui.NewSignal(initialWebView),
-		PaletteOpen:       ui.NewSignal(false),
-		LastShortcut:      ui.NewSignal("none"),
-		ShortcutHistory:   ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
-		VaultPath:         ui.NewSignal(""),
-		VaultID:           ui.NewSignal(""),
-		TreeItems:         ui.NewSignalFunc([]TreeItem(nil), slices.Equal[[]TreeItem]),
-		TrashItems:        ui.NewSignalFunc([]TrashItem(nil), slices.Equal[[]TrashItem]),
-		SelectedNodeID:    ui.NewSignal(""),
-		TrashOpen:         ui.NewSignal(false),
-		SettingsOpen:      ui.NewSignal(false),
-		NodeActionsOpen:   ui.NewSignal(false),
-		VaultPathInput:    ui.NewSignal(""),
-		NewItemTitle:      ui.NewSignal(""),
-		NodeTitleInput:    ui.NewSignal(""),
-		MoveTargetID:      ui.NewSignal(""),
-		SortOrderInput:    ui.NewSignal(""),
-		RestoreDialogOpen: ui.NewSignal(false),
-		RestorePrompt:     ui.NewSignal[*RestorePrompt](nil),
-		StatusMessage:     ui.NewSignal(""),
-		Tabs:              ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
-		ActiveTabID:       ui.NewSignal(""),
-		autosaveDelay:     DefaultAutosaveDelay,
+	st := &ShellState{
+		app:                 a,
+		WebView:             ui.NewSignal(initialWebView),
+		PaletteOpen:         ui.NewSignal(false),
+		LastShortcut:        ui.NewSignal("none"),
+		ShortcutHistory:     ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		VaultPath:           ui.NewSignal(""),
+		VaultID:             ui.NewSignal(""),
+		TreeItems:           ui.NewSignalFunc([]TreeItem(nil), slices.Equal[[]TreeItem]),
+		TrashItems:          ui.NewSignalFunc([]TrashItem(nil), slices.Equal[[]TrashItem]),
+		SelectedNodeID:      ui.NewSignal(""),
+		TrashOpen:           ui.NewSignal(false),
+		SettingsOpen:        ui.NewSignal(false),
+		NodeActionsOpen:     ui.NewSignal(false),
+		VaultPathInput:      ui.NewSignal(""),
+		NewItemTitle:        ui.NewSignal(""),
+		NodeTitleInput:      ui.NewSignal(""),
+		MoveTargetID:        ui.NewSignal(""),
+		SortOrderInput:      ui.NewSignal(""),
+		RestoreDialogOpen:   ui.NewSignal(false),
+		RestorePrompt:       ui.NewSignal[*RestorePrompt](nil),
+		StatusMessage:       ui.NewSignal(""),
+		Tabs:                ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
+		ActiveTabID:         ui.NewSignal(""),
+		autosaveDelay:       DefaultAutosaveDelay,
+		WebDAVURLInput:      ui.NewSignal(""),
+		WebDAVUsernameInput: ui.NewSignal(""),
+		WebDAVPasswordInput: ui.NewSignal(""),
+		SyncStatusText:      ui.NewSignal("Sync: not configured"),
+		SyncState:           ui.NewSignal("unconfigured"),
+		SyncRunning:         ui.NewSignal(false),
+		SyncConflictCount:   ui.NewSignal(0),
+		SyncConflicts: ui.NewSignalFunc([]websync.Conflict(nil), func(a, b []websync.Conflict) bool {
+			if len(a) != len(b) {
+				return false
+			}
+			for i := range a {
+				if a[i].ID != b[i].ID || a[i].Resolved != b[i].Resolved || a[i].Kind != b[i].Kind {
+					return false
+				}
+			}
+			return true
+		}),
+		ConflictsOpen: ui.NewSignal(false),
 	}
+	st.app.SetSyncGuard(st, st)
+	st.app.SubscribeSyncStatus(func(status websync.Status) {
+		st.updateSyncSignals(status)
+	})
+	st.app.SubscribeSyncEvents(func(ev websync.Event) {
+		if ev.Status.State != "" {
+			st.updateSyncSignals(ev.Status)
+		}
+		switch ev.Type {
+		case websync.EventConflict, websync.EventPull, websync.EventRemoteDelete:
+			go st.refreshSyncState(context.Background())
+			if ev.Type == websync.EventPull || ev.Type == websync.EventRemoteDelete {
+				go func() { _ = st.refresh(context.Background(), "", "") }()
+			}
+		}
+	})
+	return st
 }
 
 // BindUI attaches the UI context's thread-safe Post dispatcher.
@@ -247,6 +296,16 @@ func ShellView(st *ShellState) func() {
 					ui.Button("Trash").Style(navItemSt).OnClick(func() { st.TrashOpen.Set(true) })
 				})
 
+				// WebDAV sync status indicator, conflict indicator and manual trigger.
+				ui.Text(st.SyncStatusText).Style(mutedSt)
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Button("Sync Now").Style(navItemSt).OnClick(st.SyncNowFromUI)
+					ui.Button("Conflicts").Style(navItemSt).OnClick(func() {
+						st.ConflictsOpen.Set(true)
+						go st.refreshSyncState(context.Background())
+					})
+				})
+
 				// Native directory tree: folder and document rows (Page-as-Folder supported by state).
 				ui.For(st.TreeItems, func(item TreeItem) string { return item.ID }, func(item TreeItem) {
 					rowStyle := s.Of(navItemSt, s.PaddingLeft(float32(8+item.Depth*12)))
@@ -325,6 +384,33 @@ func ShellView(st *ShellState) func() {
 					ui.PrimaryButton("Create Vault").OnClick(st.CreateVaultFromInput)
 					ui.Button("Switch Vault").OnClick(st.SwitchVaultFromInput)
 					ui.Button("Close").OnClick(func() { st.SettingsOpen.Set(false) })
+				})
+
+				ui.Text("WebDAV Sync").Style(headingSt)
+				ui.Text("WebDAV URL").Style(mutedSt)
+				ui.TextInput(st.WebDAVURLInput)
+				ui.Text("Username").Style(mutedSt)
+				ui.TextInput(st.WebDAVUsernameInput)
+				ui.Text("Password (stored in OS Keychain, never in config files)").Style(mutedSt)
+				ui.TextInput(st.WebDAVPasswordInput)
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.PrimaryButton("Save WebDAV & Bind").OnClick(st.SaveWebDAVFromUI)
+					ui.Button("Confirm Mismatch/Foreign").OnClick(st.ConfirmWebDAVBindFromUI)
+				})
+				ui.Text(st.SyncStatusText).Style(mutedSt)
+			})
+		})
+
+		ui.Dialog(st.ConflictsOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("Sync Conflicts").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text("Remote copies are staged under .vault/conflicts; local files stay untouched.").Style(mutedSt)
+				ui.For(st.SyncConflicts, func(c websync.Conflict) string { return c.ID }, func(c websync.Conflict) {
+					ui.Textf("%s: %s (%s)", c.NodeID, c.Kind, c.CreatedAt.UTC().Format(time.RFC3339))
+				})
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.Button("Sync Now").OnClick(st.SyncNowFromUI)
+					ui.PrimaryButton("Close").OnClick(func() { st.ConflictsOpen.Set(false) })
 				})
 			})
 		})

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -15,9 +16,12 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/gota/frontend"
+	gotaapp "github.com/jacktea/gota/internal/app"
 	"github.com/jacktea/gota/internal/desktop"
 	"github.com/jacktea/gota/internal/export"
+	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/gota/internal/websync"
 )
 
 func main() {
@@ -29,6 +33,9 @@ func main() {
 
 	assetStore, sampleAsset := desktop.NewMemoryAssetStore()
 	shellState := desktop.NewShellState(nil)
+	// Production credentials live in the macOS Keychain (in-memory off macOS).
+	shellState.SetSecretStore(secretstore.PlatformStore("Gota"))
+	defer shellState.StopSync()
 	assetResolver := desktop.NewChainAssetResolver(
 		desktop.NewVaultAssetResolver(func() *vault.Vault { return shellState.App().ActiveVault() }),
 		assetStore.Resolve,
@@ -68,6 +75,18 @@ func main() {
 				}
 			}()
 		})
+		win.OnFocus(func() {
+			go func() {
+				if _, err := shellState.OnWindowFocus(context.Background()); err != nil && !errors.Is(err, websync.ErrNotConfigured) {
+					log.Printf("pull on window focus failed: %v", err)
+				}
+			}()
+		})
+		go func() {
+			if err := shellState.StartSync(context.Background()); err != nil && !errors.Is(err, gotaapp.ErrNoActiveVault) {
+				log.Printf("start sync failed: %v", err)
+			}
+		}()
 		var closing atomic.Bool
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if closing.Load() || !shellState.HasOpenTabs() {
