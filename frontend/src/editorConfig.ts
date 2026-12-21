@@ -29,9 +29,31 @@ export const GOTA_INSERT_KINDS: readonly KdocInsertKind[] =
   ) as readonly KdocInsertKind[];
 
 const SHA256_RE = /^[a-f0-9]{64}$/i;
+const DRAWING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 export function isValidSha256AssetId(assetId: string | undefined): assetId is string {
   return typeof assetId === "string" && SHA256_RE.test(assetId);
+}
+
+export function isValidDrawingId(drawingId: string | undefined): drawingId is string {
+  return typeof drawingId === "string" && DRAWING_ID_RE.test(drawingId);
+}
+
+export function isSafeGotaDrawingSrc(src: string | undefined): src is string {
+  if (typeof src !== "string") return false;
+  if (!src.startsWith("mygo://drawing/") && !src.startsWith("mygo://asset/")) {
+    return false;
+  }
+  if (src.includes("..") || /[\s\u0000-\u001f]/.test(src)) return false;
+  return true;
+}
+
+export interface GotaDrawingPreview {
+  src: string;
+  title?: string;
+  widthPx?: number;
+  heightPx?: number;
+  release?: () => void;
 }
 
 export interface GotaResourceAdapterOptions {
@@ -41,6 +63,11 @@ export interface GotaResourceAdapterOptions {
     width?: number;
     height?: number;
   }>;
+  getDrawingPreview?: (
+    drawingId: string,
+    version: number,
+    signal?: AbortSignal,
+  ) => Promise<GotaDrawingPreview | null>;
 }
 
 export function createGotaResourceAdapter(
@@ -86,6 +113,28 @@ export function createGotaResourceAdapter(
       throw new Error(
         "External image import is not enabled in bootstrap spike; Base64 fallback is disabled.",
       );
+    },
+    async resolveDrawing(
+      drawingId: string,
+      version: number,
+      signal?: AbortSignal,
+    ) {
+      if (!isValidDrawingId(drawingId) || !Number.isInteger(version) || version < 1) {
+        return null;
+      }
+      const loader = options.getDrawingPreview;
+      if (!loader) return null;
+      try {
+        const resolved = await loader(drawingId, version, signal);
+        if (!resolved || !isSafeGotaDrawingSrc(resolved.src)) return null;
+        return {
+          src: resolved.src,
+          title: resolved.title,
+          release: resolved.release,
+        };
+      } catch {
+        return null;
+      }
     },
   };
 }

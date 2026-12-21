@@ -31,6 +31,15 @@ type ProbeOptions struct {
 	CacheDir        string
 }
 
+// TypstDownloadURL is the official Typst release page used for on-demand install guidance.
+const TypstDownloadURL = "https://github.com/typst/typst/releases/latest"
+
+// TypstInstallCommand is the macOS Homebrew install command suggested in guidance.
+const TypstInstallCommand = "brew install typst"
+
+// TypstManualPathHint explains how to point Gota at a custom Typst binary.
+const TypstManualPathHint = "Set an explicit Typst binary path in Settings (for example /opt/homebrew/bin/typst) or leave it empty to auto-detect PATH and standard install locations."
+
 // TypstStatus describes the resolved local Typst toolchain and offline mitex cache.
 type TypstStatus struct {
 	Available       bool     `json:"available"`
@@ -38,6 +47,39 @@ type TypstStatus struct {
 	FontPaths       []string `json:"font_paths,omitempty"`
 	PackageCacheDir string   `json:"package_cache_dir"`
 	Guidance        string   `json:"guidance,omitempty"`
+	DownloadURL     string   `json:"download_url,omitempty"`
+	InstallCommand  string   `json:"install_command,omitempty"`
+	ManualPathHint  string   `json:"manual_path_hint,omitempty"`
+}
+
+// TypstUnavailableError carries structured install/download/manual-path guidance
+// when PDF export cannot find a usable typesetting binary.
+type TypstUnavailableError struct {
+	Status TypstStatus
+}
+
+func (e *TypstUnavailableError) Error() string {
+	if e == nil {
+		return ErrTypstUnavailable.Error()
+	}
+	guidance := strings.TrimSpace(e.Status.Guidance)
+	if guidance == "" {
+		guidance = "Typst CLI was not found. " + TypstManualPathHint
+	}
+	return fmt.Sprintf("%s: %s (download: %s; install: %s)", ErrTypstUnavailable.Error(), guidance, TypstDownloadURL, TypstInstallCommand)
+}
+
+// Unwrap allows errors.Is(err, ErrTypstUnavailable).
+func (e *TypstUnavailableError) Unwrap() error { return ErrTypstUnavailable }
+
+// Compiler builds a DocFabric Typst compiler bound to the probed binary, font
+// directories, and extracted offline mitex package cache.
+func (s TypstStatus) Compiler() *typst.Compiler {
+	return typst.NewCompiler(typst.CompilerConfig{
+		BinPath:         s.BinPath,
+		FontPaths:       append([]string(nil), s.FontPaths...),
+		PackageCacheDir: s.PackageCacheDir,
+	})
 }
 
 // ProbeTypstEnvironment prepares the embedded offline mitex package cache,
@@ -67,7 +109,10 @@ func ProbeTypstEnvironment(opts ProbeOptions) (TypstStatus, error) {
 			Available:       false,
 			FontPaths:       fontPaths,
 			PackageCacheDir: cacheDir,
-			Guidance:        "Typst CLI was not found on PATH or standard install locations. Install Typst (e.g. `brew install typst`) or configure a custom Typst binary path in Settings.",
+			Guidance:        "Typst CLI was not found on PATH or standard install locations. Download Typst from GitHub releases, install it with `brew install typst`, or configure a custom Typst binary path in Settings.",
+			DownloadURL:     TypstDownloadURL,
+			InstallCommand:  TypstInstallCommand,
+			ManualPathHint:  TypstManualPathHint,
 		}, nil
 	}
 
@@ -76,6 +121,9 @@ func ProbeTypstEnvironment(opts ProbeOptions) (TypstStatus, error) {
 		BinPath:         binPath,
 		FontPaths:       fontPaths,
 		PackageCacheDir: cacheDir,
+		DownloadURL:     TypstDownloadURL,
+		InstallCommand:  TypstInstallCommand,
+		ManualPathHint:  TypstManualPathHint,
 	}, nil
 }
 
