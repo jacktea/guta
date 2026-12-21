@@ -26,6 +26,128 @@ body,
   color: var(--kdoc-fg, #111827);
 }
 
+.gota-link-picker {
+  width: 320px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--kdoc-border, #d1d5db);
+  border-radius: 10px;
+  background: var(--kdoc-bg, #ffffff);
+  color: var(--kdoc-fg, #111827);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+}
+
+.gota-link-picker-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid var(--kdoc-border, #d1d5db);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.gota-link-picker-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+}
+
+.gota-link-picker-option,
+.gota-links-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gota-link-picker-option:hover,
+.gota-link-picker-option.is-selected,
+.gota-links-entry:hover {
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.gota-link-picker-title,
+.gota-links-entry-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gota-link-picker-snippet,
+.gota-links-entry-snippet,
+.gota-link-picker-status,
+.gota-link-picker-error {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.gota-link-picker-error,
+.gota-links-error {
+  color: #b91c1c;
+}
+
+.gota-links-toggle-wrap {
+  position: fixed;
+  right: 16px;
+  top: 12px;
+  z-index: 30;
+}
+
+.gota-links-toggle {
+  padding: 5px 10px;
+  border: 1px solid var(--kdoc-border, #d1d5db);
+  border-radius: 999px;
+  background: var(--kdoc-bg, #ffffff);
+  color: var(--kdoc-fg, #111827);
+  cursor: pointer;
+}
+
+.gota-links-panel {
+  position: fixed;
+  right: 16px;
+  top: 52px;
+  bottom: 16px;
+  width: 320px;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--kdoc-border, #d1d5db);
+  border-radius: 10px;
+  background: var(--kdoc-bg, #ffffff);
+  color: var(--kdoc-fg, #111827);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  z-index: 30;
+}
+
+.gota-links-panel-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.gota-links-section h4 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.gota-links-empty {
+  font-size: 12px;
+  color: #6b7280;
+  padding: 4px 0;
+}
+
 /* Imported drawingBlock snapshots are read-only: hide the drawing editor entry
    so users can view/download snapshots but never enter interactive board editing. */
 .gota-editor-host .kdoc-drawing-btn-edit {

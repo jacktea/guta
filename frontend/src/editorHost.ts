@@ -46,11 +46,19 @@ export interface ReplaceDocumentOptionsLike {
   emitUpdate?: boolean;
 }
 
+export interface ScrollToBlockOptionsLike {
+  highlightMs?: number;
+}
+
 export interface EditorHandleLike {
   getKdoc(): unknown;
   replaceDocument(
     next: unknown,
     options?: ReplaceDocumentOptionsLike,
+  ): boolean;
+  scrollToBlock?(
+    blockId: string,
+    options?: ScrollToBlockOptionsLike,
   ): boolean;
 }
 
@@ -76,6 +84,11 @@ export interface EditorHostController {
   probe(): DirtyProbe;
   handleKdocChange(kdoc?: unknown): void;
   applyHostDocument(payload: HostDocumentPayload): boolean;
+  refreshHostDocument(payload: HostDocumentPayload): boolean;
+  scrollToBlock(
+    blockId: string,
+    options?: ScrollToBlockOptionsLike,
+  ): boolean;
   noteEditorReady(): void;
   ackSaved(payload: AckSavedPayload): void;
   clearDocument(): void;
@@ -204,6 +217,44 @@ export function createEditorHostController(
         return false;
       }
       return applyNow(payload);
+    },
+
+    refreshHostDocument(payload: HostDocumentPayload): boolean {
+      if (!payload || !payload.doc_id) return false;
+      if (activeDocId !== "" && payload.doc_id !== activeDocId) return false;
+      if (dirty) return false;
+      const editor = options.getEditor();
+      if (!editor) return false;
+      activeTitle = payload.title || activeTitle;
+      activeViewMode = payload.view_mode === "diff" ? "diff" : "editor";
+      activeRev = Number.isFinite(payload.rev) ? payload.rev : activeRev;
+      activeContentHash = payload.content_hash || activeContentHash;
+      suppressChanges = true;
+      let replaced = false;
+      try {
+        replaced = editor.replaceDocument(payload.kdoc ?? EMPTY_KDOC, {
+          preserveSelection: true,
+          addToHistory: false,
+          emitUpdate: false,
+        });
+      } finally {
+        suppressChanges = false;
+      }
+      if (!replaced) return false;
+      emitState(true);
+      return true;
+    },
+
+    scrollToBlock(
+      blockId: string,
+      scrollOptions?: ScrollToBlockOptionsLike,
+    ): boolean {
+      if (!blockId) return false;
+      const editor = options.getEditor();
+      if (!editor || typeof editor.scrollToBlock !== "function") return false;
+      return editor.scrollToBlock(blockId, {
+        highlightMs: scrollOptions?.highlightMs ?? 1600,
+      });
     },
 
     noteEditorReady(): void {

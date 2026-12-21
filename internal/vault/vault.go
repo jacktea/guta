@@ -99,6 +99,14 @@ type Vault struct {
 	syncState *SyncStateDB
 
 	mu sync.RWMutex
+
+	// Own-write suppression so the fsnotify watcher ignores files persisted by
+	// this Vault instance (including atomic renames and purges).
+	selfWrites  map[string]string
+	selfDeletes map[string]bool
+
+	watcherMu sync.Mutex
+	watcher   *Watcher
 }
 
 // CreateVault creates a new vault at root (creating directories as needed),
@@ -187,9 +195,11 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 
 func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (*Vault, error) {
 	v := &Vault{
-		root: absRoot,
-		meta: meta,
-		opts: opts,
+		root:        absRoot,
+		meta:        meta,
+		opts:        opts,
+		selfWrites:  map[string]string{},
+		selfDeletes: map[string]bool{},
 	}
 	if err := v.ensureLayout(); err != nil {
 		return nil, err
@@ -205,6 +215,14 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 		return nil, err
 	}
 	v.syncState = syncState
+	v.mu.Lock()
+	err = v.reconcileIndexLocked(ctx)
+	v.mu.Unlock()
+	if err != nil {
+		_ = syncState.Close()
+		_ = index.Close()
+		return nil, err
+	}
 	return v, nil
 }
 
@@ -227,12 +245,21 @@ func (v *Vault) ensureLayout() error {
 	return nil
 }
 
-// Close closes the local runtime databases.
+// Close closes the local runtime databases and stops any running watcher.
 func (v *Vault) Close() error {
 	if v == nil {
 		return nil
 	}
 	var errs []error
+	v.watcherMu.Lock()
+	w := v.watcher
+	v.watcher = nil
+	v.watcherMu.Unlock()
+	if w != nil {
+		if err := w.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if v.syncState != nil {
 		if err := v.syncState.Close(); err != nil {
 			errs = append(errs, err)

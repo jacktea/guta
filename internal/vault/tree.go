@@ -143,6 +143,9 @@ func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, erro
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}
+	if err := v.syncNodeIndexLocked(ctx, node); err != nil {
+		return nil, err
+	}
 	return node, nil
 }
 
@@ -314,6 +317,9 @@ func (v *Vault) RenameNode(ctx context.Context, id, title string) (*Node, error)
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}
+	if err := v.syncNodeIndexLocked(ctx, node); err != nil {
+		return nil, err
+	}
 	return node, nil
 }
 
@@ -328,6 +334,9 @@ func (v *Vault) SetSortOrder(ctx context.Context, id string, sortOrder int64) (*
 	node.SortOrder = sortOrder
 	bumpNode(node, v.now())
 	if err := v.writeNodeLocked(ctx, node); err != nil {
+		return nil, err
+	}
+	if err := v.syncNodeIndexLocked(ctx, node); err != nil {
 		return nil, err
 	}
 	return node, nil
@@ -346,6 +355,9 @@ func (v *Vault) SetTags(ctx context.Context, id string, tags []string) (*Node, e
 	node.Tags = next
 	bumpNode(node, v.now())
 	if err := v.writeNodeLocked(ctx, node); err != nil {
+		return nil, err
+	}
+	if err := v.syncNodeIndexLocked(ctx, node); err != nil {
 		return nil, err
 	}
 	return node, nil
@@ -408,6 +420,9 @@ func (v *Vault) MoveNode(ctx context.Context, id string, newParentID *string) (*
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}
+	if err := v.syncNodeIndexLocked(ctx, node); err != nil {
+		return nil, err
+	}
 	return node, nil
 }
 
@@ -440,6 +455,9 @@ func (v *Vault) UpdateDocument(ctx context.Context, id string, kdoc map[string]a
 	node.ContentHash = hash
 	bumpNode(node, v.now())
 	if err := v.writeNodeLocked(ctx, node); err != nil {
+		return nil, err
+	}
+	if err := v.syncNodeIndexLocked(ctx, node); err != nil {
 		return nil, err
 	}
 	return node, nil
