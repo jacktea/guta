@@ -101,17 +101,26 @@ type ShellState struct {
 	SyncConflictCount   *ui.Signal[int]
 	SyncConflicts       *ui.Signal[[]websync.Conflict]
 	ConflictsOpen       *ui.Signal[bool]
+	ConflictBanner      *ui.Signal[string]
+	ConflictMergeOpen   *ui.Signal[bool]
+	ConflictMergePanel  *ui.Signal[*ConflictMergePanel]
 
-	tabMu         sync.Mutex
-	syncStateMu   sync.Mutex
-	tabs          []*tabRecord
-	activeTabID   string
-	editorRuntime EditorRuntime
-	autosaveDelay time.Duration
-	autosaveTimer *time.Timer
-	autosaveGen   uint64
-	autosaveDocID string
-	flushMu       sync.Mutex
+	// Manual asset GC settings/report state.
+	AssetGCSafetyDaysInput *ui.Signal[string]
+	AssetGCReport          *ui.Signal[string]
+
+	tabMu           sync.Mutex
+	syncStateMu     sync.Mutex
+	conflictMergeMu sync.Mutex
+	conflictMerge   *conflictMergeSession
+	tabs            []*tabRecord
+	activeTabID     string
+	editorRuntime   EditorRuntime
+	autosaveDelay   time.Duration
+	autosaveTimer   *time.Timer
+	autosaveGen     uint64
+	autosaveDocID   string
+	flushMu         sync.Mutex
 
 	watcherMu       sync.Mutex
 	watcher         *vault.Watcher
@@ -202,7 +211,12 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 			}
 			return true
 		}),
-		ConflictsOpen: ui.NewSignal(false),
+		ConflictsOpen:          ui.NewSignal(false),
+		ConflictBanner:         ui.NewSignal(""),
+		ConflictMergeOpen:      ui.NewSignal(false),
+		ConflictMergePanel:     ui.NewSignal[*ConflictMergePanel](nil),
+		AssetGCSafetyDaysInput: ui.NewSignal(formatSafetyDays(vault.DefaultAssetGCSafetyWindow)),
+		AssetGCReport:          ui.NewSignal(""),
 	}
 	st.app.SetSyncGuard(st, st)
 	st.app.SubscribeSyncStatus(func(status websync.Status) {
@@ -213,9 +227,9 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 			st.updateSyncSignals(ev.Status)
 		}
 		switch ev.Type {
-		case websync.EventConflict, websync.EventPull, websync.EventRemoteDelete:
+		case websync.EventConflict, websync.EventConflictResolved, websync.EventPull, websync.EventRemoteDelete:
 			go st.refreshSyncState(context.Background())
-			if ev.Type == websync.EventPull || ev.Type == websync.EventRemoteDelete {
+			if ev.Type == websync.EventConflict || ev.Type == websync.EventPull || ev.Type == websync.EventRemoteDelete || ev.Type == websync.EventConflictResolved {
 				go func() { _ = st.refresh(context.Background(), "", "") }()
 			}
 		}
@@ -370,18 +384,24 @@ func ShellView(st *ShellState) func() {
 
 				// WebDAV sync status indicator, conflict indicator and manual trigger.
 				ui.Text(st.SyncStatusText).Style(mutedSt)
+				ui.Text(st.ConflictBanner).Style(mutedSt, s.FontWeight(s.Bold))
 				ui.Row().Style(s.Gap(6)).Children(func() {
 					ui.Button("Sync Now").Style(navItemSt).OnClick(st.SyncNowFromUI)
 					ui.Button("Conflicts").Style(navItemSt).OnClick(func() {
 						st.ConflictsOpen.Set(true)
 						go st.refreshSyncState(context.Background())
 					})
+					ui.Button("Cleanup Assets").Style(navItemSt).OnClick(st.CleanupAssetsFromUI)
 				})
 
 				// Native directory tree: folder and document rows (Page-as-Folder supported by state).
 				ui.For(st.TreeItems, func(item TreeItem) string { return item.ID }, func(item TreeItem) {
 					rowStyle := s.Of(navItemSt, s.PaddingLeft(float32(8+item.Depth*12)))
-					ui.Button(item.Title).Style(rowStyle).OnClick(func() {
+					label := item.Title
+					if item.HasConflict {
+						label = "⚠ " + label
+					}
+					ui.Button(label).Style(rowStyle).OnClick(func() {
 						if item.Kind == vault.NodeKindDocument {
 							st.dispatchTabAction(func() {
 								st.OpenTreeDocument(context.Background(), item.ID)
@@ -501,6 +521,16 @@ func ShellView(st *ShellState) func() {
 					})
 					ui.Button("Download Typst").OnClick(st.OpenTypstDownload)
 				})
+
+				ui.Text("Unreferenced Asset GC").Style(s.FontSize(14), s.FontWeight(s.Bold))
+				ui.Text("Only assets unreferenced in active/trash docs, proposals and conflicts older than the safety window are removed locally and remotely.").Style(mutedSt)
+				ui.Text("Safety window (days)").Style(mutedSt)
+				ui.TextInput(st.AssetGCSafetyDaysInput)
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.PrimaryButton("Save Safety Window").OnClick(st.SaveAssetGCSafetyDaysFromUI)
+					ui.Button("Cleanup Unreferenced Assets").OnClick(st.CleanupAssetsFromUI)
+				})
+				ui.Text(st.AssetGCReport).Style(mutedSt)
 			})
 		})
 
@@ -509,11 +539,73 @@ func ShellView(st *ShellState) func() {
 				ui.Text("Sync Conflicts").Style(s.FontSize(16), s.FontWeight(s.Bold))
 				ui.Text("Remote copies are staged under .vault/conflicts; local files stay untouched.").Style(mutedSt)
 				ui.For(st.SyncConflicts, func(c websync.Conflict) string { return c.ID }, func(c websync.Conflict) {
-					ui.Textf("%s: %s (%s)", c.NodeID, c.Kind, c.CreatedAt.UTC().Format(time.RFC3339))
+					conflict := c
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Textf("%s: %s (%s)", conflict.NodeID, conflict.Kind, conflict.CreatedAt.UTC().Format(time.RFC3339))
+						if !conflict.Resolved {
+							ui.Button("Open Merge").Style(navItemSt).OnClick(func() {
+								st.OpenConflictMergeFromUI(conflict.ID)
+							})
+						}
+					})
 				})
 				ui.Row().Style(s.Gap(8)).Children(func() {
 					ui.Button("Sync Now").OnClick(st.SyncNowFromUI)
 					ui.PrimaryButton("Close").OnClick(func() { st.ConflictsOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.ConflictMergeOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					panel := st.ConflictMergePanel.Get()
+					if panel == nil {
+						return
+					}
+					ui.Text("Conflict Merge").Style(s.FontSize(16), s.FontWeight(s.Bold))
+					ui.Textf("Node: %s (%s)", panel.NodeTitle, panel.Kind).Style(mutedSt)
+					if panel.RemoteDeleted {
+						ui.Text("Remote copy was physically deleted while local changes exist. Keep local to re-publish it, or accept the remote deletion.").Style(mutedSt)
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.PrimaryButton("Keep Local (Push)").OnClick(st.ConfirmConflictMergeFromUI)
+							ui.Button("Accept Remote Deletion").OnClick(st.AcceptRemoteDeleteFromUI)
+							ui.Button("Cancel").OnClick(st.CancelConflictMergeFromUI)
+						})
+					} else {
+						if panel.ContentConflict {
+							ui.Text("Content conflict: resolve blocks in the KdocDiffView above (left=local, right=remote), then confirm. Invalid merged KDoc is rejected and never persisted.").Style(mutedSt)
+						} else if panel.MetadataOnly {
+							ui.Text("Metadata-only conflict: confirm the outer metadata fields below (no content diff needed).").Style(mutedSt)
+						}
+						ui.Text("Outer metadata (local vs remote)").Style(s.FontSize(14), s.FontWeight(s.Bold))
+						for _, row := range conflictFieldRows(panel) {
+							field := row
+							localMark, remoteMark := "", ""
+							switch field.Choice {
+							case app.ChoiceLocal:
+								localMark = " ✓"
+							case app.ChoiceRemote:
+								remoteMark = " ✓"
+							}
+							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Textf("%s: local=%s | remote=%s", field.Label, field.Local, field.Remote).Style(mutedSt)
+								ui.Button("Local" + localMark).Style(navItemSt).OnClick(func() {
+									st.SetConflictChoiceFromUI(field.Key, string(app.ChoiceLocal))
+								})
+								ui.Button("Remote" + remoteMark).Style(navItemSt).OnClick(func() {
+									st.SetConflictChoiceFromUI(field.Key, string(app.ChoiceRemote))
+								})
+							})
+						}
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.PrimaryButton("Confirm Merge").OnClick(st.ConfirmConflictMergeFromUI)
+							ui.Button("Cancel").OnClick(st.CancelConflictMergeFromUI)
+						})
+					}
+					if panel.Error != "" {
+						ui.Text("Error: "+panel.Error).Style(mutedSt, s.FontWeight(s.Bold))
+					}
 				})
 			})
 		})

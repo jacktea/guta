@@ -20,16 +20,17 @@ type ReplaceDocumentOptions struct {
 // ActiveDocument is the payload Go pushes into the single reused WebView when
 // a tab is opened/activated or a view mode changes.
 type ActiveDocument struct {
-	HasDocument bool                    `json:"has_document"`
-	TabID       string                  `json:"tab_id"`
-	DocID       string                  `json:"doc_id"`
-	Title       string                  `json:"title"`
-	ViewMode    TabViewMode             `json:"view_mode"`
-	ScrollTop   float64                 `json:"scroll_top"`
-	Rev         int64                   `json:"rev"`
-	ContentHash string                  `json:"content_hash"`
-	Kdoc        map[string]any          `json:"kdoc,omitempty"`
-	Replace     *ReplaceDocumentOptions `json:"replace,omitempty"`
+	HasDocument   bool                    `json:"has_document"`
+	TabID         string                  `json:"tab_id"`
+	DocID         string                  `json:"doc_id"`
+	Title         string                  `json:"title"`
+	ViewMode      TabViewMode             `json:"view_mode"`
+	ScrollTop     float64                 `json:"scroll_top"`
+	Rev           int64                   `json:"rev"`
+	ContentHash   string                  `json:"content_hash"`
+	Kdoc          map[string]any          `json:"kdoc,omitempty"`
+	Replace       *ReplaceDocumentOptions `json:"replace,omitempty"`
+	ConflictMerge *ConflictMergePayload   `json:"conflict_merge,omitempty"`
 }
 
 // EditorBuffer is the synchronous snapshot returned by the frontend dirty
@@ -210,6 +211,45 @@ return host.scrollToBlock(%s, { highlightMs: %d });
 		return ok, nil
 	}
 	return false, nil
+}
+
+// ConflictMergeState is the frontend-computed merge result for a content conflict.
+type ConflictMergeState struct {
+	ConflictID string            `json:"conflict_id"`
+	Decisions  map[string]string `json:"decisions"`
+	MergedKdoc map[string]any    `json:"merged_kdoc,omitempty"`
+	Error      string            `json:"error,omitempty"`
+}
+
+// ConflictMergeRuntime is implemented by runtimes that can compute a merged
+// KDoc result from the live KdocDiffView decisions.
+type ConflictMergeRuntime interface {
+	ProbeConflictMerge(ctx context.Context) (ConflictMergeState, error)
+}
+
+// ProbeConflictMerge evaluates the live frontend merge result (decisions +
+// merged KDoc or validation error) inside the reused WebView.
+func (r *PageEditorRuntime) ProbeConflictMerge(ctx context.Context) (ConflictMergeState, error) {
+	raw, err := r.eval(ctx, `
+const host = window.__gotaHost;
+if (!host || typeof host.getConflictMergeResult !== "function") return null;
+return host.getConflictMergeResult();
+`)
+	if err != nil {
+		return ConflictMergeState{}, fmt.Errorf("desktop: probe conflict merge: %w", err)
+	}
+	if raw == nil {
+		return ConflictMergeState{}, errors.New("desktop: conflict merge result unavailable")
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return ConflictMergeState{}, fmt.Errorf("desktop: encode conflict merge state: %w", err)
+	}
+	var state ConflictMergeState
+	if err := json.Unmarshal(encoded, &state); err != nil {
+		return ConflictMergeState{}, fmt.Errorf("desktop: decode conflict merge state: %w", err)
+	}
+	return state, nil
 }
 
 // Clear tells the frontend no document is active in the reused editor.

@@ -3,6 +3,15 @@ import {
   isValidDrawingId,
   type GotaDrawingPreview,
 } from "./editorConfig.ts";
+import {
+  computeMergedConflictKdoc,
+  type ConflictMergePayload,
+  type ConflictMergeResultPayload,
+} from "./conflictMerge.ts";
+import type {
+  KdocDiffMergeChoice,
+  KdocDiffMergeDecisions,
+} from "@docfabric/kdoc-editor-bundle/diff";
 
 // Host/editor bridge contract shared by the React WebView and Go desktop shell.
 //
@@ -24,6 +33,8 @@ export interface HostDocumentPayload {
   kdoc?: Record<string, unknown> | null;
   /** Optional hot-refresh options overriding the default replaceDocument options. */
   replace?: ReplaceDocumentOptionsLike;
+  /** Active merge view payload for sync conflict resolution (content conflicts only). */
+  conflict_merge?: ConflictMergePayload | null;
 }
 
 export interface DirtyProbe {
@@ -72,6 +83,8 @@ export interface EditorHostSnapshot {
   rev: number;
   content_hash: string;
   dirty: boolean;
+  conflict_merge_id: string;
+  conflict_merge_kind: string;
 }
 
 export interface EditorHostControllerOptions {
@@ -97,6 +110,13 @@ export interface EditorHostController {
   getSnapshot(): EditorHostSnapshot;
   isDirty(): boolean;
   getActiveDocId(): string;
+  getConflictMergePayload(): ConflictMergePayload | null;
+  getConflictMergeDecisions(): KdocDiffMergeDecisions;
+  handleMergeDecisionChange(
+    decisions: KdocDiffMergeDecisions,
+    change: { anchorId: string; choice: KdocDiffMergeChoice },
+  ): void;
+  getConflictMergeResult(): ConflictMergeResultPayload | null;
 }
 
 export interface GotaEditorHostWindowApi extends EditorHostController {
@@ -123,6 +143,8 @@ export function createEditorHostController(
   let suppressChanges = false;
   let pending: HostDocumentPayload | null = null;
   let lastEmittedDirty = false;
+  let conflictMerge: ConflictMergePayload | null = null;
+  let mergeDecisions: KdocDiffMergeDecisions = {};
 
   function snapshot(): EditorHostSnapshot {
     return {
@@ -133,6 +155,8 @@ export function createEditorHostController(
       rev: activeRev,
       content_hash: activeContentHash,
       dirty,
+      conflict_merge_id: conflictMerge?.conflict_id ?? "",
+      conflict_merge_kind: conflictMerge?.kind ?? "",
     };
   }
 
@@ -151,6 +175,15 @@ export function createEditorHostController(
     dirty = false;
     editSeq = 0;
     pending = null;
+    if (payload.conflict_merge) {
+      if (!conflictMerge || conflictMerge.conflict_id !== payload.conflict_merge.conflict_id) {
+        mergeDecisions = {};
+      }
+      conflictMerge = payload.conflict_merge;
+    } else {
+      conflictMerge = null;
+      mergeDecisions = {};
+    }
 
     const editor = options.getEditor();
     if (!editor) {
@@ -300,6 +333,8 @@ export function createEditorHostController(
       dirty = false;
       editSeq = 0;
       pending = null;
+      conflictMerge = null;
+      mergeDecisions = {};
       emitState(true);
     },
 
@@ -313,6 +348,40 @@ export function createEditorHostController(
 
     getActiveDocId(): string {
       return activeDocId;
+    },
+
+    getConflictMergePayload(): ConflictMergePayload | null {
+      return conflictMerge;
+    },
+
+    getConflictMergeDecisions(): KdocDiffMergeDecisions {
+      return mergeDecisions;
+    },
+
+    handleMergeDecisionChange(
+      decisions: KdocDiffMergeDecisions,
+      _change: { anchorId: string; choice: KdocDiffMergeChoice },
+    ): void {
+      mergeDecisions = { ...decisions };
+    },
+
+    getConflictMergeResult(): ConflictMergeResultPayload | null {
+      if (!conflictMerge) return null;
+      let merged: Record<string, unknown> | null = null;
+      let error = "";
+      if (conflictMerge.kind === "content") {
+        try {
+          merged = computeMergedConflictKdoc(conflictMerge, mergeDecisions);
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+      }
+      return {
+        conflict_id: conflictMerge.conflict_id,
+        decisions: { ...mergeDecisions },
+        merged_kdoc: merged,
+        error,
+      };
     },
   };
 

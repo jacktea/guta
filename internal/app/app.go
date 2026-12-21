@@ -24,6 +24,7 @@ var ErrNoActiveVault = errors.New("app: no active vault")
 type App struct {
 	mu     sync.RWMutex
 	active *vault.Vault
+	gcMu   sync.Mutex
 
 	syncMu        sync.Mutex
 	engine        *websync.Engine
@@ -84,6 +85,8 @@ func (a *App) OpenVault(ctx context.Context, root string, opts ...vault.Option) 
 		_ = old.Close()
 	}
 	_, _ = a.ensureEngine()
+	// Automatic conservative cleanup of expired trash (local + bound remote).
+	_, _ = a.PurgeExpiredTrash(ctx)
 	return v, nil
 }
 
@@ -253,24 +256,6 @@ func (a *App) RestoreNode(ctx context.Context, id string, strategy vault.Restore
 		return nil, err
 	}
 	return v.RestoreNode(ctx, id, strategy)
-}
-
-// EmptyTrash physically purges all soft-deleted nodes in the active vault.
-func (a *App) EmptyTrash(ctx context.Context) (vault.PurgeResult, error) {
-	v, err := a.requireVault()
-	if err != nil {
-		return vault.PurgeResult{}, err
-	}
-	return v.EmptyTrash(ctx)
-}
-
-// PurgeExpiredTrash physically purges soft-deleted nodes past retention.
-func (a *App) PurgeExpiredTrash(ctx context.Context) (vault.PurgeResult, error) {
-	v, err := a.requireVault()
-	if err != nil {
-		return vault.PurgeResult{}, err
-	}
-	return v.PurgeExpiredTrash(ctx)
 }
 
 // Search runs block-level FTS5 search over the active vault (the stable

@@ -24,6 +24,11 @@ import {
   uploadAssetViaBridge,
   type EditorHandleLike,
 } from "../src/editorHost.ts";
+import {
+  computeMergedConflictKdoc,
+  defaultMetadataMergeChoice,
+  resolveMetadataMergeChoice,
+} from "../src/conflictMerge.ts";
 import { App } from "../src/editorApp.ts";
 import {
   collectDocumentLinkMarks,
@@ -1356,6 +1361,297 @@ test("App selection toolbar onRequestDocumentLink opens picker and applies a sta
     assert.equal(marks[0].documentId, "doc-target");
     assert.equal(marks[0].text, "me");
     assert.ok(!JSON.stringify(hostApi!.probe().kdoc).includes("kdoc://"));
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+test("conflict metadata defaults conservatively pick the non-deleted deleted_at side", () => {
+  const baseLocal = {
+    id: "doc-1",
+    title: "Local",
+    parent_id: null,
+    sort_order: 1,
+    tags: ["l"],
+    deleted_at: null,
+    kdoc: { schema: "kdoc", version: 1, type: "document", content: [] },
+  };
+  const localDeleted = { ...baseLocal, deleted_at: "2026-06-01T00:00:00Z" };
+  const remoteActive = { ...baseLocal, id: "doc-1", title: "Remote", deleted_at: null };
+  const remoteDeleted = { ...baseLocal, id: "doc-1", title: "Remote", deleted_at: "2026-06-02T00:00:00Z" };
+
+  const localWinsDeleted = defaultMetadataMergeChoice(localDeleted, remoteActive);
+  assert.equal(localWinsDeleted.deleted_at, "remote", "local deleted vs remote active -> keep remote active");
+  assert.equal(localWinsDeleted.title, "local");
+
+  const remoteLosesDeleted = defaultMetadataMergeChoice(baseLocal, remoteDeleted);
+  assert.equal(remoteLosesDeleted.deleted_at, "local", "local active vs remote deleted -> keep local active");
+  assert.equal(remoteLosesDeleted.title, "local");
+
+  const bothActive = defaultMetadataMergeChoice(baseLocal, { ...remoteActive, deleted_at: null });
+  assert.equal(bothActive.deleted_at, "local");
+
+  // Host-provided defaults are honored; missing fields fall back to conservative defaults.
+  const payload = {
+    conflict_id: "c1",
+    node_id: "doc-1",
+    kind: "metadata",
+    local: localDeleted,
+    remote: remoteActive,
+    metadata_defaults: { title: "remote" as const },
+  };
+  const resolved = resolveMetadataMergeChoice(payload);
+  assert.equal(resolved.title, "remote");
+  assert.equal(resolved.deleted_at, "remote");
+});
+
+test("mergeKdocDiff flow produces valid KDoc from conflict decisions", () => {
+  const localKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      { type: "paragraph", id: "p1", content: [{ type: "text", text: "local text" }] },
+    ],
+  };
+  const remoteKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      { type: "paragraph", id: "p1", content: [{ type: "text", text: "remote text" }] },
+      { type: "paragraph", id: "p2", content: [{ type: "text", text: "remote added" }] },
+    ],
+  };
+  const payload = {
+    conflict_id: "c-content",
+    node_id: "doc-1",
+    kind: "content",
+    local_label: "本地",
+    remote_label: "远端",
+    local: { id: "doc-1", kdoc: localKdoc },
+    remote: { id: "doc-1", kdoc: remoteKdoc },
+  };
+  const defaultMerged = computeMergedConflictKdoc(payload, {});
+  assert.equal(defaultMerged.schema, "kdoc");
+  assert.equal(defaultMerged.version, 1);
+  assert.equal((defaultMerged.content as unknown[]).length, 1);
+  assert.equal(
+    ((defaultMerged.content as Array<{ content: Array<{ text: string }> }>)[0].content[0]).text,
+    "local text",
+  );
+
+  const merged = computeMergedConflictKdoc(payload, { "blk-p1": "right", "blk-p2": "right" });
+  const blocks = merged.content as Array<{ id: string; content: Array<{ text: string }> }>;
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].content[0].text, "remote text");
+  assert.equal(blocks[1].id, "p2");
+  assert.equal(blocks[1].content[0].text, "remote added");
+
+  // Missing remote content is surfaced as an error instead of producing invalid output.
+  assert.throws(() => computeMergedConflictKdoc({ ...payload, remote: null }, {}), /local and remote KDoc/);
+});
+
+test("editor host controller exposes merge decision result for content conflict", () => {
+  const localKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "local" }] }],
+  };
+  const remoteKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "remote" }] }],
+  };
+  const fakeEditor: EditorHandleLike = {
+    getKdoc: () => localKdoc,
+    replaceDocument: () => true,
+  };
+  const controller = createEditorHostController({
+    getEditor: () => fakeEditor,
+    getScrollTop: () => 0,
+    setScrollTop: () => undefined,
+  });
+  assert.equal(
+    controller.applyHostDocument({
+      has_document: true,
+      tab_id: "conflict_c1",
+      doc_id: "doc-1",
+      title: "Conflict Doc",
+      view_mode: "diff",
+      scroll_top: 0,
+      rev: 2,
+      content_hash: "sha256:local",
+      kdoc: localKdoc,
+      conflict_merge: {
+        conflict_id: "c1",
+        node_id: "doc-1",
+        kind: "content",
+        local_label: "本地 (Local)",
+        remote_label: "远端 (Remote)",
+        local: { id: "doc-1", kdoc: localKdoc },
+        remote: { id: "doc-1", kdoc: remoteKdoc },
+      },
+    }),
+    true,
+  );
+  assert.equal(controller.getSnapshot().conflict_merge_id, "c1");
+  const initial = controller.getConflictMergeResult();
+  assert.ok(initial);
+  assert.equal(initial!.error, "");
+  assert.equal(
+    ((initial!.merged_kdoc!.content as Array<{ content: Array<{ text: string }> }>)[0]).content[0].text,
+    "local",
+  );
+  controller.handleMergeDecisionChange({ "blk-p1": "right" }, { anchorId: "blk-p1", choice: "right" });
+  const updated = controller.getConflictMergeResult();
+  assert.equal(
+    ((updated!.merged_kdoc!.content as Array<{ content: Array<{ text: string }> }>)[0]).content[0].text,
+    "remote",
+  );
+  assert.deepEqual(updated!.decisions, { "blk-p1": "right" });
+
+  // Metadata-only payload never produces a merged diff body and exposes kind metadata.
+  controller.applyHostDocument({
+    has_document: true,
+    tab_id: "conflict_c2",
+    doc_id: "doc-1",
+    title: "Conflict Doc",
+    view_mode: "diff",
+    scroll_top: 0,
+    rev: 2,
+    content_hash: "sha256:same",
+    kdoc: localKdoc,
+    conflict_merge: {
+      conflict_id: "c2",
+      node_id: "doc-1",
+      kind: "metadata",
+      local: { id: "doc-1", kdoc: localKdoc },
+      remote: { id: "doc-1", kdoc: localKdoc },
+    },
+  });
+  assert.equal(controller.getSnapshot().conflict_merge_kind, "metadata");
+  const metaResult = controller.getConflictMergeResult();
+  assert.ok(metaResult);
+  assert.equal(metaResult!.merged_kdoc, null);
+});
+
+test("App renders KdocDiffView in merge mode and handles onDecisionChange", async () => {
+  const localKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "local merge side" }] }],
+  };
+  const remoteKdoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "remote merge side" }] }],
+  };
+  const payload = {
+    has_document: true,
+    tab_id: "conflict_c1",
+    doc_id: "doc-conflict",
+    title: "Merge Doc",
+    view_mode: "diff" as const,
+    scroll_top: 0,
+    rev: 2,
+    content_hash: "sha256:local",
+    kdoc: localKdoc,
+    conflict_merge: {
+      conflict_id: "c1",
+      node_id: "doc-conflict",
+      kind: "content",
+      local_label: "本地 (Local)",
+      remote_label: "远端 (Remote)",
+      local: { id: "doc-conflict", title: "Local", kdoc: localKdoc },
+      remote: { id: "doc-conflict", title: "Remote", kdoc: remoteKdoc },
+    },
+  };
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string) => {
+      if (method === "HostBridge.GetActiveDocument") return payload;
+      if (method === "HostBridge.SampleAssetSHA256") return "c".repeat(64);
+      return null;
+    },
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    const diffRoot = container.querySelector("[data-kdoc-diff]");
+    assert.ok(diffRoot, "expected KdocDiffView to render for content conflict");
+    assert.equal(diffRoot.getAttribute("data-diff-mode"), "merge");
+    assert.equal(container.querySelector("[data-testid='gota-diff-placeholder']"), null);
+    assert.ok((container.textContent ?? "").includes("本地 (Local)"));
+    assert.ok((container.textContent ?? "").includes("远端 (Remote)"));
+    const hostApi = (
+      win as unknown as {
+        __gotaHost?: {
+          getConflictMergeResult: () => {
+            conflict_id: string;
+            decisions: Record<string, "left" | "right">;
+            merged_kdoc: { content: Array<{ content: Array<{ text: string }> }> } | null;
+            error: string;
+          } | null;
+        };
+      }
+    ).__gotaHost;
+    assert.ok(hostApi);
+    assert.equal(hostApi!.getConflictMergeResult()!.error, "");
+    assert.equal(
+      hostApi!.getConflictMergeResult()!.merged_kdoc!.content[0].content[0].text,
+      "local merge side",
+    );
+
+    // Clicking "accept right" in KdocDiffView fires onDecisionChange and updates merged output.
+    const acceptRight = container.querySelector(
+      'button[data-diff-merge-pick="right"][data-diff-merge-anchor="blk-p1"]',
+    ) as unknown as HTMLElement | null;
+    assert.ok(acceptRight, "expected per-block merge button");
+    await act(async () => {
+      acceptRight!.click();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    const result = hostApi!.getConflictMergeResult();
+    assert.ok(result);
+    assert.equal(
+      result!.merged_kdoc!.content[0].content[0].text,
+      "remote merge side",
+    );
+    assert.deepEqual(result!.decisions, { "blk-p1": "right" });
+
+    // Metadata-only conflict renders lightweight notice and no KdocDiffView.
+    await act(async () => {
+      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument({
+        ...payload,
+        tab_id: "conflict_c2",
+        conflict_merge: {
+          conflict_id: "c2",
+          node_id: "doc-conflict",
+          kind: "metadata",
+          local: { id: "doc-conflict", kdoc: localKdoc },
+          remote: { id: "doc-conflict", kdoc: localKdoc },
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    assert.equal(container.querySelector("[data-kdoc-diff]"), null);
+    assert.ok(container.querySelector("[data-testid='gota-metadata-conflict-notice']"));
   } finally {
     await act(async () => {
       root.unmount();

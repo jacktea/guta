@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -238,17 +239,59 @@ func (v *Vault) collectDeletedAncestorsLocked(parentID string) ([]*Node, error) 
 func (v *Vault) EmptyTrash(ctx context.Context) (PurgeResult, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	all, err := v.loadAllNodesLocked()
+	ids, err := v.deletedTrashIDsLocked(false)
 	if err != nil {
 		return PurgeResult{}, err
 	}
-	var ids []string
+	return v.purgeIDsLocked(ctx, ids)
+}
+
+// ListExpiredTrash returns soft-deleted nodes whose retention period has
+// elapsed according to the configured clock and retention duration.
+func (v *Vault) ListExpiredTrash(ctx context.Context) ([]Node, error) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	all, err := v.loadAllNodesLocked()
+	if err != nil {
+		return nil, err
+	}
+	now := v.now()
+	cutoff := now.Add(-v.TrashRetention())
+	out := make([]Node, 0)
 	for _, n := range all {
-		if n.IsDeleted() {
-			ids = append(ids, n.ID)
+		if n.IsDeleted() && !n.DeletedAt.After(cutoff) {
+			out = append(out, *n)
 		}
 	}
-	return v.purgeIDsLocked(ctx, ids)
+	slices.SortFunc(out, func(a, b Node) int {
+		if !a.DeletedAt.Equal(*b.DeletedAt) {
+			if a.DeletedAt.Before(*b.DeletedAt) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (v *Vault) deletedTrashIDsLocked(expiredOnly bool) ([]string, error) {
+	all, err := v.loadAllNodesLocked()
+	if err != nil {
+		return nil, err
+	}
+	cutoff := v.now().Add(-v.TrashRetention())
+	var ids []string
+	for _, n := range all {
+		if !n.IsDeleted() {
+			continue
+		}
+		if expiredOnly && n.DeletedAt.After(cutoff) {
+			continue
+		}
+		ids = append(ids, n.ID)
+	}
+	return ids, nil
 }
 
 // PurgeExpiredTrash physically deletes soft-deleted nodes whose retention period
@@ -256,18 +299,18 @@ func (v *Vault) EmptyTrash(ctx context.Context) (PurgeResult, error) {
 func (v *Vault) PurgeExpiredTrash(ctx context.Context) (PurgeResult, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	now := v.now()
-	cutoff := now.Add(-v.opts.TrashRetention)
-	all, err := v.loadAllNodesLocked()
+	ids, err := v.deletedTrashIDsLocked(true)
 	if err != nil {
 		return PurgeResult{}, err
 	}
-	var ids []string
-	for _, n := range all {
-		if n.IsDeleted() && !n.DeletedAt.After(cutoff) {
-			ids = append(ids, n.ID)
-		}
-	}
+	return v.purgeIDsLocked(ctx, ids)
+}
+
+// PurgeNodes physically deletes the given node envelopes, sync state rows and
+// index entries. It is used by the app layer after remote physical deletion.
+func (v *Vault) PurgeNodes(ctx context.Context, ids []string) (PurgeResult, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	return v.purgeIDsLocked(ctx, ids)
 }
 
