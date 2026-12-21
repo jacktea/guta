@@ -40,9 +40,13 @@ func main() {
 		desktop.NewVaultAssetResolver(func() *vault.Vault { return shellState.App().ActiveVault() }),
 		assetStore.Resolve,
 	)
-	if err := mygo.Protocol.Handle("mygo", desktop.NewProtocolHandler(frontend.DistFS(), assetResolver)); err != nil {
+	drawingResolver := desktop.NewVaultDrawingResolver(func() *vault.Vault { return shellState.App().ActiveVault() })
+	if err := mygo.Protocol.Handle("mygo", desktop.NewProtocolHandler(frontend.DistFS(), assetResolver, drawingResolver)); err != nil {
 		log.Fatalf("register mygo protocol handler: %v", err)
 	}
+
+	offscreenMermaid := desktop.NewOffscreenMermaidRenderer()
+	shellState.App().SetMermaidRenderer(offscreenMermaid)
 
 	mygo.Bind(desktop.NewHostBridge(shellState, sampleAsset.SHA256))
 
@@ -117,8 +121,10 @@ func main() {
 	})
 
 	if err := app.Run(); err != nil {
+		offscreenMermaid.Close()
 		log.Fatal(err)
 	}
+	offscreenMermaid.Close()
 	if exitCode != 0 {
 		os.Exit(exitCode)
 	}

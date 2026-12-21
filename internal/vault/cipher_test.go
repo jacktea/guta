@@ -96,7 +96,7 @@ func TestBlobCipherEncryptsNodeAndAssetStorageWithNoopDefault(t *testing.T) {
 	if bytes.Equal(rawAsset, pngData) {
 		t.Fatalf("asset stored plaintext under non-Noop cipher")
 	}
-	plain, err := v.ReadAssetBytes(ctx, rec.SHA256)
+	_, plain, err := v.ReadAssetBytes(ctx, rec.SHA256)
 	if err != nil || !bytes.Equal(plain, pngData) {
 		t.Fatalf("ReadAssetBytes = %x err=%v", plain, err)
 	}

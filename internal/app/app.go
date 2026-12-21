@@ -8,10 +8,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
 )
+
+type exportMermaidRenderer = export.MermaidRenderer
 
 // ErrNoActiveVault indicates no vault is currently active for the application.
 var ErrNoActiveVault = errors.New("app: no active vault")
@@ -38,6 +41,10 @@ type App struct {
 	listenersMu     sync.Mutex
 	eventListeners  []func(websync.Event)
 	statusListeners []func(websync.Status)
+
+	settingsMu      sync.RWMutex
+	exportSettings  ExportSettings
+	mermaidRenderer exportMermaidRenderer
 }
 
 // New creates an App with no active vault. The default secret store is in-memory;

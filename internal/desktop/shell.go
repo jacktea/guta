@@ -3,12 +3,14 @@ package desktop
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
 )
@@ -69,6 +71,17 @@ type ShellState struct {
 	RestorePrompt     *ui.Signal[*RestorePrompt]
 	StatusMessage     *ui.Signal[string]
 
+	// Offline import/export and Typst settings state.
+	ImportDialogOpen  *ui.Signal[bool]
+	ImportFilePath    *ui.Signal[string]
+	ExportDialogOpen  *ui.Signal[bool]
+	ExportOutPath     *ui.Signal[string]
+	TypstAvailable    *ui.Signal[bool]
+	TypstStatusText   *ui.Signal[string]
+	TypstGuidance     *ui.Signal[string]
+	TypstBinPathInput *ui.Signal[string]
+	TypstDownloadURL  *ui.Signal[string]
+
 	// Multi-tab state and editor runtime.
 	Tabs        *ui.Signal[[]TabInfo]
 	ActiveTabID *ui.Signal[string]
@@ -128,6 +141,15 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		RestoreDialogOpen:   ui.NewSignal(false),
 		RestorePrompt:       ui.NewSignal[*RestorePrompt](nil),
 		StatusMessage:       ui.NewSignal(""),
+		ImportDialogOpen:    ui.NewSignal(false),
+		ImportFilePath:      ui.NewSignal(""),
+		ExportDialogOpen:    ui.NewSignal(false),
+		ExportOutPath:       ui.NewSignal(""),
+		TypstAvailable:      ui.NewSignal(false),
+		TypstStatusText:     ui.NewSignal("Typst: not probed"),
+		TypstGuidance:       ui.NewSignal(""),
+		TypstBinPathInput:   ui.NewSignal(""),
+		TypstDownloadURL:    ui.NewSignal(export.TypstDownloadURL),
 		Tabs:                ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
 		ActiveTabID:         ui.NewSignal(""),
 		autosaveDelay:       DefaultAutosaveDelay,
@@ -292,8 +314,20 @@ func ShellView(st *ShellState) func() {
 				ui.Text(st.VaultPath).Style(mutedSt)
 				ui.Text(st.VaultID).Style(mutedSt)
 				ui.Row().Style(s.Gap(6)).Children(func() {
-					ui.Button("Vault Settings").Style(navItemSt).OnClick(func() { st.SettingsOpen.Set(true) })
+					ui.Button("Vault Settings").Style(navItemSt).OnClick(func() {
+						_, _ = st.RefreshTypstStatus(context.Background())
+						st.SettingsOpen.Set(true)
+					})
 					ui.Button("Trash").Style(navItemSt).OnClick(func() { st.TrashOpen.Set(true) })
+				})
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					ui.Button("Import...").Style(navItemSt).OnClick(func() { st.ImportDialogOpen.Set(true) })
+					ui.Button("Export...").Style(navItemSt).OnClick(func() {
+						if id := st.effectiveExportNodeID(); id != "" {
+							st.SelectedNodeID.Set(id)
+						}
+						st.ExportDialogOpen.Set(true)
+					})
 				})
 
 				// WebDAV sync status indicator, conflict indicator and manual trigger.
@@ -398,6 +432,19 @@ func ShellView(st *ShellState) func() {
 					ui.Button("Confirm Mismatch/Foreign").OnClick(st.ConfirmWebDAVBindFromUI)
 				})
 				ui.Text(st.SyncStatusText).Style(mutedSt)
+
+				ui.Text("Typst PDF Export").Style(s.FontSize(14), s.FontWeight(s.Bold))
+				ui.Text(st.TypstStatusText).Style(mutedSt)
+				ui.Text(st.TypstGuidance).Style(mutedSt)
+				ui.Text("Typst binary path (empty = auto-detect)").Style(mutedSt)
+				ui.TextInput(st.TypstBinPathInput)
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.PrimaryButton("Save Typst Path").OnClick(st.SetTypstBinPathFromInput)
+					ui.Button("Probe Typst").OnClick(func() {
+						_, _ = st.RefreshTypstStatus(context.Background())
+					})
+					ui.Button("Download Typst").OnClick(st.OpenTypstDownload)
+				})
 			})
 		})
 
@@ -449,6 +496,39 @@ func ShellView(st *ShellState) func() {
 					ui.Button("Empty Trash").OnClick(st.EmptyTrashFromUI)
 					ui.Button("Purge Expired").OnClick(st.PurgeExpiredTrashFromUI)
 					ui.PrimaryButton("Close").OnClick(func() { st.TrashOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.ImportDialogOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("Offline Import").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text("Import .docx, .md, or .dfpkg into the selected node (or vault root).").Style(mutedSt)
+				ui.TextInput(st.ImportFilePath)
+				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+					ui.PrimaryButton("Import").OnClick(st.ImportFromInput)
+					ui.Button("Close").OnClick(func() { st.ImportDialogOpen.Set(false) })
+				})
+			})
+		})
+
+		ui.Dialog(st.ExportDialogOpen, func(ui.Element) {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("Offline Export").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text("Export the selected document/folder (or active tab) to an output file or directory.").Style(mutedSt)
+				ui.Text(st.SelectedNodeID).Style(mutedSt)
+				ui.Text("Output path").Style(mutedSt)
+				ui.TextInput(st.ExportOutPath)
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					for _, f := range app.AllExportFormats {
+						format := string(f)
+						ui.Button(strings.ToUpper(format)).Style(navItemSt).OnClick(func() {
+							st.ExportSelectedFromUI(format)
+						})
+					}
+				})
+				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+					ui.Button("Close").OnClick(func() { st.ExportDialogOpen.Set(false) })
 				})
 			})
 		})

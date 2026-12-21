@@ -1094,7 +1094,7 @@ func TestRemoteAssetDownloadOnPull(t *testing.T) {
 	if res.Pulled != 1 {
 		t.Fatalf("Sync B result = %+v, want 1 pulled", res)
 	}
-	gotBytes, err := vB.ReadAssetBytes(ctx, rec.SHA256)
+	_, gotBytes, err := vB.ReadAssetBytes(ctx, rec.SHA256)
 	if err != nil {
 		t.Fatalf("ReadAssetBytes B: %v", err)
 	}

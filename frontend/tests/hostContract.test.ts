@@ -16,9 +16,11 @@ import {
   GOTA_INSERT_KINDS,
   createGotaResourceAdapter,
   createSpikeSampleDocument,
+  isValidDrawingId,
 } from "../src/editorConfig.ts";
 import {
   createEditorHostController,
+  fetchDrawingPreviewViaBridge,
   uploadAssetViaBridge,
   type EditorHandleLike,
 } from "../src/editorHost.ts";
@@ -684,4 +686,166 @@ test("host hot refresh passes preserveSelection/addToHistory/emitUpdate replace 
   assert.equal(scrollSet, initialScrollSets, "hot refresh should not reset scroll");
   assert.equal(controller.probe().dirty, false, "hot refresh must not mark dirty");
   assert.equal(controller.probe().rev, 2);
+});
+
+test("resource adapter resolves read-only drawing snapshots over mygo://drawing", async () => {
+  assert.equal(isValidDrawingId("drw_1"), true);
+  assert.equal(isValidDrawingId("../bad"), false);
+  const adapter = createGotaResourceAdapter({
+    getDrawingPreview: async (drawingId, version) => {
+      if (drawingId === "drw_1" && version === 2) {
+        return { src: "mygo://drawing/drw_1/2", title: "Arch Board" };
+      }
+      return null;
+    },
+  });
+  const resolved = await adapter.resolveDrawing!("drw_1", 2);
+  assert.equal(resolved?.src, "mygo://drawing/drw_1/2");
+  assert.equal(resolved?.title, "Arch Board");
+  assert.equal(await adapter.resolveDrawing!("drw_1", 9), null);
+  assert.equal(await adapter.resolveDrawing!("../bad", 2), null);
+  assert.equal(await adapter.resolveDrawing!("drw_1", 0), null);
+
+  // Unsafe or non-mygo sources are rejected rather than rendered.
+  const unsafeAdapter = createGotaResourceAdapter({
+    getDrawingPreview: async () => ({ src: "https://evil.example/a.svg" }),
+  });
+  assert.equal(await unsafeAdapter.resolveDrawing!("drw_1", 2), null);
+  const throwingAdapter = createGotaResourceAdapter({
+    getDrawingPreview: async () => {
+      throw new Error("bridge down");
+    },
+  });
+  assert.equal(await throwingAdapter.resolveDrawing!("drw_1", 2), null);
+
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const call = async <T = unknown>(method: string, ...args: unknown[]): Promise<T> => {
+    calls.push({ method, args });
+    return {
+      available: true,
+      src: "mygo://drawing/drw_9/3",
+      title: "Bridge Board",
+      width_px: 320,
+      height_px: 200,
+    } as T;
+  };
+  const bridgePreview = await fetchDrawingPreviewViaBridge(call, "drw_9", 3);
+  assert.equal(bridgePreview?.src, "mygo://drawing/drw_9/3");
+  assert.equal(bridgePreview?.widthPx, 320);
+  assert.equal(calls[0].method, "HostBridge.GetDrawingPreview");
+  assert.deepEqual(calls[0].args, ["drw_9", 3]);
+  const invalidBridge = await fetchDrawingPreviewViaBridge(
+    async () => ({ available: true, src: "javascript:alert(1)" }) as never,
+    "drw_9",
+    3,
+  );
+  assert.equal(invalidBridge, null);
+});
+
+test("App renders imported drawingBlock snapshot preview and unavailable placeholder", async () => {
+  const validSha = "c".repeat(64);
+  const drawingDoc = (drawingId: string, title: string) => ({
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p_draw",
+        content: [{ type: "text", text: "Imported drawing" }],
+      },
+      {
+        type: "drawingBlock",
+        id: "blk_draw",
+        attrs: { drawingId, version: 1, title, width: 320, align: "center" },
+      },
+    ],
+  });
+  const payload = {
+    has_document: true,
+    tab_id: "tab-draw",
+    doc_id: "doc-draw",
+    title: "Drawing Doc",
+    view_mode: "editor" as const,
+    scroll_top: 0,
+    rev: 1,
+    content_hash: "sha256:draw",
+    kdoc: drawingDoc("drw_1", "Arch Board"),
+  };
+  const bridgeCalls: Array<{ method: string; args: unknown[] }> = [];
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      bridgeCalls.push({ method, args });
+      if (method === "HostBridge.GetActiveDocument") return payload;
+      if (method === "HostBridge.GetDrawingPreview") {
+        const [drawingId, version] = args as [string, number];
+        if (drawingId === "drw_1" && version === 1) {
+          return {
+            available: true,
+            src: "mygo://drawing/drw_1/1",
+            title: "Arch Board",
+            width_px: 320,
+            height_px: 200,
+          };
+        }
+        return { available: false };
+      }
+      if (method === "HostBridge.SampleAssetSHA256") return validSha;
+      if (method === "HostBridge.OnWindowBlur") return {};
+      if (method === "HostBridge.UpdateTabScroll") return null;
+      if (method === "HostBridge.NotifyEditorDirty") return null;
+      return null;
+    },
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    const figure = container.querySelector("figure[data-node='drawingBlock']");
+    assert.ok(figure, "expected imported drawingBlock figure");
+    const img = figure.querySelector("img.kdoc-drawing-img") as HTMLImageElement | null;
+    assert.ok(img, `expected drawing snapshot img, state=${figure.getAttribute("data-drawing-state")}`);
+    assert.equal(img.getAttribute("src"), "mygo://drawing/drw_1/1");
+    assert.equal(figure.getAttribute("data-drawing-id"), "drw_1");
+    assert.ok(
+      bridgeCalls.some(
+        (c) =>
+          c.method === "HostBridge.GetDrawingPreview" &&
+          c.args[0] === "drw_1" &&
+          c.args[1] === 1,
+      ),
+      "expected HostBridge.GetDrawingPreview bridge call",
+    );
+
+    // Missing snapshot renders the static unavailable placeholder rather than an <img>.
+    await act(async () => {
+      const hostApi = (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost;
+      hostApi.applyHostDocument({
+        ...payload,
+        kdoc: drawingDoc("drw_missing", "Missing Board"),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    const missingFigure = container.querySelector("figure[data-node='drawingBlock']");
+    assert.ok(missingFigure);
+    assert.equal(missingFigure.getAttribute("data-drawing-state"), "error");
+    assert.equal(missingFigure.querySelector("img.kdoc-drawing-img"), null);
+    assert.ok(
+      (missingFigure.textContent ?? "").includes("画板内容不可用"),
+      `expected drawing unavailable placeholder, got ${missingFigure.textContent}`,
+    );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
 });

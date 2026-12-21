@@ -111,31 +111,6 @@ func (v *Vault) RemoveLocalNode(ctx context.Context, id string) error {
 	return v.syncState.Delete(ctx, id)
 }
 
-// ReadAssetBytes returns decrypted bytes for a stored asset.
-func (v *Vault) ReadAssetBytes(ctx context.Context, assetID string) ([]byte, error) {
-	sha, err := NormalizeAssetSHA256(assetID)
-	if err != nil {
-		return nil, err
-	}
-	rec, err := v.GetAssetRecord(ctx, sha)
-	if err != nil {
-		return nil, err
-	}
-	path := filepath.Join(v.Root(), filepath.FromSlash(rec.RelPath))
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrNotFound
-		}
-		return nil, fmt.Errorf("vault: read asset %s: %w", sha, err)
-	}
-	plaintext, err := v.decryptBlob(raw)
-	if err != nil {
-		return nil, fmt.Errorf("vault: decrypt asset %s: %w", sha, err)
-	}
-	return plaintext, nil
-}
-
 // ImportAsset stores remote asset bytes content-addressed with a known
 // extension. SHA-256 of data is verified against the asset ID.
 func (v *Vault) ImportAsset(ctx context.Context, ext string, data []byte) (*AssetRecord, error) {

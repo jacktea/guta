@@ -1318,7 +1318,7 @@ func (e *Engine) uploadReferencedAssets(ctx context.Context, client *Client, nod
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				plaintext, err := e.vault.ReadAssetBytes(ctx, job.sha)
+				_, plaintext, err := e.vault.ReadAssetBytes(ctx, job.sha)
 				if err != nil {
 					setErr(fmt.Errorf("websync: read asset %s: %w", job.sha, err))
 					continue

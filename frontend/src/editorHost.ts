@@ -1,3 +1,9 @@
+import {
+  isSafeGotaDrawingSrc,
+  isValidDrawingId,
+  type GotaDrawingPreview,
+} from "./editorConfig.ts";
+
 // Host/editor bridge contract shared by the React WebView and Go desktop shell.
 //
 // KdocEditor has no public flush/dirty API, so the host tracks dirty state from
@@ -313,4 +319,40 @@ export async function uploadAssetViaBridge(
     assetId: result.asset_id,
     mediaType: result.media_type,
   };
+}
+
+export interface BridgeDrawingPreview {
+  available?: boolean;
+  src?: string;
+  title?: string;
+  width_px?: number;
+  height_px?: number;
+}
+
+export async function fetchDrawingPreviewViaBridge(
+  call: MygoCall,
+  drawingId: string,
+  version: number,
+): Promise<GotaDrawingPreview | null> {
+  if (!isValidDrawingId(drawingId) || !Number.isInteger(version) || version < 1) {
+    return null;
+  }
+  try {
+    const res = await call<BridgeDrawingPreview>(
+      "HostBridge.GetDrawingPreview",
+      drawingId,
+      version,
+    );
+    if (!res || !res.available || !isSafeGotaDrawingSrc(res.src)) {
+      return null;
+    }
+    return {
+      src: res.src,
+      title: res.title,
+      widthPx: res.width_px,
+      heightPx: res.height_px,
+    };
+  } catch {
+    return null;
+  }
 }
