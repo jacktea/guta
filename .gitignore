@@ -1,0 +1,18 @@
+# Binaries & build artifacts
+/bin/
+/build/
+/dist/
+*.app
+*.dmg
+
+# Frontend dependencies & build outputs
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Local test/runtime outputs
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

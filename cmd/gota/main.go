@@ -1,0 +1,211 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/jacktea/gota/frontend"
+	"github.com/jacktea/gota/internal/desktop"
+	"github.com/jacktea/gota/internal/export"
+	"github.com/jacktea/gota/internal/vault"
+)
+
+func main() {
+	spikeVerify := flag.Bool("spike-verify", false, "run live macOS desktop technical spikes and exit")
+	flag.Parse()
+
+	app := mygo.App
+	app.SetName("Gota")
+
+	assetStore, sampleAsset := desktop.NewMemoryAssetStore()
+	if err := mygo.Protocol.Handle("mygo", desktop.NewProtocolHandler(frontend.DistFS(), assetStore.Resolve)); err != nil {
+		log.Fatalf("register mygo protocol handler: %v", err)
+	}
+
+	shellState := desktop.NewShellState(nil)
+	shellState.SampleAssetSHA = sampleAsset.SHA256
+	bridge := desktop.NewHostBridge(shellState, sampleAsset.SHA256)
+	mygo.Bind(bridge)
+
+	exitCode := 0
+
+	app.WhenReady(func() {
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:     "Gota",
+			Width:     1120,
+			Height:    760,
+			MinWidth:  640,
+			MinHeight: 480,
+			Hidden:    *spikeVerify,
+			Content:   ui.View(desktop.ShellView(shellState)),
+		})
+
+		wv, err := win.NewWebView(mygo.WebViewOptions{
+			URL: "/?asset=" + sampleAsset.SHA256,
+		})
+		if err != nil {
+			log.Fatalf("create main ui.WebView: %v", err)
+		}
+		shellState.WebView.Set(wv)
+
+		if *spikeVerify {
+			go func() {
+				if err := runLiveSpikes(wv, shellState, sampleAsset.SHA256); err != nil {
+					log.Printf("SPIKE VERIFICATION FAILED: %v", err)
+					exitCode = 1
+				} else {
+					fmt.Println("ALL 4 DESKTOP TECHNICAL SPIKES PASSED")
+				}
+				app.Quit()
+			}()
+		}
+	})
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+	if exitCode != 0 {
+		os.Exit(exitCode)
+	}
+}
+
+func runLiveSpikes(wv *mygo.WebView, st *desktop.ShellState, sampleSHA string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// Wait for WKWebView editor mount & image load.
+	page := wv.Page()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		ready, err := mygo.EvalAs[bool](page, `
+const img = document.querySelector(".ProseMirror img");
+return Boolean(window.__gotaEditorReady && img && img.complete && img.naturalWidth > 0);
+`)
+		if err == nil && ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timed out waiting for KdocEditor + mygo://asset image load (last err=%v)", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	imgSrc, err := mygo.EvalAs[string](page, `return document.querySelector(".ProseMirror img")?.getAttribute("src") || "";`)
+	if err != nil {
+		return fmt.Errorf("query rendered image src: %w", err)
+	}
+	wantSrc := "mygo://asset/" + sampleSHA
+	if imgSrc != wantSrc {
+		return fmt.Errorf("rendered image src = %q, want %q", imgSrc, wantSrc)
+	}
+	fmt.Printf("[PASS] Spike 1 & 2: ui.WebView loaded @docfabric/kdoc-editor-bundle and streamed %s\n", imgSrc)
+
+	// Verify Mod-p/Mod-s/Mod-w/Mod-t/Mod-Shift-f route back to Go host, while Mod-k stays inside editor.
+	_, err = page.EvalContext(ctx, `
+const pm = document.querySelector(".ProseMirror");
+if (!pm) throw new Error("missing .ProseMirror");
+pm.focus();
+const fire = (key, shift = false) => {
+  pm.dispatchEvent(new KeyboardEvent("keydown", {
+    key,
+    metaKey: true,
+    shiftKey: shift,
+    bubbles: true,
+    cancelable: true,
+  }));
+};
+fire("p");
+fire("s");
+fire("w");
+fire("t");
+fire("f", true);
+fire("k");
+await new Promise((r) => setTimeout(r, 80));
+if (!document.body.textContent.includes("插入链接")) {
+  throw new Error("Mod-k did not trigger editor link dialog");
+}
+return true;
+`)
+	if err != nil {
+		return fmt.Errorf("shortcut routing eval failed: %w", err)
+	}
+
+	// Wait briefly for async IPC from onHostShortcut -> HostBridge.OnHostShortcut.
+	wantShortcuts := []string{"Mod-p", "Mod-s", "Mod-w", "Mod-t", "Mod-Shift-f"}
+	shortcutDeadline := time.Now().Add(3 * time.Second)
+	for {
+		got := st.HistorySnapshot()
+		allPresent := len(got) == len(wantShortcuts)
+		if allPresent {
+			for _, w := range wantShortcuts {
+				if !slices.Contains(got, w) {
+					allPresent = false
+					break
+				}
+			}
+		}
+		if allPresent {
+			break
+		}
+		if time.Now().After(shortcutDeadline) {
+			return fmt.Errorf("host shortcut history = %v, want %v", got, wantShortcuts)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	fmt.Printf("[PASS] Spike 1b: WebView Mod-k preserved in editor; host shortcuts %v routed to Go\n", wantShortcuts)
+
+	// Spike 3: ncruces/go-sqlite3 WAL read/write.
+	tmpDir, err := os.MkdirTemp("", "gota-spike-verify-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	db, err := vault.OpenIndexDB(ctx, filepath.Join(tmpDir, "index.db"))
+	if err != nil {
+		return fmt.Errorf("sqlite WAL spike: %w", err)
+	}
+	mode, err := db.JournalMode(ctx)
+	_ = db.Close()
+	if err != nil || mode != "wal" {
+		return fmt.Errorf("sqlite journal_mode = %q, err = %v", mode, err)
+	}
+	fmt.Println("[PASS] Spike 3: ncruces/go-sqlite3 WAL initialized cleanly under CGO_ENABLED=0")
+
+	// Spike 4a: Hidden offscreen WebView Mermaid -> PNG.
+	pngBytes, err := desktop.RenderMermaidPNG(ctx, "flowchart TD\n  A[Gota Spike] --> B[Offscreen PNG]")
+	if err != nil {
+		return fmt.Errorf("offscreen mermaid PNG spike: %w", err)
+	}
+	if len(pngBytes) < 256 {
+		return fmt.Errorf("offscreen mermaid PNG unexpectedly small: %d bytes", len(pngBytes))
+	}
+	fmt.Printf("[PASS] Spike 4a: Hidden offscreen WebView rendered Mermaid to PNG (%d bytes)\n", len(pngBytes))
+
+	// Spike 4b: Typst + embedded mitex formula PDF.
+	typstStatus, err := export.ProbeTypstEnvironment(export.ProbeOptions{
+		CacheDir: filepath.Join(tmpDir, "typst-cache"),
+	})
+	if err != nil {
+		return fmt.Errorf("probe typst: %w", err)
+	}
+	if !typstStatus.Available {
+		return fmt.Errorf("typst missing (%s)", typstStatus.Guidance)
+	}
+	pdfBytes, err := export.CompileFormulaPDF(ctx, typstStatus, `E = mc^2`)
+	if err != nil || !bytes.HasPrefix(pdfBytes, []byte("%PDF-")) {
+		return fmt.Errorf("typst formula PDF compile failed: %v", err)
+	}
+	fmt.Printf("[PASS] Spike 4b: Typst + embedded mitex compiled formula PDF (%d bytes)\n", len(pdfBytes))
+
+	return nil
+}

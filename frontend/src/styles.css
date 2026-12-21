@@ -1,0 +1,22 @@
+@import "@docfabric/kdoc-editor-bundle/styles.css";
+@import "@docfabric/kdoc-editor-bundle/theme.css";
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  background: var(--kdoc-bg, #ffffff);
+  color: var(--kdoc-fg, #111827);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.gota-editor-host {
+  box-sizing: border-box;
+  height: 100%;
+  width: 100%;
+  padding: 20px 28px;
+  overflow: auto;
+}
