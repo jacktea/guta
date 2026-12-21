@@ -12,9 +12,9 @@ import (
 // ReplaceDocumentOptions mirrors KdocEditorHandle.replaceDocument options so
 // remote hot refresh can preserve selection and suppress update loops.
 type ReplaceDocumentOptions struct {
-	PreserveSelection bool `json:"preserve_selection"`
-	AddToHistory      bool `json:"add_to_history"`
-	EmitUpdate        bool `json:"emit_update"`
+	PreserveSelection bool `json:"preserveSelection"`
+	AddToHistory      bool `json:"addToHistory"`
+	EmitUpdate        bool `json:"emitUpdate"`
 }
 
 // ActiveDocument is the payload Go pushes into the single reused WebView when
@@ -31,6 +31,7 @@ type ActiveDocument struct {
 	Kdoc          map[string]any          `json:"kdoc,omitempty"`
 	Replace       *ReplaceDocumentOptions `json:"replace,omitempty"`
 	ConflictMerge *ConflictMergePayload   `json:"conflict_merge,omitempty"`
+	ProposalMerge *ProposalMergePayload   `json:"proposal_merge,omitempty"`
 }
 
 // EditorBuffer is the synchronous snapshot returned by the frontend dirty
@@ -248,6 +249,45 @@ return host.getConflictMergeResult();
 	var state ConflictMergeState
 	if err := json.Unmarshal(encoded, &state); err != nil {
 		return ConflictMergeState{}, fmt.Errorf("desktop: decode conflict merge state: %w", err)
+	}
+	return state, nil
+}
+
+// ProposalMergeState is the frontend-computed merge result for a proposal diff.
+type ProposalMergeState struct {
+	ProposalID string            `json:"proposal_id"`
+	Decisions  map[string]string `json:"decisions"`
+	MergedKdoc map[string]any    `json:"merged_kdoc,omitempty"`
+	Error      string            `json:"error,omitempty"`
+}
+
+// ProposalMergeRuntime is implemented by runtimes that can compute a merged
+// KDoc from the live proposal KdocDiffView decisions.
+type ProposalMergeRuntime interface {
+	ProbeProposalMerge(ctx context.Context) (ProposalMergeState, error)
+}
+
+// ProbeProposalMerge evaluates the live frontend proposal merge result
+// (decisions + merged KDoc or validation error) inside the reused WebView.
+func (r *PageEditorRuntime) ProbeProposalMerge(ctx context.Context) (ProposalMergeState, error) {
+	raw, err := r.eval(ctx, `
+const host = window.__gotaHost;
+if (!host || typeof host.getProposalMergeResult !== "function") return null;
+return host.getProposalMergeResult();
+`)
+	if err != nil {
+		return ProposalMergeState{}, fmt.Errorf("desktop: probe proposal merge: %w", err)
+	}
+	if raw == nil {
+		return ProposalMergeState{}, errors.New("desktop: proposal merge result unavailable")
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return ProposalMergeState{}, fmt.Errorf("desktop: encode proposal merge state: %w", err)
+	}
+	var state ProposalMergeState
+	if err := json.Unmarshal(encoded, &state); err != nil {
+		return ProposalMergeState{}, fmt.Errorf("desktop: decode proposal merge state: %w", err)
 	}
 	return state, nil
 }

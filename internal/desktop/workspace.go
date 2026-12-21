@@ -301,6 +301,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
+	_ = st.refreshProposals(ctx)
 	return v.Meta(), nil
 }
 
@@ -332,6 +333,7 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
+	_ = st.refreshProposals(ctx)
 	return v.Meta(), nil
 }
 
@@ -365,6 +367,11 @@ func (st *ShellState) CloseVault() error {
 		st.ConflictBanner.Set("")
 		st.ConflictMergePanel.Set(nil)
 		st.ConflictMergeOpen.Set(false)
+		st.Proposals.Set(nil)
+		st.ProposalCount.Set(0)
+		st.ProposalBanner.Set("")
+		st.ProposalMergePanel.Set(nil)
+		st.ProposalDiffOpen.Set(false)
 		st.AssetGCReport.Set("")
 	})
 	return err

@@ -57,6 +57,29 @@ export interface ConflictMergeResultPayload {
   error: string;
 }
 
+export interface ProposalMergePayload {
+  proposal_id: string;
+  doc_id: string;
+  kind: string;
+  doc_title?: string;
+  base_rev: number;
+  current_rev: number;
+  stale: boolean;
+  local_label?: string;
+  target_label?: string;
+  local?: ConflictNodeMeta | null;
+  target_kdoc?: Record<string, unknown> | null;
+  target_meta?: Record<string, unknown> | null;
+  diff_active?: boolean;
+}
+
+export interface ProposalMergeResultPayload {
+  proposal_id: string;
+  decisions: Record<string, KdocDiffMergeChoice>;
+  merged_kdoc: Record<string, unknown> | null;
+  error: string;
+}
+
 export const CONFLICT_METADATA_FIELDS = [
   "title",
   "parent_id",
@@ -129,22 +152,15 @@ function kdocSideInput(label: string, kdoc: Record<string, unknown>): KdocDiffSi
   };
 }
 
-/**
- * Computes a merged KDoc using the same normalization + diffResult flow as
- * KdocDiffView (mode="merge") and mergeKdocDiff. The default asset-only mode
- * forces KDoc V1 validation inside mergeKdocDiff and throws on invalid output.
- */
-export function computeMergedConflictKdoc(
-  payload: ConflictMergePayload,
-  decisions: KdocDiffMergeDecisions = {},
+function computeMergedKdoc(
+  leftLabel: string,
+  leftKdoc: Record<string, unknown>,
+  rightLabel: string,
+  rightKdoc: Record<string, unknown>,
+  decisions: KdocDiffMergeDecisions,
 ): Record<string, unknown> {
-  const localKdoc = payload.local?.kdoc;
-  const remoteKdoc = payload.remote?.kdoc;
-  if (!localKdoc || !remoteKdoc) {
-    throw new Error("Conflict merge requires both local and remote KDoc content");
-  }
-  const left = kdocSideInput(payload.local_label || "本地 (Local)", localKdoc);
-  const right = kdocSideInput(payload.remote_label || "远端 (Remote)", remoteKdoc);
+  const left = kdocSideInput(leftLabel, leftKdoc);
+  const right = kdocSideInput(rightLabel, rightKdoc);
   const normalizeOptions = {
     imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
     allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
@@ -160,4 +176,50 @@ export function computeMergedConflictKdoc(
     imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
   });
   return merged as unknown as Record<string, unknown>;
+}
+
+/**
+ * Computes a merged KDoc using the same normalization + diffResult flow as
+ * KdocDiffView (mode="merge") and mergeKdocDiff. The default asset-only mode
+ * forces KDoc V1 validation inside mergeKdocDiff and throws on invalid output.
+ */
+export function computeMergedConflictKdoc(
+  payload: ConflictMergePayload,
+  decisions: KdocDiffMergeDecisions = {},
+): Record<string, unknown> {
+  const localKdoc = payload.local?.kdoc;
+  const remoteKdoc = payload.remote?.kdoc;
+  if (!localKdoc || !remoteKdoc) {
+    throw new Error("Conflict merge requires both local and remote KDoc content");
+  }
+  return computeMergedKdoc(
+    payload.local_label || "本地 (Local)",
+    localKdoc,
+    payload.remote_label || "远端 (Remote)",
+    remoteKdoc,
+    decisions,
+  );
+}
+
+/**
+ * Computes a merged KDoc for a proposal review diff: left is the latest local
+ * document and right is the proposal target. Validates the merged output via
+ * mergeKdocDiff (asset-only mode) before it is returned to Go for persistence.
+ */
+export function computeMergedProposalKdoc(
+  payload: ProposalMergePayload,
+  decisions: KdocDiffMergeDecisions = {},
+): Record<string, unknown> {
+  const localKdoc = payload.local?.kdoc;
+  const targetKdoc = payload.target_kdoc;
+  if (!localKdoc || !targetKdoc) {
+    throw new Error("Proposal merge requires both local and target KDoc content");
+  }
+  return computeMergedKdoc(
+    payload.local_label || "当前本地 (Local)",
+    localKdoc,
+    payload.target_label || "提案目标 (Proposal)",
+    targetKdoc,
+    decisions,
+  );
 }

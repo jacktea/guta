@@ -19,6 +19,7 @@ import (
 	gotaapp "github.com/jacktea/gota/internal/app"
 	"github.com/jacktea/gota/internal/desktop"
 	"github.com/jacktea/gota/internal/export"
+	"github.com/jacktea/gota/internal/mcp"
 	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
@@ -49,6 +50,27 @@ func main() {
 	shellState.App().SetMermaidRenderer(offscreenMermaid)
 
 	mygo.Bind(desktop.NewHostBridge(shellState, sampleAsset.SHA256))
+
+	if mcpServer, err := mcp.NewServer(mcp.ServerOptions{App: shellState.App(), UI: shellState}); err != nil {
+		log.Printf("initialize MCP server: %v", err)
+	} else if err := mcpServer.Start(context.Background()); err != nil {
+		log.Printf("start MCP server: %v", err)
+	} else {
+		defer func() {
+			if err := mcpServer.Close(context.Background()); err != nil {
+				log.Printf("stop MCP server: %v", err)
+			}
+		}()
+		shellState.App().SubscribeVaultChanged(func(v *vault.Vault) {
+			root := ""
+			if v != nil {
+				root = v.Root()
+			}
+			if err := mcpServer.SetVaultRoot(root); err != nil {
+				log.Printf("update MCP runtime descriptor: %v", err)
+			}
+		})
+	}
 
 	exitCode := 0
 
