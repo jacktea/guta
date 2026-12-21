@@ -85,9 +85,15 @@ func NewVaultAssetResolver(vaultFn func() *vault.Vault) AssetResolver {
 			}
 			return nil, err
 		}
+		var reader io.ReadSeeker
+		if af.Data != nil {
+			reader = bytes.NewReader(af.Data)
+		} else {
+			reader = af.File
+		}
 		return &AssetStream{
 			MediaType: af.Record.MediaType,
-			Reader:    af.File,
+			Reader:    reader,
 			ModTime:   af.ModTime,
 			CloseFn:   af.Close,
 		}, nil

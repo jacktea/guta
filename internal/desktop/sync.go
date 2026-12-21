@@ -1,0 +1,457 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/secretstore"
+	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/gota/internal/websync"
+)
+
+// SetSecretStore injects the credential store used for WebDAV passwords.
+func (st *ShellState) SetSecretStore(store secretstore.Store) {
+	if st == nil || st.app == nil {
+		return
+	}
+	st.app.SetSecretStore(store)
+}
+
+// SetSyncClock injects a deterministic clock for sync timers/debounce.
+func (st *ShellState) SetSyncClock(clock websync.Clock) {
+	if st == nil || st.app == nil {
+		return
+	}
+	st.app.SetSyncClock(clock)
+}
+
+// SetSyncDebounce overrides the local-save push debounce.
+func (st *ShellState) SetSyncDebounce(d time.Duration) {
+	if st == nil || st.app == nil {
+		return
+	}
+	st.app.SetSyncDebounce(d)
+}
+
+// SetSyncPollInterval overrides the background pull interval.
+func (st *ShellState) SetSyncPollInterval(d time.Duration) {
+	if st == nil || st.app == nil {
+		return
+	}
+	st.app.SetSyncPollInterval(d)
+}
+
+// ConfigureWebDAV stores WebDAV settings (password via SecretStore) and binds
+// the remote vault identity.
+func (st *ShellState) ConfigureWebDAV(ctx context.Context, remoteURL, username, password string) (websync.Config, error) {
+	if st == nil || st.app == nil {
+		return websync.Config{}, errors.New("desktop: missing shell state")
+	}
+	cfg, err := st.app.ConfigureWebDAV(ctx, websync.WebDAVSettings{
+		RemoteURL: remoteURL,
+		Username:  username,
+		Password:  password,
+	})
+	if err != nil {
+		st.setStatusError(err)
+		_ = st.refreshSyncState(ctx)
+		return cfg, err
+	}
+	st.setStatus("WebDAV configured: " + cfg.RemoteURL)
+	_ = st.refreshSyncState(ctx)
+	return cfg, nil
+}
+
+// ConfirmWebDAVBind explicitly confirms binding despite mismatch/foreign files.
+func (st *ShellState) ConfirmWebDAVBind(ctx context.Context) error {
+	if st == nil || st.app == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	err := st.app.ConfirmWebDAVBind(ctx)
+	if err != nil {
+		st.setStatusError(err)
+	} else {
+		st.setStatus("WebDAV binding confirmed")
+	}
+	_ = st.refreshSyncState(ctx)
+	return err
+}
+
+// SyncNow triggers an immediate sync cycle and refreshes workspace state.
+func (st *ShellState) SyncNow(ctx context.Context) (websync.Result, error) {
+	if st == nil || st.app == nil {
+		return websync.Result{}, errors.New("desktop: missing shell state")
+	}
+	res, err := st.app.SyncNow(ctx)
+	if err != nil {
+		st.setStatusError(err)
+	} else {
+		st.setStatus(app.FormatSyncStatusText(res.Status))
+	}
+	_ = st.refreshSyncState(ctx)
+	if err == nil {
+		_ = st.refresh(ctx, "", "")
+	}
+	return res, err
+}
+
+// OnWindowFocus triggers a pull when the main window regains focus.
+func (st *ShellState) OnWindowFocus(ctx context.Context) (websync.Result, error) {
+	if st == nil || st.app == nil {
+		return websync.Result{}, errors.New("desktop: missing shell state")
+	}
+	res, err := st.app.OnWindowFocus(ctx)
+	if err == nil || !errors.Is(err, websync.ErrNotConfigured) {
+		if err != nil {
+			st.setStatusError(err)
+		}
+	}
+	_ = st.refreshSyncState(ctx)
+	if err == nil {
+		_ = st.refresh(ctx, "", "")
+	}
+	return res, err
+}
+
+// StartSync starts background polling and the startup pull.
+func (st *ShellState) StartSync(ctx context.Context) error {
+	if st == nil || st.app == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return st.app.StartSync(ctx)
+}
+
+// StopSync stops background sync timers.
+func (st *ShellState) StopSync() {
+	if st == nil || st.app == nil {
+		return
+	}
+	st.app.StopSync()
+}
+
+// SyncStatus returns the current sync status snapshot.
+func (st *ShellState) SyncStatus() websync.Status {
+	if st == nil || st.app == nil {
+		return websync.Status{State: "unconfigured"}
+	}
+	return st.app.SyncStatus()
+}
+
+// ListConflicts returns sync conflict metadata for the shell UI.
+func (st *ShellState) ListConflicts(ctx context.Context) ([]websync.Conflict, error) {
+	if st == nil || st.app == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	return st.app.ListConflicts(ctx)
+}
+
+func (st *ShellState) updateSyncSignals(status websync.Status) {
+	if st == nil {
+		return
+	}
+	st.syncStateMu.Lock()
+	defer st.syncStateMu.Unlock()
+	st.publish(func() {
+		st.SyncState.Set(status.State)
+		st.SyncRunning.Set(status.Running)
+		st.SyncConflictCount.Set(status.Conflicts)
+		st.SyncStatusText.Set(app.FormatSyncStatusText(status))
+	})
+}
+
+func (st *ShellState) refreshSyncState(ctx context.Context) error {
+	if st == nil || st.app == nil {
+		return nil
+	}
+	st.syncStateMu.Lock()
+	defer st.syncStateMu.Unlock()
+	status := st.app.SyncStatus()
+	conflicts, _ := st.app.ListConflicts(ctx)
+	cfg, ok, _ := st.app.WebDAVConfig()
+	pending := status.Conflicts
+	if pending == 0 {
+		pending = 0
+		for _, c := range conflicts {
+			if !c.Resolved {
+				pending++
+			}
+		}
+	}
+	st.publish(func() {
+		st.SyncState.Set(status.State)
+		st.SyncRunning.Set(status.Running)
+		st.SyncConflictCount.Set(pending)
+		st.SyncStatusText.Set(app.FormatSyncStatusText(status))
+		st.SyncConflicts.Set(conflicts)
+		if ok {
+			st.WebDAVURLInput.Set(cfg.RemoteURL)
+			st.WebDAVUsernameInput.Set(cfg.Username)
+		}
+	})
+	return nil
+}
+
+// SyncNowFromUI triggers a manual sync from the native sidebar button.
+func (st *ShellState) SyncNowFromUI() {
+	go func() {
+		_, _ = st.SyncNow(context.Background())
+	}()
+}
+
+// SaveWebDAVFromUI persists WebDAV settings from the settings dialog inputs.
+func (st *ShellState) SaveWebDAVFromUI() {
+	url := strings.TrimSpace(st.WebDAVURLInput.Peek())
+	username := strings.TrimSpace(st.WebDAVUsernameInput.Peek())
+	password := st.WebDAVPasswordInput.Peek()
+	if url == "" {
+		st.setStatus("Enter a WebDAV URL first")
+		return
+	}
+	go func() {
+		if _, err := st.ConfigureWebDAV(context.Background(), url, username, password); err == nil {
+			st.publish(func() { st.WebDAVPasswordInput.Set("") })
+		}
+	}()
+}
+
+// ConfirmWebDAVBindFromUI confirms remote binding from the settings dialog.
+func (st *ShellState) ConfirmWebDAVBindFromUI() {
+	go func() {
+		_ = st.ConfirmWebDAVBind(context.Background())
+	}()
+}
+
+// PrepareRemoteWrite probes and flushes the WebView dirty buffer before a remote
+// overwrite. dirty=true routes the sync engine to conflict handling.
+func (st *ShellState) PrepareRemoteWrite(ctx context.Context, nodeID string) (bool, error) {
+	if st == nil {
+		return false, nil
+	}
+	nodeID = strings.TrimSpace(nodeID)
+	st.tabMu.Lock()
+	tab := st.findTabCopyByDocLocked(nodeID)
+	active := st.activeTabCopyLocked()
+	rt := st.editorRuntime
+	st.tabMu.Unlock()
+	if tab == nil {
+		return false, nil
+	}
+	if active != nil && active.ID == tab.ID {
+		status, err := st.ProbeDirtyBuffer(ctx)
+		if err != nil {
+			// Conservative: probe failure must never allow overwriting user input.
+			return true, err
+		}
+		if !status.Dirty {
+			return false, nil
+		}
+		// Flush uncommitted user input to local storage first so nothing is lost,
+		// then report dirty so the engine stages the remote copy as a conflict.
+		if _, ferr := st.FlushActive(ctx); ferr != nil {
+			return true, ferr
+		}
+		return true, nil
+	}
+	if tab.Dirty {
+		// Inactive tab has unflushed state that cannot be read from the single
+		// WebView; conservatively treat as dirty conflict.
+		_ = rt
+		return true, nil
+	}
+	return false, nil
+}
+
+// HotRefreshRemoteNode applies a clean remote update to an open editor tab with
+// replaceDocument(..., { preserveSelection: true, addToHistory: false, emitUpdate: false })
+// semantics, without triggering a save loop.
+func (st *ShellState) HotRefreshRemoteNode(ctx context.Context, node *vault.Node) error {
+	if st == nil || node == nil {
+		return nil
+	}
+	st.tabMu.Lock()
+	tab := st.findTabByDocLocked(node.ID)
+	var activeTab *tabRecord
+	activeID := st.activeTabID
+	rt := st.editorRuntime
+	if tab != nil {
+		cp := *tab
+		activeTab = &cp
+	}
+	if tab != nil {
+		tab.Title = node.Title
+		tab.Rev = node.Rev
+		tab.ContentHash = node.ContentHash
+		tab.Dirty = false
+	}
+	st.tabMu.Unlock()
+	if tab == nil {
+		return nil
+	}
+	st.publishTabs()
+	if activeTab == nil || activeTab.ID != activeID || rt == nil {
+		return nil
+	}
+	doc := ActiveDocument{
+		HasDocument: true,
+		TabID:       activeTab.ID,
+		DocID:       node.ID,
+		Title:       node.Title,
+		ViewMode:    activeTab.ViewMode,
+		ScrollTop:   activeTab.ScrollTop,
+		Rev:         node.Rev,
+		ContentHash: node.ContentHash,
+		Kdoc:        node.Kdoc,
+		Replace: &ReplaceDocumentOptions{
+			PreserveSelection: true,
+			AddToHistory:      false,
+			EmitUpdate:        false,
+		},
+	}
+	if err := rt.ApplyDocument(ctx, doc); err != nil {
+		return err
+	}
+	return nil
+}
+
+// RemoteNodeRemoved closes an open tab after a remote physical deletion.
+func (st *ShellState) RemoteNodeRemoved(ctx context.Context, nodeID string) error {
+	if st == nil {
+		return nil
+	}
+	st.tabMu.Lock()
+	tab := st.findTabCopyByDocLocked(nodeID)
+	st.tabMu.Unlock()
+	if tab == nil {
+		return nil
+	}
+	_, err := st.CloseTab(ctx, tab.ID)
+	return err
+}
+
+// --- HostBridge WebDAV/sync IPC bindings ---
+
+// WebDAVConfigRequest is the IPC settings payload.
+type WebDAVConfigRequest struct {
+	RemoteURL string `json:"remote_url"`
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+}
+
+// SyncConfigInfo is the IPC-facing non-secret WebDAV config view.
+type SyncConfigInfo struct {
+	VaultID    string `json:"vault_id"`
+	RemoteURL  string `json:"remote_url"`
+	Username   string `json:"username,omitempty"`
+	SecretRef  string `json:"secret_ref,omitempty"`
+	Bound      bool   `json:"bound"`
+	Configured bool   `json:"configured"`
+}
+
+// SyncStatusInfo is the IPC-facing sync status/conflict indicator view.
+type SyncStatusInfo struct {
+	websync.Status
+	ConflictCount int                `json:"conflict_count"`
+	Conflicts     []websync.Conflict `json:"conflicts"`
+	WebDAV        SyncConfigInfo     `json:"webdav"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+}
+
+// ConfigureWebDAV stores WebDAV settings and binds remote vault identity.
+func (b *HostBridge) ConfigureWebDAV(ctx context.Context, req WebDAVConfigRequest) (SyncConfigInfo, error) {
+	if b == nil || b.state == nil {
+		return SyncConfigInfo{}, errors.New("desktop: missing shell state")
+	}
+	cfg, err := b.state.ConfigureWebDAV(ctx, req.RemoteURL, req.Username, req.Password)
+	if err != nil {
+		return configInfoFrom(cfg, true), err
+	}
+	return configInfoFrom(cfg, true), nil
+}
+
+// ConfirmWebDAVBind explicitly confirms remote identity binding.
+func (b *HostBridge) ConfirmWebDAVBind(ctx context.Context) (SyncStatusInfo, error) {
+	if b == nil || b.state == nil {
+		return SyncStatusInfo{}, errors.New("desktop: missing shell state")
+	}
+	if err := b.state.ConfirmWebDAVBind(ctx); err != nil {
+		return b.GetSyncStatus(ctx)
+	}
+	return b.GetSyncStatus(ctx)
+}
+
+// SyncNow triggers a manual sync cycle.
+func (b *HostBridge) SyncNow(ctx context.Context) (SyncStatusInfo, error) {
+	if b == nil || b.state == nil {
+		return SyncStatusInfo{}, errors.New("desktop: missing shell state")
+	}
+	if _, err := b.state.SyncNow(ctx); err != nil {
+		info, _ := b.GetSyncStatus(ctx)
+		return info, err
+	}
+	return b.GetSyncStatus(ctx)
+}
+
+// GetSyncStatus returns sync status, conflict indicators and non-secret config.
+func (b *HostBridge) GetSyncStatus(ctx context.Context) (SyncStatusInfo, error) {
+	if b == nil || b.state == nil {
+		return SyncStatusInfo{}, errors.New("desktop: missing shell state")
+	}
+	status := b.state.SyncStatus()
+	conflicts, _ := b.state.ListConflicts(ctx)
+	var cfg websync.Config
+	ok := false
+	if b.state.app != nil {
+		cfg, ok, _ = b.state.app.WebDAVConfig()
+	}
+	info := SyncStatusInfo{
+		Status:        status,
+		ConflictCount: status.Conflicts,
+		Conflicts:     conflicts,
+		WebDAV:        configInfoFrom(cfg, ok),
+		UpdatedAt:     time.Now().UTC(),
+	}
+	if info.ConflictCount == 0 {
+		pending := 0
+		for _, c := range conflicts {
+			if !c.Resolved {
+				pending++
+			}
+		}
+		info.ConflictCount = pending
+	}
+	return info, nil
+}
+
+// GetWebDAVConfig returns the persisted non-secret WebDAV config.
+func (b *HostBridge) GetWebDAVConfig(ctx context.Context) (SyncConfigInfo, error) {
+	if b == nil || b.state == nil || b.state.app == nil {
+		return SyncConfigInfo{}, errors.New("desktop: missing shell state")
+	}
+	cfg, ok, err := b.state.app.WebDAVConfig()
+	if err != nil {
+		return SyncConfigInfo{}, err
+	}
+	return configInfoFrom(cfg, ok), nil
+}
+
+// ListConflicts returns conflict records for UI/MCP consumers.
+func (b *HostBridge) ListConflicts(ctx context.Context) ([]websync.Conflict, error) {
+	if b == nil || b.state == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	return b.state.ListConflicts(ctx)
+}
+
+func configInfoFrom(cfg websync.Config, configured bool) SyncConfigInfo {
+	return SyncConfigInfo{
+		VaultID:    cfg.VaultID,
+		RemoteURL:  cfg.RemoteURL,
+		Username:   cfg.Username,
+		SecretRef:  cfg.SecretRef,
+		Bound:      cfg.Bound,
+		Configured: configured && cfg.RemoteURL != "",
+	}
+}

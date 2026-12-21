@@ -428,9 +428,14 @@ func (v *Vault) processExternalPath(ctx context.Context, path string) (*External
 	}
 	// Clear any stale own-write marker for this path.
 	delete(v.selfWrites, path)
+	plaintext, err := v.decryptBlob(raw)
+	if err != nil {
+		v.mu.Unlock()
+		return nil, &ExternalWarning{Path: path, NodeID: id, Message: "decrypt failed: " + err.Error(), Time: now}, false
+	}
 
 	var node Node
-	if err := json.Unmarshal(raw, &node); err != nil {
+	if err := json.Unmarshal(plaintext, &node); err != nil {
 		v.mu.Unlock()
 		return nil, &ExternalWarning{Path: path, NodeID: id, Message: "invalid JSON: " + err.Error(), Time: now}, false
 	}
@@ -455,7 +460,7 @@ func (v *Vault) processExternalPath(ctx context.Context, path string) (*External
 		v.mu.Unlock()
 		return nil, &ExternalWarning{Path: path, NodeID: id, Message: "read sync state: " + err.Error(), Time: now}, false
 	}
-	if hasExisting && existing.FileSHA256 == candidateFileHash && bytes.Equal(raw, candidateCanonical) {
+	if hasExisting && existing.FileSHA256 == candidateFileHash && bytes.Equal(plaintext, candidateCanonical) {
 		v.mu.Unlock()
 		return nil, nil, false
 	}
@@ -477,9 +482,14 @@ func (v *Vault) processExternalPath(ctx context.Context, path string) (*External
 		return nil, &ExternalWarning{Path: path, NodeID: id, Message: "canonical encode: " + err.Error(), Time: now}, false
 	}
 	fileHash := SumSHA256Hex(canonical)
-	if !bytes.Equal(canonical, raw) {
-		v.noteSelfWrite(path, fileHash)
-		if err := writeFileAtomic(v.tempDir(), path, canonical); err != nil {
+	if !bytes.Equal(canonical, plaintext) {
+		sealed, encErr := v.encryptBlob(canonical)
+		if encErr != nil {
+			v.mu.Unlock()
+			return nil, &ExternalWarning{Path: path, NodeID: id, Message: "encrypt canonical envelope: " + encErr.Error(), Time: now}, false
+		}
+		v.noteSelfWrite(path, SumSHA256Hex(sealed))
+		if err := writeFileAtomic(v.tempDir(), path, sealed); err != nil {
 			v.clearSelfWrite(path)
 			v.mu.Unlock()
 			return nil, &ExternalWarning{Path: path, NodeID: id, Message: "rewrite canonical envelope: " + err.Error(), Time: now}, false

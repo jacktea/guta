@@ -614,6 +614,87 @@ test("App reuses one editor instance across host document switches and restores 
   }
 });
 
+test("host hot refresh passes preserveSelection/addToHistory/emitUpdate replace options", () => {
+  const localDoc = createSpikeSampleDocument("d".repeat(64));
+  const remoteDoc = {
+    ...localDoc,
+    content: [
+      {
+        type: "paragraph" as const,
+        id: "p-remote",
+        content: [{ type: "text" as const, text: "Remote hot refresh" }],
+      },
+    ],
+  };
+  const replaced: Array<{ next: unknown; options: unknown }> = [];
+  let scrollSet = 0;
+  const editor: EditorHandleLike = {
+    getKdoc: () => remoteDoc,
+    replaceDocument: (next, options) => {
+      replaced.push({ next, options });
+      return true;
+    },
+  };
+  const controller = createEditorHostController({
+    getEditor: () => editor,
+    getScrollTop: () => 42,
+    setScrollTop: () => {
+      scrollSet += 1;
+    },
+  });
+  assert.equal(
+    controller.applyHostDocument({
+      has_document: true,
+      tab_id: "tab-a",
+      doc_id: "doc-a",
+      title: "Alpha",
+      view_mode: "editor",
+      scroll_top: 42,
+      rev: 1,
+      content_hash: "sha256:alpha",
+      kdoc: localDoc as unknown as Record<string, unknown>,
+    }),
+    true,
+  );
+  const initialScrollSets = scrollSet;
+  assert.equal(replaced.length, 1);
+  assert.deepEqual(replaced[0].options, {
+    preserveSelection: false,
+    addToHistory: false,
+    emitUpdate: false,
+  });
+
+  // Hot refresh: preserve selection/scroll, no history entry, no update event loop.
+  assert.equal(
+    controller.applyHostDocument({
+      has_document: true,
+      tab_id: "tab-a",
+      doc_id: "doc-a",
+      title: "Alpha",
+      view_mode: "editor",
+      scroll_top: 0,
+      rev: 2,
+      content_hash: "sha256:beta",
+      kdoc: remoteDoc as unknown as Record<string, unknown>,
+      replace: {
+        preserveSelection: true,
+        addToHistory: false,
+        emitUpdate: false,
+      },
+    }),
+    true,
+  );
+  assert.equal(replaced.length, 2);
+  assert.deepEqual(replaced[1].options, {
+    preserveSelection: true,
+    addToHistory: false,
+    emitUpdate: false,
+  });
+  assert.equal(scrollSet, initialScrollSets, "hot refresh should not reset scroll");
+  assert.equal(controller.probe().dirty, false, "hot refresh must not mark dirty");
+  assert.equal(controller.probe().rev, 2);
+});
+
 test("resource adapter resolves read-only drawing snapshots over mygo://drawing", async () => {
   assert.equal(isValidDrawingId("drw_1"), true);
   assert.equal(isValidDrawingId("../bad"), false);

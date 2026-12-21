@@ -46,6 +46,7 @@ type Meta struct {
 type Options struct {
 	Clock          func() time.Time
 	TrashRetention time.Duration
+	Cipher         BlobCipher
 }
 
 // Option mutates Vault options.
@@ -73,6 +74,7 @@ func resolveOptions(opts []Option) Options {
 	o := Options{
 		Clock:          time.Now,
 		TrashRetention: DefaultTrashRetention,
+		Cipher:         NoopCipher{},
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -84,6 +86,9 @@ func resolveOptions(opts []Option) Options {
 	}
 	if o.TrashRetention <= 0 {
 		o.TrashRetention = DefaultTrashRetention
+	}
+	if o.Cipher == nil {
+		o.Cipher = NoopCipher{}
 	}
 	return o
 }
@@ -98,7 +103,9 @@ type Vault struct {
 	index     *IndexDB
 	syncState *SyncStateDB
 
-	mu sync.RWMutex
+	mu             sync.RWMutex
+	notifyMu       sync.Mutex
+	writeListeners []func(nodeID string)
 
 	// Own-write suppression so the fsnotify watcher ignores files persisted by
 	// this Vault instance (including atomic renames and purges).
@@ -147,7 +154,11 @@ func CreateVault(ctx context.Context, root string, opts ...Option) (*Vault, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(absRoot, metaPath, rawMeta); err != nil {
+	sealedMeta, err := resolved.Cipher.Encrypt(rawMeta)
+	if err != nil {
+		return nil, fmt.Errorf("vault: encrypt vault.json: %w", err)
+	}
+	if err := writeFileAtomic(absRoot, metaPath, sealedMeta); err != nil {
 		return nil, fmt.Errorf("vault: write vault.json: %w", err)
 	}
 	return openVaultAt(ctx, absRoot, meta, resolved)
@@ -173,6 +184,7 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 	if !info.IsDir() {
 		return nil, ErrNotVault
 	}
+	resolved := resolveOptions(opts)
 	rawMeta, err := os.ReadFile(filepath.Join(absRoot, VaultMetaFilename))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -180,8 +192,12 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 		}
 		return nil, fmt.Errorf("vault: read vault.json: %w", err)
 	}
+	plainMeta, err := resolved.Cipher.Decrypt(rawMeta)
+	if err != nil {
+		return nil, fmt.Errorf("vault: decrypt vault.json: %w", err)
+	}
 	var meta Meta
-	if err := json.Unmarshal(rawMeta, &meta); err != nil {
+	if err := json.Unmarshal(plainMeta, &meta); err != nil {
 		return nil, fmt.Errorf("%w: parse vault.json: %v", ErrNotVault, err)
 	}
 	if strings.TrimSpace(meta.VaultID) == "" {
@@ -190,7 +206,7 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 	if meta.SchemaVersion != CurrentSchemaVersion || meta.KDocSchemaVersion != KDocSchemaVersion {
 		return nil, fmt.Errorf("%w: vault schema %d / kdoc %d", ErrUnsupportedSchema, meta.SchemaVersion, meta.KDocSchemaVersion)
 	}
-	return openVaultAt(ctx, absRoot, meta, resolveOptions(opts))
+	return openVaultAt(ctx, absRoot, meta, resolved)
 }
 
 func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (*Vault, error) {
@@ -293,6 +309,54 @@ func (v *Vault) IndexDB() *IndexDB { return v.index }
 
 // SyncState returns the local sync state database handle.
 func (v *Vault) SyncState() *SyncStateDB { return v.syncState }
+
+// Cipher returns the vault's BlobCipher (NoopCipher by default).
+func (v *Vault) Cipher() BlobCipher {
+	if v == nil || v.opts.Cipher == nil {
+		return NoopCipher{}
+	}
+	return v.opts.Cipher
+}
+
+func (v *Vault) encryptBlob(plaintext []byte) ([]byte, error) {
+	return v.Cipher().Encrypt(plaintext)
+}
+
+func (v *Vault) decryptBlob(ciphertext []byte) ([]byte, error) {
+	return v.Cipher().Decrypt(ciphertext)
+}
+
+// OnNodeChanged registers a listener invoked after a node envelope is written
+// by a local mutation (not by remote sync application). The callback must not
+// call back into the Vault synchronously. It returns an unsubscribe function.
+func (v *Vault) OnNodeChanged(fn func(nodeID string)) func() {
+	if v == nil || fn == nil {
+		return func() {}
+	}
+	v.notifyMu.Lock()
+	idx := len(v.writeListeners)
+	v.writeListeners = append(v.writeListeners, fn)
+	v.notifyMu.Unlock()
+	return func() {
+		v.notifyMu.Lock()
+		defer v.notifyMu.Unlock()
+		if idx >= 0 && idx < len(v.writeListeners) {
+			// Mark removed rather than shifting indices captured elsewhere.
+			v.writeListeners[idx] = nil
+		}
+	}
+}
+
+func (v *Vault) notifyNodeChanged(nodeID string) {
+	v.notifyMu.Lock()
+	listeners := append([]func(string){}, v.writeListeners...)
+	v.notifyMu.Unlock()
+	for _, fn := range listeners {
+		if fn != nil {
+			fn(nodeID)
+		}
+	}
+}
 
 func (v *Vault) now() time.Time { return v.opts.Clock().UTC() }
 
