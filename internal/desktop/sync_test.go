@@ -95,7 +95,6 @@ func setupDesktopSync(t *testing.T) (context.Context, *desktop.ShellState, *fake
 
 func TestDesktopSyncDirtyBufferInterceptionRoutesToConflict(t *testing.T) {
 	ctx, state, rt, srv, doc := setupDesktopSync(t)
-	baselineApplied := rt.appliedCount()
 	baselineNode, err := state.App().GetNode(ctx, doc.ID)
 	if err != nil {
 		t.Fatalf("GetNode baseline: %v", err)
@@ -124,11 +123,14 @@ func TestDesktopSyncDirtyBufferInterceptionRoutesToConflict(t *testing.T) {
 	if res.Conflicts != 1 || res.Pulled != 0 || res.Pushed != 0 {
 		t.Fatalf("dirty sync result = %+v, want conflict only", res)
 	}
-	// Frontend buffer was never replaced by remote content.
-	if got := rt.appliedCount(); got != baselineApplied {
-		t.Fatalf("dirty sync applied document to WebView: applied %d -> %d", baselineApplied, got)
+	// Uncommitted input was flushed to local storage and preserved; the live
+	// editor view was never replaced by remote content.
+	if buf := rt.buffer(); buf.DocID != doc.ID || kdocText(&vault.Node{Kdoc: buf.Kdoc}) != "user typing draft" {
+		t.Fatalf("dirty guard replaced editor buffer with remote content: %+v", buf)
 	}
-	// Uncommitted input was flushed to local storage and preserved.
+	if active := rt.activeDocument(); active.DocID != doc.ID || active.Replace != nil {
+		t.Fatalf("dirty guard hot-refreshed editor view: %+v", active)
+	}
 	local, err := state.App().GetNode(ctx, doc.ID)
 	if err != nil {
 		t.Fatalf("GetNode after dirty sync: %v", err)
@@ -179,7 +181,7 @@ func TestDesktopSyncCleanRemoteUpdateHotRefreshesWithReplaceOptions(t *testing.T
 	if res.Pulled != 1 || res.Conflicts != 0 {
 		t.Fatalf("clean sync result = %+v", res)
 	}
-	applied := rt.lastApplied()
+	applied := rt.activeDocument()
 	if applied.DocID != doc.ID || kdocText(&vault.Node{Kdoc: applied.Kdoc}) != "remote hot refreshed content" {
 		t.Fatalf("hot refresh applied doc = %+v", applied)
 	}
@@ -208,6 +210,19 @@ func TestDesktopSyncCleanRemoteUpdateHotRefreshesWithReplaceOptions(t *testing.T
 	if strings.Contains(state.SyncStatusText.Peek(), "conflict") {
 		t.Fatalf("unexpected conflict status text: %q", state.SyncStatusText.Peek())
 	}
+	// emitUpdate:false hot refresh updated the persisted baseline: probing stays
+	// clean and flushing does not create a false-dirty save loop.
+	status, err := state.ProbeDirtyBuffer(ctx)
+	if err != nil || status.Dirty {
+		t.Fatalf("probe after hot refresh = %+v err=%v, want clean", status, err)
+	}
+	flushRes, err := state.FlushActive(ctx)
+	if err != nil || flushRes.Saved {
+		t.Fatalf("FlushActive after hot refresh = %+v err=%v, want clean no-op", flushRes, err)
+	}
+	if after, _ := state.App().GetNode(ctx, doc.ID); after.Rev != 4 {
+		t.Fatalf("hot refresh false-dirty save bumped rev to %d, want 4", after.Rev)
+	}
 
 	// Focus pull path also refreshes remote changes on open clean document.
 	remote2 := desktopRemoteDoc(t, srv, doc.ID)
@@ -221,7 +236,7 @@ func TestDesktopSyncCleanRemoteUpdateHotRefreshesWithReplaceOptions(t *testing.T
 	if res.Pulled != 1 {
 		t.Fatalf("OnWindowFocus result = %+v", res)
 	}
-	applied = rt.lastApplied()
+	applied = rt.activeDocument()
 	if kdocText(&vault.Node{Kdoc: applied.Kdoc}) != "focus refreshed" {
 		t.Fatalf("focus hot refresh content = %+v", applied)
 	}
@@ -307,7 +322,7 @@ func TestDesktopSyncRemoteDeletionClosesCleanOpenTab(t *testing.T) {
 	if len(tabs) != 0 {
 		t.Fatalf("open tab not closed after remote delete: %+v", tabs)
 	}
-	if rt.cleared() == 0 {
-		t.Fatalf("editor runtime not cleared after remote delete")
+	if active := rt.activeDocument(); active.HasDocument || rt.buffer().DocID != "" {
+		t.Fatalf("editor runtime not cleared after remote delete: active=%+v buffer=%+v", active, rt.buffer())
 	}
 }

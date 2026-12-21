@@ -752,6 +752,25 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 		t.Fatalf("own update not indexed: %+v", resp.Results)
 	}
 
+	// Own create, soft-delete and physical purge writes/deletes must not echo.
+	docC, err := a.CreateDocument(ctx, nil, "Own Delete", sampleKDoc("own delete uniqueown3"))
+	if err != nil {
+		t.Fatalf("CreateDocument(C): %v", err)
+	}
+	if _, err := a.DeleteNode(ctx, docC.ID); err != nil {
+		t.Fatalf("DeleteNode(C): %v", err)
+	}
+	if _, err := a.EmptyTrash(ctx); err != nil {
+		t.Fatalf("EmptyTrash(C): %v", err)
+	}
+	select {
+	case c := <-changes:
+		t.Fatalf("own write/delete echoed as external change: %+v", c)
+	case warn := <-warnings:
+		t.Fatalf("own write/delete produced warning: %+v", warn)
+	case <-time.After(150 * time.Millisecond):
+	}
+
 	// Clean shutdown: no callback after Close and no error.
 	if err := w.Close(); err != nil {
 		t.Fatalf("Watcher.Close: %v", err)

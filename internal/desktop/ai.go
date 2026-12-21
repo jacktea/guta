@@ -152,7 +152,9 @@ func (st *ShellState) syncAISignals(svc *agent.Service) {
 }
 
 // ActiveDocumentContext implements agent.ContextProvider using the currently
-// active editor tab plus programmatically selected block IDs.
+// active editor tab plus selected block IDs captured from the frontend editor
+// selection hook (or explicit API calls). Empty block IDs select the whole
+// document; an unset selection toggle also falls back to the whole document.
 func (st *ShellState) ActiveDocumentContext() (string, []string) {
 	if st == nil {
 		return "", nil
@@ -166,25 +168,142 @@ func (st *ShellState) ActiveDocumentContext() (string, []string) {
 	}
 	st.aiMu.Lock()
 	blocks := append([]string{}, st.aiSelectedBlocks...)
+	blocksDocID := st.aiSelectedBlocksDocID
 	st.aiMu.Unlock()
+	if blocksDocID != "" && blocksDocID != docID {
+		blocks = nil
+	}
+	if st.AIAttachSelection != nil && !st.AIAttachSelection.Peek() {
+		blocks = nil
+	}
 	return docID, blocks
 }
 
+func normalizeAISelectedBlocks(blockIDs []string) []string {
+	seen := make(map[string]bool, len(blockIDs))
+	cleaned := make([]string, 0, len(blockIDs))
+	for _, id := range blockIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		cleaned = append(cleaned, id)
+	}
+	return cleaned
+}
+
+func (st *ShellState) activeDocIDForAI() string {
+	if st == nil {
+		return ""
+	}
+	st.tabMu.Lock()
+	active := st.activeTabCopyLocked()
+	st.tabMu.Unlock()
+	if active == nil {
+		return ""
+	}
+	return active.DocID
+}
+
 // SetAISelectedBlocks sets selected block IDs to include in attached document
-// context (empty selects the whole document).
+// context for the currently active document (empty selects the whole document).
 func (st *ShellState) SetAISelectedBlocks(blockIDs []string) {
 	if st == nil {
 		return
 	}
-	cleaned := make([]string, 0, len(blockIDs))
-	for _, id := range blockIDs {
-		if id = strings.TrimSpace(id); id != "" {
-			cleaned = append(cleaned, id)
-		}
-	}
+	cleaned := normalizeAISelectedBlocks(blockIDs)
+	docID := st.activeDocIDForAI()
 	st.aiMu.Lock()
 	st.aiSelectedBlocks = cleaned
+	st.aiSelectedBlocksDocID = docID
 	st.aiMu.Unlock()
+	if st.AISelectedBlockIDs != nil {
+		cp := append([]string{}, cleaned...)
+		st.publish(func() { st.AISelectedBlockIDs.Set(cp) })
+	}
+}
+
+// UpdateEditorSelection receives editor selection block IDs captured by the
+// frontend host and stores them for the matching active document.
+func (st *ShellState) UpdateEditorSelection(docID string, blockIDs []string) error {
+	if st == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	docID = strings.TrimSpace(docID)
+	if docID == "" {
+		return nil
+	}
+	activeDoc := st.activeDocIDForAI()
+	if activeDoc != docID {
+		// Ignore stale selection events from a tab that is no longer active.
+		return nil
+	}
+	cleaned := normalizeAISelectedBlocks(blockIDs)
+	st.aiMu.Lock()
+	same := st.aiSelectedBlocksDocID == docID && len(st.aiSelectedBlocks) == len(cleaned)
+	if same {
+		for i := range cleaned {
+			if st.aiSelectedBlocks[i] != cleaned[i] {
+				same = false
+				break
+			}
+		}
+	}
+	if same {
+		st.aiMu.Unlock()
+		return nil
+	}
+	st.aiSelectedBlocks = cleaned
+	st.aiSelectedBlocksDocID = docID
+	st.aiMu.Unlock()
+	if st.AISelectedBlockIDs != nil {
+		cp := append([]string{}, cleaned...)
+		st.publish(func() { st.AISelectedBlockIDs.Set(cp) })
+	}
+	return nil
+}
+
+// ClearAISelectedBlocks clears the selected block context so AI context falls
+// back to the whole active document (when document context attachment is on).
+func (st *ShellState) ClearAISelectedBlocks() {
+	if st == nil {
+		return
+	}
+	st.aiMu.Lock()
+	st.aiSelectedBlocks = nil
+	st.aiSelectedBlocksDocID = ""
+	st.aiMu.Unlock()
+	if st.AISelectedBlockIDs != nil {
+		st.publish(func() { st.AISelectedBlockIDs.Set([]string(nil)) })
+	}
+}
+
+// SetAIAttachSelection toggles whether selected block IDs are attached as the
+// focused document context (when off, the whole document is attached instead).
+func (st *ShellState) SetAIAttachSelection(enabled bool) {
+	if st == nil {
+		return
+	}
+	if st.AIAttachSelection != nil {
+		st.publish(func() { st.AIAttachSelection.Set(enabled) })
+	}
+}
+
+func (st *ShellState) clearAISelectionForDoc(docID string) {
+	if st == nil {
+		return
+	}
+	st.aiMu.Lock()
+	changed := st.aiSelectedBlocksDocID != "" && st.aiSelectedBlocksDocID != strings.TrimSpace(docID)
+	if changed {
+		st.aiSelectedBlocks = nil
+		st.aiSelectedBlocksDocID = ""
+	}
+	st.aiMu.Unlock()
+	if changed && st.AISelectedBlockIDs != nil {
+		st.publish(func() { st.AISelectedBlockIDs.Set([]string(nil)) })
+	}
 }
 
 // AISelectedBlocks returns a copy of the selected context block IDs.
@@ -561,6 +680,17 @@ func (st *ShellState) ToggleAIAttachDocumentFromUI() {
 	st.SetAIAttachDocument(!st.AIAttachDocument.Peek())
 }
 
+func (st *ShellState) ToggleAIAttachSelectionFromUI() {
+	if st == nil {
+		return
+	}
+	st.SetAIAttachSelection(!st.AIAttachSelection.Peek())
+}
+
+func (st *ShellState) ClearAISelectedBlocksFromUI() {
+	st.ClearAISelectedBlocks()
+}
+
 func (st *ShellState) SendAIMessageFromUI() {
 	text := strings.TrimSpace(st.AIInput.Peek())
 	if text == "" {
@@ -649,6 +779,34 @@ func (b *HostBridge) SetAISelectedBlocks(_ context.Context, blockIDs []string) e
 		return errors.New("desktop: missing shell state")
 	}
 	b.state.SetAISelectedBlocks(blockIDs)
+	return nil
+}
+
+// UpdateEditorSelection receives live editor selection block IDs from the
+// frontend host (selectionchange hook) for the active document.
+func (b *HostBridge) UpdateEditorSelection(_ context.Context, docID string, blockIDs []string) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.UpdateEditorSelection(docID, blockIDs)
+}
+
+// SetAIAttachSelection toggles whether selected block IDs are attached as AI
+// document context.
+func (b *HostBridge) SetAIAttachSelection(_ context.Context, enabled bool) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	b.state.SetAIAttachSelection(enabled)
+	return nil
+}
+
+// ClearAISelectedBlocks clears the selected block context.
+func (b *HostBridge) ClearAISelectedBlocks(_ context.Context) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	b.state.ClearAISelectedBlocks()
 	return nil
 }
 
@@ -754,8 +912,13 @@ func aiSidebarView(st *ShellState) {
 			if st.AIAttachDocument.Get() {
 				state = "ON"
 			}
-			blocks := st.AISelectedBlocks()
+			selState := "OFF"
+			if st.AIAttachSelection.Get() {
+				selState = "ON"
+			}
+			blocks := st.AISelectedBlockIDs.Peek()
 			text := "Attach current document: " + state
+			text += " | Attach selected blocks: " + selState
 			if len(blocks) > 0 {
 				text += " (blocks: " + strings.Join(blocks, ", ") + ")"
 			}
@@ -763,6 +926,10 @@ func aiSidebarView(st *ShellState) {
 		})
 		ui.Row().Style(s.Gap(6)).Children(func() {
 			ui.Button("Toggle Document Context").Style(navItemSt).OnClick(st.ToggleAIAttachDocumentFromUI)
+			ui.Button("Toggle Attach Selection").Style(navItemSt).OnClick(st.ToggleAIAttachSelectionFromUI)
+		})
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Button("Clear Selection").Style(navItemSt).OnClick(st.ClearAISelectedBlocksFromUI)
 			ui.Button("Toggle Auto-Apply").Style(navItemSt).OnClick(st.ToggleAIAutoApplyFromUI)
 		})
 		ui.Dynamic(func() {

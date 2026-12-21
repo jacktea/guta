@@ -628,6 +628,9 @@ func TestExportAllSixFormatsSingleAndSubtreeWithMermaidAndTypst(t *testing.T) {
 			if !strings.Contains(mdContent, "kdoc://asset/"+rec.SHA256) {
 				t.Fatalf("markdown export missing kdoc://asset link to %s:\n%s", rec.SHA256, mdContent)
 			}
+			if !strings.Contains(mdContent, "<!-- id=") {
+				t.Fatalf("markdown export missing block id anchors:\n%s", mdContent)
+			}
 			// Container doc uses directory layout <name>/<name>.md.
 			if _, ok := names["Export Book/Container/Container.md"]; !ok {
 				var entryNames []string
@@ -704,6 +707,9 @@ func TestExportAllSixFormatsSingleAndSubtreeWithMermaidAndTypst(t *testing.T) {
 			}
 			if !strings.Contains(string(raw), "kdoc://doc/"+childDoc.ID) || !strings.Contains(string(raw), "kdoc://asset/"+rec.SHA256) {
 				t.Fatalf("single markdown export missing kdoc URIs:\n%s", raw)
+			}
+			if !strings.Contains(string(raw), "<!-- id=") {
+				t.Fatalf("single markdown export missing block id anchors:\n%s", raw)
 			}
 		case app.ExportFormatZIP:
 			assertZipEntries(t, raw, "Leaf.md")
@@ -1030,7 +1036,7 @@ func findDocumentLinkMark(node any) map[string]any {
 	return nil
 }
 
-func TestExportDFPKGFlattensFolderUnderContainerDocAndMultiRoots(t *testing.T) {
+func TestExportDFPKGPreservesFolderUnderContainerDocHierarchyAndMultiRoots(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	a, _, _ := newTestApp(t)
@@ -1056,24 +1062,59 @@ func TestExportDFPKGFlattensFolderUnderContainerDocAndMultiRoots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportNode(folder-under-doc dfpkg): %v", err)
 	}
-	foundLift := false
+	foundConverted := false
 	for _, w := range res.Warnings {
-		if w.Code == "folder_lifted_for_dfpkg" {
-			foundLift = true
+		if w.Code == "folder_converted_to_document_for_dfpkg" {
+			foundConverted = true
 		}
 	}
-	if !foundLift {
-		t.Fatalf("expected folder_lifted_for_dfpkg warning, got %+v", res.Warnings)
+	if !foundConverted {
+		t.Fatalf("expected folder_converted_to_document_for_dfpkg warning, got %+v", res.Warnings)
 	}
 	raw, _ := os.ReadFile(out)
 	arch, err := nativepkg.OpenArchiveBytes(raw, nil)
 	if err != nil {
 		t.Fatalf("OpenArchiveBytes: %v", err)
 	}
-	if len(arch.Documents) != 2 || arch.Space == nil {
+	if len(arch.Documents) != 3 || arch.Space == nil {
 		t.Fatalf("arch docs=%d space=%v", len(arch.Documents), arch.Space)
 	}
-	// Re-import into a fresh vault: both docs survive and remain linked in tree.
+	spaceNodeByID := map[string]nativepkg.SpaceNode{}
+	for _, n := range arch.Space.Nodes {
+		spaceNodeByID[n.OriginalID] = n
+	}
+	rootNode, ok := spaceNodeByID[rootFolder.ID]
+	if !ok || rootNode.Kind != nativepkg.NodeKindFolder || rootNode.ParentOriginalID != nil {
+		t.Fatalf("root space node = %+v", rootNode)
+	}
+	containerNode, ok := spaceNodeByID[container.ID]
+	if !ok || containerNode.Kind != nativepkg.NodeKindDocument || containerNode.ParentOriginalID == nil || *containerNode.ParentOriginalID != rootFolder.ID {
+		t.Fatalf("container space node = %+v", containerNode)
+	}
+	convertedNode, ok := spaceNodeByID[childFolder.ID]
+	if !ok || convertedNode.Kind != nativepkg.NodeKindDocument ||
+		convertedNode.ParentOriginalID == nil || *convertedNode.ParentOriginalID != container.ID ||
+		convertedNode.DocumentID == nil || *convertedNode.DocumentID != childFolder.ID {
+		t.Fatalf("converted folder-under-doc space node = %+v", convertedNode)
+	}
+	leafNode, ok := spaceNodeByID[leaf.ID]
+	if !ok || leafNode.Kind != nativepkg.NodeKindDocument ||
+		leafNode.ParentOriginalID == nil || *leafNode.ParentOriginalID != childFolder.ID {
+		t.Fatalf("leaf space node = %+v, want parent %s", leafNode, childFolder.ID)
+	}
+	convertedDoc, ok := arch.DocumentByID(childFolder.ID)
+	if !ok {
+		t.Fatalf("converted folder document bundle missing")
+	}
+	if len(convertedDoc.Variants) != 1 || convertedDoc.Variants[0].Title != "Child Folder" {
+		t.Fatalf("converted folder variants = %+v", convertedDoc.Variants)
+	}
+	if err := transfer.ValidateKDocBody(convertedDoc.Variants[0].Body); err != nil {
+		t.Fatalf("converted folder body invalid: %v", err)
+	}
+
+	// Re-import into a fresh vault: all 4 nodes survive and deepest level stays
+	// parented under the container document path.
 	dst := app.New()
 	if _, err := dst.CreateVault(ctx, filepath.Join(tmp, "dst")); err != nil {
 		t.Fatal(err)
@@ -1081,18 +1122,27 @@ func TestExportDFPKGFlattensFolderUnderContainerDocAndMultiRoots(t *testing.T) {
 	defer dst.Close()
 	imp, err := dst.ImportFile(ctx, app.ImportFileRequest{FilePath: out})
 	if err != nil {
-		t.Fatalf("ImportFile(flattened dfpkg): %v", err)
+		t.Fatalf("ImportFile(dfpkg): %v", err)
 	}
-	if len(imp.NodeIDs) != 3 { // Root folder + Container + Leaf
-		t.Fatalf("reimport nodes = %d, want 3: %+v", len(imp.NodeIDs), imp.NodeIDs)
+	if len(imp.NodeIDs) != 4 { // Root folder + Container + converted Child Folder doc + Leaf
+		t.Fatalf("reimport nodes = %d, want 4: %+v", len(imp.NodeIDs), imp.NodeIDs)
 	}
 	dstNodes, _ := dst.ListNodes(ctx, vault.ListFilter{})
 	byTitle := map[string]vault.Node{}
 	for _, n := range dstNodes {
 		byTitle[n.Title] = n
 	}
-	if byTitle["Container"].ID == "" || byTitle["Leaf"].ParentID == nil || *byTitle["Leaf"].ParentID != byTitle["Container"].ID {
-		t.Fatalf("reimported hierarchy unexpected: %+v", dstNodes)
+	containerDoc := byTitle["Container"]
+	childDoc := byTitle["Child Folder"]
+	leafDoc := byTitle["Leaf"]
+	if containerDoc.ID == "" || childDoc.ID == "" || leafDoc.ID == "" {
+		t.Fatalf("reimported nodes missing: %+v", dstNodes)
+	}
+	if childDoc.ParentID == nil || *childDoc.ParentID != containerDoc.ID || childDoc.Kind != vault.NodeKindDocument {
+		t.Fatalf("reimported child hierarchy unexpected: %+v", dstNodes)
+	}
+	if leafDoc.ParentID == nil || *leafDoc.ParentID != childDoc.ID {
+		t.Fatalf("reimported leaf not parented under converted container doc: %+v", dstNodes)
 	}
 
 	// Multi-root export into one space dfpkg.
@@ -1114,7 +1164,7 @@ func TestExportDFPKGFlattensFolderUnderContainerDocAndMultiRoots(t *testing.T) {
 	}
 }
 
-func TestExportSingleDrawingDocMarkdownReturnsPairedZip(t *testing.T) {
+func TestExportSingleDrawingDocMarkdownWritesAnnotatedMarkdownFile(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	a, v, _ := newTestApp(t)
@@ -1133,26 +1183,34 @@ func TestExportSingleDrawingDocMarkdownReturnsPairedZip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := filepath.Join(tmp, "drawing-md.zip")
+	out := filepath.Join(tmp, "drawing-md.md")
 	res, err := a.ExportNode(ctx, doc.ID, app.ExportFormatMD, out)
 	if err != nil {
 		t.Fatalf("ExportNode(md drawing): %v", err)
 	}
-	if res.MediaType != "application/zip" {
-		t.Fatalf("single drawing md media type = %q, want application/zip (paired zip)", res.MediaType)
+	if res.MediaType != "text/markdown; charset=utf-8" {
+		t.Fatalf("single drawing md media type = %q, want text/markdown; charset=utf-8", res.MediaType)
 	}
-	raw, _ := os.ReadFile(out)
-	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if res.Format != app.ExportFormatMD || filepath.Ext(res.Filename) != ".md" {
+		t.Fatalf("single drawing md result = %+v, want .md file", res)
+	}
+	raw, err := os.ReadFile(out)
 	if err != nil {
-		t.Fatalf("zip reader: %v", err)
+		t.Fatalf("read exported markdown: %v", err)
 	}
-	names := map[string]bool{}
-	for _, f := range zr.File {
-		names[f.Name] = true
+	if bytes.HasPrefix(raw, []byte("PK")) {
+		t.Fatalf("single drawing md export silently zipped output")
 	}
-	for _, want := range []string{"Drawing MD.md", "assets/drawings/drw_md-v1.svg", "assets/drawings/drw_md-v1.drawing.json"} {
-		if !names[want] {
-			t.Fatalf("drawing markdown zip missing %q, have %v", want, names)
+	text := string(raw)
+	for _, want := range []string{
+		"<!-- id=d1 -->",
+		"<!-- docfabric:drawing",
+		`"drawingId":"drw_md"`,
+		"![Board](",
+		"drw_md-v1.svg",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("single drawing markdown missing %q:\n%s", want, text)
 		}
 	}
 }

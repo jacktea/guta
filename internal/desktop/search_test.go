@@ -15,23 +15,19 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
-type scrollEvent struct {
-	BlockID     string
-	HighlightMs int
-}
-
 type searchFakeRuntime struct {
 	*fakeEditorRuntime
-	mu         sync.Mutex
-	scrollLog  []scrollEvent
-	refreshed  []desktop.ActiveDocument
-	refreshErr error
+	mu                sync.Mutex
+	scrollBlockID     string
+	scrollHighlightMs int
+	refreshErr        error
 }
 
 func (f *searchFakeRuntime) ScrollToBlock(_ context.Context, blockID string, highlightMs int) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.scrollLog = append(f.scrollLog, scrollEvent{BlockID: blockID, HighlightMs: highlightMs})
+	f.scrollBlockID = blockID
+	f.scrollHighlightMs = highlightMs
 	return true, nil
 }
 
@@ -41,8 +37,8 @@ func (f *searchFakeRuntime) RefreshDocument(_ context.Context, doc desktop.Activ
 	if f.refreshErr != nil {
 		return f.refreshErr
 	}
-	f.refreshed = append(f.refreshed, doc)
 	f.fakeEditorRuntime.mu.Lock()
+	f.fakeEditorRuntime.current = doc
 	f.fakeEditorRuntime.buf = desktop.EditorBuffer{
 		DocID:     doc.DocID,
 		Dirty:     false,
@@ -55,28 +51,10 @@ func (f *searchFakeRuntime) RefreshDocument(_ context.Context, doc desktop.Activ
 	return nil
 }
 
-func (f *searchFakeRuntime) refreshedCount() int {
+func (f *searchFakeRuntime) scrollTarget() (string, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.refreshed)
-}
-
-func (f *searchFakeRuntime) lastRefreshed() desktop.ActiveDocument {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.refreshed) == 0 {
-		return desktop.ActiveDocument{}
-	}
-	return f.refreshed[len(f.refreshed)-1]
-}
-
-func (f *searchFakeRuntime) lastScroll() scrollEvent {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.scrollLog) == 0 {
-		return scrollEvent{}
-	}
-	return f.scrollLog[len(f.scrollLog)-1]
+	return f.scrollBlockID, f.scrollHighlightMs
 }
 
 func desktopLinkedDoc(targetDocID, targetBlockID string) map[string]any {
@@ -180,9 +158,8 @@ func TestDesktopPaletteSearchBridgeLinksAndScrollWiring(t *testing.T) {
 	if err != nil || active.DocID != target.ID {
 		t.Fatalf("GetActiveDocument after result open = %+v err=%v", active, err)
 	}
-	scroll := rt.lastScroll()
-	if scroll.BlockID != "target-block" || scroll.HighlightMs <= 0 {
-		t.Fatalf("scroll call = %+v, want target-block highlight", scroll)
+	if blockID, highlightMs := rt.scrollTarget(); blockID != "target-block" || highlightMs <= 0 {
+		t.Fatalf("editor scroll target = (%q,%d), want target-block highlight", blockID, highlightMs)
 	}
 	if state.PaletteOpen.Peek() {
 		t.Fatalf("PaletteOpen still true after opening result")
@@ -228,8 +205,8 @@ func TestDesktopPaletteSearchBridgeLinksAndScrollWiring(t *testing.T) {
 	if _, err := bridge.OpenDocumentAt(ctx, source.ID, "src-p1"); err != nil {
 		t.Fatalf("bridge.OpenDocumentAt: %v", err)
 	}
-	if scroll := rt.lastScroll(); scroll.BlockID != "src-p1" {
-		t.Fatalf("OpenDocumentAt scroll = %+v, want src-p1", scroll)
+	if blockID, _ := rt.scrollTarget(); blockID != "src-p1" {
+		t.Fatalf("OpenDocumentAt scroll target = %q, want src-p1", blockID)
 	}
 
 	// Native shell renders a global search entry that opens the palette dialog.
@@ -277,8 +254,8 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	if _, err := state.OpenTab(ctx, doc.ID); err != nil {
 		t.Fatalf("OpenTab: %v", err)
 	}
-	if rt.refreshedCount() != 0 {
-		t.Fatalf("unexpected refresh before external change")
+	if buf := base.buffer(); buf.DocID != doc.ID || !strings.Contains(mustJSON(t, buf.Kdoc), "oldwatchterm") {
+		t.Fatalf("unexpected editor content before external change: %+v", buf)
 	}
 
 	// External process atomically replaces the node envelope with valid content.
@@ -304,22 +281,26 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	}
 
 	eventually(t, 3*time.Second, "clean editor hot refresh", func() bool {
-		return rt.refreshedCount() == 1
+		buf := base.buffer()
+		return buf.DocID == doc.ID && buf.Rev > doc.Rev && strings.Contains(mustJSON(t, buf.Kdoc), "newwatchterm")
 	})
-	refreshed := rt.lastRefreshed()
-	if refreshed.DocID != doc.ID || refreshed.Title != "外部新标题" || refreshed.Rev <= doc.Rev {
-		t.Fatalf("hot refreshed doc = %+v, want updated title/rev", refreshed)
-	}
+	refreshed := base.buffer()
+	savedKdoc := refreshed.Kdoc
+	savedRev := refreshed.Rev
 	if !strings.Contains(mustJSON(t, refreshed.Kdoc), "newwatchterm") {
 		t.Fatalf("hot refreshed kdoc missing external text: %v", refreshed.Kdoc)
 	}
-	if !strings.Contains(state.StatusMessage.Peek(), "Externally refreshed") {
-		t.Fatalf("status after hot refresh = %q", state.StatusMessage.Peek())
-	}
-	// Tab metadata updates to the new rev/title.
-	tabs, _ := state.ListTabs(ctx)
-	if len(tabs) != 1 || tabs[0].Title != "外部新标题" || tabs[0].Rev != refreshed.Rev {
-		t.Fatalf("tabs after hot refresh = %+v", tabs)
+	eventually(t, 3*time.Second, "hot refresh status", func() bool {
+		return strings.Contains(state.StatusMessage.Peek(), "Externally refreshed")
+	})
+	// Tab metadata and editor baseline update to the new rev/title and stay clean.
+	eventually(t, 3*time.Second, "tab metadata after hot refresh", func() bool {
+		tabs, _ := state.ListTabs(ctx)
+		return len(tabs) == 1 && tabs[0].Title == "外部新标题" && tabs[0].Rev == refreshed.Rev && !tabs[0].Dirty
+	})
+	probe, err := state.ProbeDirtyBuffer(ctx)
+	if err != nil || probe.Dirty {
+		t.Fatalf("probe after watcher hot refresh = %+v err=%v, want clean", probe, err)
 	}
 	resp, err := state.SearchPalette(ctx, "newwatchterm")
 	if err != nil || len(resp.Results) == 0 {
@@ -345,9 +326,6 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	eventually(t, 3*time.Second, "external dirty warning status", func() bool {
 		return strings.Contains(state.StatusMessage.Peek(), "kept unsaved editor buffer")
 	})
-	if rt.refreshedCount() != 1 {
-		t.Fatalf("dirty editor was hot refreshed %d times", rt.refreshedCount())
-	}
 	if buf := base.buffer(); !buf.Dirty || !strings.Contains(mustJSON(t, buf.Kdoc), "draftbuffer") {
 		t.Fatalf("dirty editor buffer changed: %+v", buf)
 	}
@@ -365,11 +343,13 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 		t.Fatalf("vault broken after invalid external file: %v", err)
 	}
 
-	// Clearing dirty state lets the next external update hot refresh again.
+	// Clearing dirty state back to the last-persisted baseline lets the next
+	// external update hot refresh again.
 	base.setBuffer(desktop.EditorBuffer{
 		DocID: doc.ID,
 		Dirty: false,
-		Kdoc:  testDocMapFor("p-draft", "saved"),
+		Rev:   savedRev,
+		Kdoc:  savedKdoc,
 	})
 	_ = os.Remove(badPath)
 	raw, _ = os.ReadFile(nodePath)
@@ -380,11 +360,13 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	if err := os.WriteFile(nodePath, encoded, 0o644); err != nil {
 		t.Fatalf("write external clean change: %v", err)
 	}
+	prevRev := base.buffer().Rev
 	eventually(t, 3*time.Second, "second hot refresh", func() bool {
-		return rt.refreshedCount() == 2
+		buf := base.buffer()
+		return buf.Rev > prevRev && strings.Contains(mustJSON(t, buf.Kdoc), "thirdwatch")
 	})
-	if !strings.Contains(mustJSON(t, rt.lastRefreshed().Kdoc), "thirdwatch") {
-		t.Fatalf("second hot refresh kdoc = %v", rt.lastRefreshed().Kdoc)
+	if !strings.Contains(mustJSON(t, base.buffer().Kdoc), "thirdwatch") {
+		t.Fatalf("second hot refresh kdoc = %v", base.buffer().Kdoc)
 	}
 }
 

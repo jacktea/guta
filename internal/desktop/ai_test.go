@@ -279,6 +279,129 @@ func TestDesktopAISidebarProviderSecretContextStreamingAndAbort(t *testing.T) {
 	})
 }
 
+func TestDesktopAISelectedBlockContextReachesLLMRequest(t *testing.T) {
+	f := newDesktopAIFixture2(t)
+	// Replace the fixture body with two blocks so BlockIDFilter can prove only
+	// the selected block reaches the model.
+	docBody := map[string]any{
+		"schema": "kdoc", "version": float64(1), "type": "document",
+		"content": []any{
+			map[string]any{"type": "paragraph", "id": "p1", "content": []any{map[string]any{"type": "text", "text": "Selected alpha context"}}},
+			map[string]any{"type": "paragraph", "id": "p2", "content": []any{map[string]any{"type": "text", "text": "Unselected beta context"}}},
+		},
+	}
+	if _, err := f.state.UpdateDocument(f.ctx, f.docID, docBody); err != nil {
+		t.Fatalf("UpdateDocument two-block body: %v", err)
+	}
+	bridge := desktop.NewHostBridge(f.state, "sample")
+	if err := bridge.UpdateEditorSelection(f.ctx, f.docID, []string{"p1"}); err != nil {
+		t.Fatalf("UpdateEditorSelection: %v", err)
+	}
+	if got := f.state.AISelectedBlocks(); len(got) != 1 || got[0] != "p1" {
+		t.Fatalf("selected blocks = %v, want [p1]", got)
+	}
+	if sig := f.state.AISelectedBlockIDs.Peek(); len(sig) != 1 || sig[0] != "p1" {
+		t.Fatalf("AISelectedBlockIDs signal = %v, want [p1]", sig)
+	}
+	// Stale selection events from a non-active document are ignored.
+	if err := bridge.UpdateEditorSelection(f.ctx, "some_other_doc", []string{"p2"}); err != nil {
+		t.Fatalf("stale UpdateEditorSelection: %v", err)
+	}
+	if got := f.state.AISelectedBlocks(); len(got) != 1 || got[0] != "p1" {
+		t.Fatalf("stale selection overwrote active selection: %v", got)
+	}
+
+	var mu sync.Mutex
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		mu.Lock()
+		bodies = append(bodies, body)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		openAIDataSSE(w, flusher, map[string]any{
+			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": "Selection summarized."}, "finish_reason": "stop"}},
+		})
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		flusher.Flush()
+	}))
+	defer srv.Close()
+	configureDesktopOpenAI(f, srv.URL+"/v1", "sk-selection")
+
+	res, err := f.state.SendAIMessage(f.ctx, "summarize selected blocks")
+	if err != nil {
+		t.Fatalf("SendAIMessage(selected): %v", err)
+	}
+	if res.Context == nil || len(res.Context.BlockIDs) != 1 || res.Context.BlockIDs[0] != "p1" {
+		t.Fatalf("selected context payload = %+v", res.Context)
+	}
+	if !strings.Contains(res.Context.Markdown, "Selected alpha context") || !strings.Contains(res.Context.Markdown, "id=p1") {
+		t.Fatalf("selected context markdown missing selected block: %q", res.Context.Markdown)
+	}
+	if strings.Contains(res.Context.Markdown, "Unselected beta context") {
+		t.Fatalf("selected context markdown leaked unselected block: %q", res.Context.Markdown)
+	}
+	mu.Lock()
+	if len(bodies) != 1 {
+		mu.Unlock()
+		t.Fatalf("LLM requests = %d, want 1", len(bodies))
+	}
+	req1 := bodies[0]
+	mu.Unlock()
+	userContent := lastUserMessageContent(t, req1)
+	for _, want := range []string{"selected_block_ids: p1", "Selected alpha context", "id=p1"} {
+		if !strings.Contains(userContent, want) {
+			t.Fatalf("LLM request missing selected-block context %q:\n%s", want, userContent)
+		}
+	}
+	if strings.Contains(userContent, "Unselected beta context") {
+		t.Fatalf("LLM request leaked unselected block context:\n%s", userContent)
+	}
+
+	// Turning off the selected-block toggle falls back to the whole document.
+	if err := bridge.SetAIAttachSelection(f.ctx, false); err != nil {
+		t.Fatalf("SetAIAttachSelection(false): %v", err)
+	}
+	resWhole, err := f.state.SendAIMessage(f.ctx, "summarize whole doc")
+	if err != nil {
+		t.Fatalf("SendAIMessage(whole): %v", err)
+	}
+	if resWhole.Context == nil || len(resWhole.Context.BlockIDs) != 0 {
+		t.Fatalf("whole-doc context payload = %+v", resWhole.Context)
+	}
+	if !strings.Contains(resWhole.Context.Markdown, "Selected alpha context") || !strings.Contains(resWhole.Context.Markdown, "Unselected beta context") {
+		t.Fatalf("whole-doc context markdown = %q", resWhole.Context.Markdown)
+	}
+	mu.Lock()
+	if len(bodies) != 2 {
+		mu.Unlock()
+		t.Fatalf("LLM requests = %d, want 2", len(bodies))
+	}
+	req2 := bodies[1]
+	mu.Unlock()
+	userContent2 := lastUserMessageContent(t, req2)
+	if !strings.Contains(userContent2, "Unselected beta context") || strings.Contains(userContent2, "selected_block_ids:") {
+		t.Fatalf("whole-doc LLM request unexpected:\n%s", userContent2)
+	}
+}
+
+func lastUserMessageContent(t *testing.T, body map[string]any) string {
+	t.Helper()
+	msgs, _ := body["messages"].([]any)
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m, _ := msgs[i].(map[string]any)
+		if m != nil && m["role"] == "user" {
+			text, _ := m["content"].(string)
+			return text
+		}
+	}
+	t.Fatalf("request missing user message: %v", body["messages"])
+	return ""
+}
+
 func TestDesktopAIProposalQuickActionsStaleAndAutoApplyUndo(t *testing.T) {
 	t.Run("default propose boundary quick reject accept and stale merge", func(t *testing.T) {
 		f := newDesktopAIFixture2(t)
@@ -391,7 +514,7 @@ func TestDesktopAIProposalQuickActionsStaleAndAutoApplyUndo(t *testing.T) {
 		if node.Rev != 2 || kdocTextForTest(node.Kdoc, "p1") != "Accepted proposal text" {
 			t.Fatalf("doc after accept = rev=%d text=%q", node.Rev, kdocTextForTest(node.Kdoc, "p1"))
 		}
-		applied := f.rt.lastApplied()
+		applied := f.rt.activeDocument()
 		if applied.Replace == nil || !applied.Replace.AddToHistory || !applied.Replace.PreserveSelection || applied.Replace.EmitUpdate {
 			t.Fatalf("accept apply replace options = %+v", applied.Replace)
 		}
@@ -526,7 +649,7 @@ func TestDesktopAIProposalQuickActionsStaleAndAutoApplyUndo(t *testing.T) {
 		if node.Rev != 2 || kdocTextForTest(node.Kdoc, "p1") != "Auto applied text" {
 			t.Fatalf("auto-applied doc rev=%d text=%q", node.Rev, kdocTextForTest(node.Kdoc, "p1"))
 		}
-		applied := f.rt.lastApplied()
+		applied := f.rt.activeDocument()
 		if applied.DocID != f.docID || applied.Replace == nil {
 			t.Fatalf("fake editor not updated: %+v", applied)
 		}
@@ -565,6 +688,9 @@ func TestDesktopAISidebarNativeUIModelAndHostBridge(t *testing.T) {
 	if got := f.state.AISelectedBlocks(); len(got) != 1 || got[0] != "p1" {
 		t.Fatalf("selected blocks = %v", got)
 	}
+	if sig := f.state.AISelectedBlockIDs.Peek(); len(sig) != 1 || sig[0] != "p1" {
+		t.Fatalf("AISelectedBlockIDs signal = %v", sig)
+	}
 	if err := bridge.SetAIAttachDocument(f.ctx, true); err != nil {
 		t.Fatalf("SetAIAttachDocument: %v", err)
 	}
@@ -595,6 +721,23 @@ func TestDesktopAISidebarNativeUIModelAndHostBridge(t *testing.T) {
 	}
 	if !tt.HasText("Mock OpenAI") {
 		t.Fatalf("provider selector missing: %v", tt.Texts())
+	}
+	if !tt.HasText("blocks: p1") {
+		t.Fatalf("selected block context not shown in native sidebar: %v", tt.Texts())
+	}
+	if err := tt.Click("Toggle Attach Selection"); err != nil {
+		t.Fatalf("Click Toggle Attach Selection: %v", err)
+	}
+	tt.Frame()
+	if f.state.AIAttachSelection.Peek() {
+		t.Fatal("Toggle Attach Selection did not update signal")
+	}
+	if err := tt.Click("Clear Selection"); err != nil {
+		t.Fatalf("Click Clear Selection: %v", err)
+	}
+	tt.Frame()
+	if len(f.state.AISelectedBlocks()) != 0 {
+		t.Fatalf("Clear Selection did not clear blocks: %v", f.state.AISelectedBlocks())
 	}
 	if err := tt.Click("Toggle Document Context"); err != nil {
 		t.Fatalf("Click Toggle Document Context: %v", err)

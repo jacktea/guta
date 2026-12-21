@@ -115,7 +115,7 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 	if !panel.ContentConflict || panel.MetadataOnly || panel.RemoteDeleted {
 		t.Fatalf("panel kind flags = %+v", panel)
 	}
-	applied := base.lastApplied()
+	applied := base.activeDocument()
 	if applied.ViewMode != desktop.TabViewDiff || applied.ConflictMerge == nil {
 		t.Fatalf("runtime did not switch to conflict diff view: %+v", applied)
 	}
@@ -189,7 +189,7 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 	if cs, _ := state.ListConflicts(ctx); len(cs) != 0 {
 		t.Fatalf("conflict not cleared: %+v", cs)
 	}
-	restored := base.lastApplied()
+	restored := base.activeDocument()
 	if restored.ViewMode != desktop.TabViewEditor || restored.ConflictMerge != nil {
 		t.Fatalf("runtime not restored to editor after resolve: %+v", restored)
 	}
@@ -222,7 +222,7 @@ func TestDesktopMetadataOnlyConflictOpensPanelWithoutDiffView(t *testing.T) {
 	if len(conflicts) != 1 || conflicts[0].Kind != websync.ConflictMetadata {
 		t.Fatalf("conflicts = %+v", conflicts)
 	}
-	appliedBefore := base.appliedCount()
+	activeBefore := base.activeDocument()
 	panel, err := state.OpenConflictMerge(ctx, conflicts[0].ID)
 	if err != nil {
 		t.Fatalf("OpenConflictMerge metadata: %v", err)
@@ -233,8 +233,12 @@ func TestDesktopMetadataOnlyConflictOpensPanelWithoutDiffView(t *testing.T) {
 	if panel.Choice.DeletedAt != app.ChoiceRemote {
 		t.Fatalf("deleted_at default = %q, want remote (non-deleted)", panel.Choice.DeletedAt)
 	}
-	if base.appliedCount() != appliedBefore {
-		t.Fatalf("metadata-only conflict must not switch WebView to diff view")
+	if activeAfter := base.activeDocument(); activeAfter.DocID != activeBefore.DocID ||
+		activeAfter.ViewMode != desktop.TabViewEditor || activeAfter.ConflictMerge != nil {
+		t.Fatalf("metadata-only conflict must not switch WebView to diff view: before=%+v after=%+v", activeBefore, activeAfter)
+	}
+	if len(base.activeDocument().Kdoc["content"].([]any)) == 0 {
+		t.Fatalf("metadata-only conflict cleared editor document")
 	}
 	if err := state.SetConflictMergeChoice("title", "remote"); err != nil {
 		t.Fatalf("set title choice: %v", err)
@@ -294,7 +298,7 @@ func TestDesktopHostBridgeConflictDetailAndMergeResolution(t *testing.T) {
 	if info.ID != doc.ID || info.Rev != detail.Local.Rev+1 {
 		t.Fatalf("ConfirmConflictMerge info = %+v", info)
 	}
-	if kdocText(&vault.Node{Kdoc: base.lastApplied().Kdoc}) != "bridge merged" {
+	if kdocText(&vault.Node{Kdoc: base.activeDocument().Kdoc}) != "bridge merged" {
 		t.Fatalf("runtime not refreshed with merged content:")
 	}
 

@@ -221,6 +221,10 @@ func (w *Watcher) run(ctx context.Context) {
 				stopTimer()
 				return
 			}
+			if ctx.Err() != nil {
+				stopTimer()
+				return
+			}
 			path := filepath.Clean(ev.Name)
 			if !isNodeEnvelopePath(path) {
 				continue
@@ -238,13 +242,17 @@ func (w *Watcher) run(ctx context.Context) {
 		case <-timerC:
 			timer = nil
 			timerC = nil
+			if ctx.Err() != nil {
+				stopTimer()
+				return
+			}
 			paths := make([]string, 0, len(pending))
 			for path := range pending {
 				paths = append(paths, path)
 			}
 			pending = map[string]struct{}{}
 			sort.Strings(paths)
-			w.processPaths(context.Background(), paths)
+			w.processPaths(ctx, paths)
 		}
 	}
 }
@@ -306,7 +314,13 @@ func (w *Watcher) Sync(ctx context.Context) error {
 func (w *Watcher) processPaths(ctx context.Context, paths []string) {
 	w.procMu.Lock()
 	defer w.procMu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
 	for _, path := range paths {
+		if ctx.Err() != nil {
+			return
+		}
 		w.processPathLocked(ctx, path)
 	}
 	w.reconcileMissingLocked(ctx)
@@ -366,6 +380,10 @@ func (w *Watcher) Close() error {
 			w.closeErr = w.fw.Close()
 		}
 		<-w.done
+		// Wait for any in-flight Sync/processPaths serialized by procMu so Close
+		// never returns while a write/reconcile could still touch the vault.
+		w.procMu.Lock()
+		w.procMu.Unlock()
 	})
 	return w.closeErr
 }
@@ -410,7 +428,18 @@ func (v *Vault) processExternalPath(ctx context.Context, path string) (*External
 	raw, readErr := os.ReadFile(path)
 	if readErr != nil {
 		if errors.Is(readErr, os.ErrNotExist) {
-			// External physical delete: remove derived index rows and emit a delete.
+			// External physical delete: remove derived index rows and emit a delete
+			// exactly once. A duplicate fsnotify remove/rename event for an already
+			// removed document must not echo another delete.
+			rev, revErr := v.index.indexedRev(ctx, id)
+			if revErr != nil {
+				v.mu.Unlock()
+				return nil, &ExternalWarning{Path: path, NodeID: id, Message: "lookup index: " + revErr.Error(), Time: now}, false
+			}
+			if rev == 0 {
+				v.mu.Unlock()
+				return nil, nil, false
+			}
 			err := v.index.DeleteDocumentIndex(ctx, id)
 			if err != nil {
 				v.mu.Unlock()

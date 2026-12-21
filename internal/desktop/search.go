@@ -158,29 +158,15 @@ func (st *ShellState) handleExternalNodeUpdate(ctx context.Context, node *vault.
 	}
 
 	rt := st.EditorRuntime()
-	st.tabMu.Lock()
-	rec := st.findTabByIDLocked(tab.ID)
-	var current tabRecord
-	if rec != nil {
-		rec.Title = node.Title
-		rec.Rev = node.Rev
-		rec.ContentHash = node.ContentHash
-		current = *rec
-	} else {
-		current = *tab
-	}
-	st.tabMu.Unlock()
-	st.publishTabs()
-
 	doc := ActiveDocument{
 		HasDocument: true,
-		TabID:       current.ID,
-		DocID:       current.DocID,
-		Title:       current.Title,
-		ViewMode:    current.ViewMode,
-		ScrollTop:   current.ScrollTop,
-		Rev:         current.Rev,
-		ContentHash: current.ContentHash,
+		TabID:       tab.ID,
+		DocID:       tab.DocID,
+		Title:       node.Title,
+		ViewMode:    tab.ViewMode,
+		ScrollTop:   tab.ScrollTop,
+		Rev:         node.Rev,
+		ContentHash: node.ContentHash,
 		Kdoc:        node.Kdoc,
 	}
 	if rt != nil {
@@ -194,6 +180,17 @@ func (st *ShellState) handleExternalNodeUpdate(ctx context.Context, node *vault.
 			return
 		}
 	}
+	// Hot refresh succeeded: update tab metadata and the persisted baseline so
+	// the refreshed live editor content stays clean against the new content hash.
+	st.tabMu.Lock()
+	if rec := st.findTabByIDLocked(tab.ID); rec != nil {
+		rec.Title = node.Title
+		rec.Rev = node.Rev
+		rec.ContentHash = node.ContentHash
+		rec.Dirty = false
+	}
+	st.tabMu.Unlock()
+	st.publishTabs()
 	st.setStatus("Externally refreshed: " + node.Title)
 }
 

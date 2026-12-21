@@ -27,10 +27,10 @@ import {
 import {
   computeMergedConflictKdoc,
   computeMergedProposalKdoc,
-  defaultMetadataMergeChoice,
   resolveMetadataMergeChoice,
 } from "../src/conflictMerge.ts";
 import { App } from "../src/editorApp.ts";
+import { selectedBlockIdsFromSelection } from "../src/editorSelection.ts";
 import {
   collectDocumentLinkMarks,
   collectOrdinaryLinkHrefs,
@@ -1371,7 +1371,7 @@ test("App selection toolbar onRequestDocumentLink opens picker and applies a sta
   }
 });
 
-test("conflict metadata defaults conservatively pick the non-deleted deleted_at side", () => {
+test("conflict metadata defaults consume Go payload metadata_defaults as authority", () => {
   const baseLocal = {
     id: "doc-1",
     title: "Local",
@@ -1383,31 +1383,59 @@ test("conflict metadata defaults conservatively pick the non-deleted deleted_at 
   };
   const localDeleted = { ...baseLocal, deleted_at: "2026-06-01T00:00:00Z" };
   const remoteActive = { ...baseLocal, id: "doc-1", title: "Remote", deleted_at: null };
-  const remoteDeleted = { ...baseLocal, id: "doc-1", title: "Remote", deleted_at: "2026-06-02T00:00:00Z" };
 
-  const localWinsDeleted = defaultMetadataMergeChoice(localDeleted, remoteActive);
-  assert.equal(localWinsDeleted.deleted_at, "remote", "local deleted vs remote active -> keep remote active");
-  assert.equal(localWinsDeleted.title, "local");
-
-  const remoteLosesDeleted = defaultMetadataMergeChoice(baseLocal, remoteDeleted);
-  assert.equal(remoteLosesDeleted.deleted_at, "local", "local active vs remote deleted -> keep local active");
-  assert.equal(remoteLosesDeleted.title, "local");
-
-  const bothActive = defaultMetadataMergeChoice(baseLocal, { ...remoteActive, deleted_at: null });
-  assert.equal(bothActive.deleted_at, "local");
-
-  // Host-provided defaults are honored; missing fields fall back to conservative defaults.
+  // Go computes the conservative deleted_at choice; the frontend honors it.
   const payload = {
     conflict_id: "c1",
     node_id: "doc-1",
     kind: "metadata",
     local: localDeleted,
     remote: remoteActive,
-    metadata_defaults: { title: "remote" as const },
+    metadata_defaults: {
+      title: "local" as const,
+      parent_id: "local" as const,
+      sort_order: "local" as const,
+      tags: "local" as const,
+      deleted_at: "remote" as const,
+    },
   };
   const resolved = resolveMetadataMergeChoice(payload);
-  assert.equal(resolved.title, "remote");
-  assert.equal(resolved.deleted_at, "remote");
+  assert.equal(resolved.title, "local");
+  assert.equal(resolved.deleted_at, "remote", "deleted_at must follow Go's non-deleted side default");
+  assert.deepEqual(resolved, payload.metadata_defaults);
+
+  // Partial host defaults still take precedence over the trivial base fallback.
+  const partial = resolveMetadataMergeChoice({
+    ...payload,
+    metadata_defaults: { title: "remote" as const },
+  });
+  assert.equal(partial.title, "remote");
+  assert.equal(partial.deleted_at, "local");
+
+  // Absent metadata_defaults falls back only to the trivial side base.
+  const fallback = resolveMetadataMergeChoice({
+    conflict_id: "c2",
+    node_id: "doc-1",
+    kind: "metadata",
+    local: localDeleted,
+    remote: remoteActive,
+  });
+  assert.deepEqual(fallback, {
+    title: "local",
+    parent_id: "local",
+    sort_order: "local",
+    tags: "local",
+    deleted_at: "local",
+  });
+  const remoteOnly = resolveMetadataMergeChoice({
+    conflict_id: "c3",
+    node_id: "doc-1",
+    kind: "remote_deleted",
+    local: null,
+    remote: remoteActive,
+  });
+  assert.equal(remoteOnly.title, "remote");
+  assert.equal(remoteOnly.deleted_at, "remote");
 });
 
 test("mergeKdocDiff flow produces valid KDoc from conflict decisions", () => {
@@ -1909,6 +1937,96 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
     });
     assert.equal(container.querySelector("[data-kdoc-diff]"), null);
     assert.ok(container.querySelector("[data-testid='gota-metadata-proposal-notice']"));
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+test("App reports selected editor block IDs to Go host for AI context", async () => {
+  const baseDoc = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "p1",
+        content: [{ type: "text", text: "Selected block alpha" }],
+      },
+      {
+        type: "paragraph",
+        id: "p2",
+        content: [{ type: "text", text: "Selected block beta" }],
+      },
+    ],
+  };
+  const activePayload = {
+    has_document: true,
+    tab_id: "tab-a",
+    doc_id: "doc-a",
+    title: "Alpha",
+    view_mode: "editor" as const,
+    scroll_top: 0,
+    rev: 1,
+    content_hash: "sha256:alpha",
+    kdoc: baseDoc,
+  };
+  const bridgeCalls: Array<{ method: string; args: unknown[] }> = [];
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      bridgeCalls.push({ method, args });
+      if (method === "HostBridge.GetActiveDocument") return activePayload;
+      if (method === "HostBridge.GetDocumentLinks") {
+        return { doc_id: "doc-a", title: "Alpha", outlinks: [], backlinks: [] };
+      }
+      return null;
+    },
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    const hostEl = container.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    assert.ok(hostEl, "expected editor host");
+    const found = findTextNode(container, "Selected block alpha");
+    assert.ok(found);
+    const selection = win.getSelection() as unknown as {
+      removeAllRanges(): void;
+      addRange(range: unknown): void;
+    } | null;
+    assert.ok(selection);
+    const range = win.document.createRange() as unknown as {
+      setStart(node: unknown, offset: number): void;
+      setEnd(node: unknown, offset: number): void;
+    };
+    range.setStart(found.node, 0);
+    range.setEnd(found.node, 8);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    assert.deepEqual(selectedBlockIdsFromSelection(hostEl, selection as unknown as Selection), ["p1"]);
+    await act(async () => {
+      (win.document as unknown as { dispatchEvent(ev: unknown): void }).dispatchEvent(
+        new win.Event("selectionchange"),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    const selectionCalls = bridgeCalls.filter(
+      (c) => c.method === "HostBridge.UpdateEditorSelection",
+    );
+    const selectionCall = selectionCalls[selectionCalls.length - 1];
+    assert.ok(selectionCall, "expected selectionchange to report block IDs to Go host");
+    assert.deepEqual(selectionCall!.args, ["doc-a", ["p1"]]);
   } finally {
     await act(async () => {
       root.unmount();

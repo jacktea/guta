@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/jsonutil"
 	"github.com/jacktea/gota/internal/llm"
 	"github.com/jacktea/gota/internal/mcp"
 	"github.com/jacktea/gota/internal/secretstore"
@@ -643,7 +644,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (SendResult, error)
 	}
 	llmMessages = append(llmMessages, llm.Message{Role: "user", Content: formatUserPrompt(text, contextPayload)})
 
-	tools := toolSpecsFromDefinitions(s.registry.List())
+	tools := toolSpecsFromDefinitions(filterLLMTools(s.registry.List()))
 
 	for round := 0; round < MaxToolRounds; round++ {
 		if genCtx.Err() != nil {
@@ -726,7 +727,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (SendResult, error)
 					c.Status = ToolStatusFailed
 					c.Error = parseErr.Error()
 					c.ResultSummary = parseErr.Error()
-					c.Result = cloneMap(resPayload)
+					c.Result = jsonutil.CloneMap(resPayload)
 				})
 				cardCopy = cloneToolCard(card)
 				s.emit(Event{Type: EventToolFinish, MessageID: assistantID, ToolCall: &cardCopy, Proposal: cloneProposal(card.Proposal)})
@@ -739,10 +740,32 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (SendResult, error)
 				})
 				continue
 			}
+			if !llmToolAllowed(tc.Name) {
+				denyErr := fmt.Sprintf("tool %q is user-only and cannot be called by the model", tc.Name)
+				resPayload := map[string]any{"code": "tool_not_allowed", "message": denyErr}
+				card, _ = s.updateToolCardByID(assistantID, tc.ID, func(c *ToolCallCard) {
+					c.Args = jsonutil.CloneMap(args)
+					c.ArgsSummary = summarizeArgs(args)
+					c.Status = ToolStatusFailed
+					c.Error = denyErr
+					c.ResultSummary = denyErr
+					c.Result = resPayload
+				})
+				cardCopy = cloneToolCard(card)
+				s.emit(Event{Type: EventToolFinish, MessageID: assistantID, ToolCall: &cardCopy})
+				llmMessages = append(llmMessages, llm.Message{
+					Role:       "tool",
+					ToolCallID: tc.ID,
+					Name:       tc.Name,
+					Content:    callResultText(mcp.CallResult{IsError: true, Payload: resPayload}),
+					IsError:    true,
+				})
+				continue
+			}
 			enforceWritePolicy(tc.Name, args, autoApply)
 			argsRaw, _ := json.Marshal(args)
 			card, _ = s.updateToolCardByID(assistantID, tc.ID, func(c *ToolCallCard) {
-				c.Args = cloneMap(args)
+				c.Args = jsonutil.CloneMap(args)
 				c.ArgsSummary = summarizeArgs(args)
 			})
 			cardCopy = cloneToolCard(card)
@@ -779,7 +802,7 @@ func (s *Service) Send(ctx context.Context, req SendRequest) (SendResult, error)
 				} else {
 					c.Status = ToolStatusSucceeded
 				}
-				c.Result = cloneMap(resultMap)
+				c.Result = jsonutil.CloneMap(resultMap)
 				c.ResultSummary = resultSummary
 				c.Proposal = cloneProposal(proposalCard)
 			})
@@ -872,7 +895,7 @@ func (s *Service) buildContext(ctx context.Context, docID string, blockIDs []str
 	return &ContextPayload{
 		DocID:    docIDOut,
 		DocTitle: title,
-		Rev:      toInt64Value(payload["rev"]),
+		Rev:      jsonutil.ToInt64OrZero(payload["rev"]),
 		BlockIDs: append([]string{}, blockIDs...),
 		Format:   format,
 		Markdown: content,
@@ -900,6 +923,32 @@ func formatUserPrompt(text string, cp *ContextPayload) string {
 	b.WriteString("User message:\n")
 	b.WriteString(text)
 	return b.String()
+}
+
+// llmToolAllowed is the model-facing tool allowlist. proposal_resolve accepts,
+// rejects or merges pending proposals and is a user-review action, so the model
+// must neither see it in its tool list nor be able to invoke it during
+// execution (defense-in-depth, independent of the auto-apply toggle).
+// doc_patch_blocks and doc_update_meta remain exposed but are forced to
+// propose/apply by enforceWritePolicy; doc_create and doc_import only create new
+// nodes directly, which the ticket-10 write contract explicitly allows.
+func llmToolAllowed(name string) bool {
+	switch name {
+	case mcp.ToolProposalResolve:
+		return false
+	default:
+		return true
+	}
+}
+
+func filterLLMTools(defs []mcp.ToolDefinition) []mcp.ToolDefinition {
+	out := make([]mcp.ToolDefinition, 0, len(defs))
+	for _, d := range defs {
+		if llmToolAllowed(d.Name) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func toolSpecsFromDefinitions(defs []mcp.ToolDefinition) []llm.ToolSpec {
@@ -1023,7 +1072,7 @@ func proposalFromResult(payload map[string]any) *ProposalCard {
 		status = ProposalCardStatusPending
 	}
 	mode, _ := payload["mode"].(string)
-	baseRev := toInt64Value(rawProp["base_rev"])
+	baseRev := jsonutil.ToInt64OrZero(rawProp["base_rev"])
 	return &ProposalCard{
 		ID:       id,
 		Kind:     kind,
@@ -1249,8 +1298,8 @@ func cloneProposal(p *ProposalCard) *ProposalCard {
 
 func cloneToolCard(c ToolCallCard) ToolCallCard {
 	cp := c
-	cp.Args = cloneMap(c.Args)
-	cp.Result = cloneMap(c.Result)
+	cp.Args = jsonutil.CloneMap(c.Args)
+	cp.Result = jsonutil.CloneMap(c.Result)
 	cp.Proposal = cloneProposal(c.Proposal)
 	return cp
 }
@@ -1267,37 +1316,4 @@ func cloneMessage(m Message) Message {
 		cp.ToolCalls = nil
 	}
 	return cp
-}
-
-func cloneMap(in map[string]any) map[string]any {
-	if in == nil {
-		return nil
-	}
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return in
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return in
-	}
-	return out
-}
-
-func toInt64Value(v any) int64 {
-	switch n := v.(type) {
-	case int:
-		return int64(n)
-	case int32:
-		return int64(n)
-	case int64:
-		return n
-	case float64:
-		return int64(n)
-	case json.Number:
-		i, _ := n.Int64()
-		return i
-	default:
-		return 0
-	}
 }

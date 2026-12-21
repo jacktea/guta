@@ -23,10 +23,10 @@ import (
 )
 
 type fakeUI struct {
-	mu         sync.Mutex
-	openedDocs []string
-	openedDiff []string
-	applied    []*vault.Node
+	mu               sync.Mutex
+	editorNode       *vault.Node
+	openedDocumentID string
+	openProposalID   string
 }
 
 func (f *fakeUI) PrepareDocumentApply(context.Context, string) error { return nil }
@@ -35,34 +35,40 @@ func (f *fakeUI) ApplyDocument(_ context.Context, node *vault.Node) (bool, error
 	defer f.mu.Unlock()
 	if node != nil {
 		cp := *node
-		f.applied = append(f.applied, &cp)
+		f.editorNode = &cp
 	}
 	return true, nil
 }
 func (f *fakeUI) OpenDocument(_ context.Context, docID, _ string) (map[string]any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.openedDocs = append(f.openedDocs, docID)
+	f.openedDocumentID = docID
 	return map[string]any{"opened": true, "doc_id": docID}, nil
 }
 func (f *fakeUI) OpenDiff(_ context.Context, proposalID string) (map[string]any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.openedDiff = append(f.openedDiff, proposalID)
+	f.openProposalID = proposalID
 	return map[string]any{"proposal_id": proposalID, "merge_open": true}, nil
 }
-func (f *fakeUI) diffOpened() []string {
+func (f *fakeUI) currentEditorNode() *vault.Node {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string{}, f.openedDiff...)
-}
-func (f *fakeUI) lastApplied() *vault.Node {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.applied) == 0 {
+	if f.editorNode == nil {
 		return nil
 	}
-	return f.applied[len(f.applied)-1]
+	cp := *f.editorNode
+	return &cp
+}
+func (f *fakeUI) currentOpenedDocument() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.openedDocumentID
+}
+func (f *fakeUI) currentDiffProposal() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.openProposalID
 }
 
 type staticContext struct {
@@ -536,8 +542,8 @@ func TestServiceOpenAIMultiRoundContextToolProposeAcceptStale(t *testing.T) {
 	if last.Role != agent.RoleAssistant || len(last.ToolCalls) == 0 || last.ToolCalls[0].Proposal.Status != agent.ProposalCardStatusAccepted {
 		t.Fatalf("proposal card status after accept = %+v", last.ToolCalls)
 	}
-	if applied := f.ui.lastApplied(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 {
-		t.Fatalf("fake UI apply document = %+v", applied)
+	if applied := f.ui.currentEditorNode(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 || kdocFirstText(applied) != "AI proposed text" {
+		t.Fatalf("UI editor document after accept = %+v", applied)
 	}
 
 }
@@ -604,8 +610,8 @@ func TestServiceStaleProposalAcceptOpensDiffAndRejectClearsProposal(t *testing.T
 	if staleRes.Status != "stale" || !staleRes.Stale || !staleRes.RequiresMerge {
 		t.Fatalf("stale accept result = %+v", staleRes)
 	}
-	if diffs := f.ui.diffOpened(); len(diffs) != 1 || diffs[0] != proposalID {
-		t.Fatalf("OpenDiff calls = %v, want [%s]", diffs, proposalID)
+	if opened := f.ui.currentDiffProposal(); opened != proposalID {
+		t.Fatalf("UI diff view proposal = %q, want %q", opened, proposalID)
 	}
 	node, _ := f.app.GetNode(f.ctx, f.doc.ID)
 	if kdocFirstText(node) != "Latest human edit" {
@@ -861,8 +867,8 @@ func TestServiceAutoApplyForcesApplyAndSecretHeaders(t *testing.T) {
 	if err != nil || node.Rev != 2 || kdocFirstText(node) != "Auto applied text" {
 		t.Fatalf("doc after auto-apply = %q rev=%d err=%v", kdocFirstText(node), node.Rev, err)
 	}
-	if applied := f.ui.lastApplied(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 {
-		t.Fatalf("UI apply not called: %+v", applied)
+	if applied := f.ui.currentEditorNode(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 || kdocFirstText(applied) != "Auto applied text" {
+		t.Fatalf("UI editor document after auto-apply = %+v", applied)
 	}
 	props, _ := f.app.ListProposals(f.ctx)
 	if len(props) != 0 {
@@ -1153,4 +1159,122 @@ func TestServiceDocCreateDirectMetaPolicyAndErrorEvent(t *testing.T) {
 			t.Fatal("missing assistant_error event")
 		}
 	})
+}
+
+func TestServiceExcludesAndBlocksUserOnlyProposalResolve(t *testing.T) {
+	for _, autoApply := range []bool{false, true} {
+		name := "propose-default"
+		if autoApply {
+			name = "auto-apply"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newAgentFixture(t, nil)
+			if _, err := f.service.UpsertProvider(f.ctx, llm.ProviderConfig{
+				ID: "prov-policy", Name: "Policy OpenAI", Type: llm.ProviderOpenAICompatible,
+				BaseURL: "http://127.0.0.1:1/v1", Model: "mock",
+			}, "sk-policy"); err != nil {
+				t.Fatalf("UpsertProvider: %v", err)
+			}
+			if err := f.service.SetAutoApply(f.ctx, autoApply); err != nil {
+				t.Fatalf("SetAutoApply: %v", err)
+			}
+			proposeArgs, _ := json.Marshal(map[string]any{
+				"doc_id": f.doc.ID, "base_rev": 1,
+				"ops": []any{map[string]any{"op": "replace", "target_block_id": "p1", "markdown": "Pending proposed text"}},
+			})
+			proposeRes := f.registry.CallJSON(f.ctx, mcp.ToolDocPatchBlocks, proposeArgs)
+			if proposeRes.IsError {
+				t.Fatalf("propose helper failed: %s", proposeRes.Text())
+			}
+			proposePayload := proposeRes.Payload.(map[string]any)
+			proposal := proposePayload["proposal"].(map[string]any)
+			proposalID := proposal["id"].(string)
+			if proposalID == "" {
+				t.Fatalf("pending proposal missing: %+v", proposePayload)
+			}
+
+			var mu sync.Mutex
+			var firstBody map[string]any
+			round := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				var body map[string]any
+				_ = json.Unmarshal(raw, &body)
+				mu.Lock()
+				round++
+				n := round
+				if n == 1 {
+					firstBody = body
+				}
+				mu.Unlock()
+				w.Header().Set("Content-Type", "text/event-stream")
+				flusher, _ := w.(http.Flusher)
+				if n == 1 {
+					argsJSON := `{"proposal_id":"` + proposalID + `","action":"accept"}`
+					sseData(w, flusher, map[string]any{
+						"choices": []any{map[string]any{"index": 0, "delta": map[string]any{
+							"tool_calls": []any{map[string]any{
+								"index": 0, "id": "call_resolve", "type": "function",
+								"function": map[string]any{"name": mcp.ToolProposalResolve, "arguments": argsJSON},
+							}},
+						}}},
+					})
+					sseData(w, flusher, map[string]any{
+						"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
+					})
+					_, _ = io.WriteString(w, "data: [DONE]\n\n")
+					flusher.Flush()
+					return
+				}
+				sseData(w, flusher, map[string]any{
+					"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": "Blocked."}, "finish_reason": "stop"}},
+				})
+				_, _ = io.WriteString(w, "data: [DONE]\n\n")
+				flusher.Flush()
+			}))
+			defer srv.Close()
+
+			// Re-save provider with the mock server URL.
+			if _, err := f.service.UpsertProvider(f.ctx, llm.ProviderConfig{
+				ID: "prov-policy", Name: "Policy OpenAI", Type: llm.ProviderOpenAICompatible,
+				BaseURL: srv.URL + "/v1", Model: "mock",
+			}, ""); err != nil {
+				t.Fatalf("UpsertProvider server: %v", err)
+			}
+
+			res, err := f.service.Send(f.ctx, agent.SendRequest{Text: "accept the proposal", AttachDocument: boolPtr(false)})
+			if err != nil {
+				t.Fatalf("Send: %v", err)
+			}
+			if len(res.Assistant.ToolCalls) != 1 {
+				t.Fatalf("tool cards = %+v", res.Assistant.ToolCalls)
+			}
+			card := res.Assistant.ToolCalls[0]
+			if card.Name != mcp.ToolProposalResolve || card.Status != agent.ToolStatusFailed {
+				t.Fatalf("blocked tool card = %+v", card)
+			}
+			if card.Result["code"] != "tool_not_allowed" {
+				t.Fatalf("blocked tool result = %+v, want tool_not_allowed", card.Result)
+			}
+			mu.Lock()
+			body := firstBody
+			mu.Unlock()
+			tools, _ := body["tools"].([]any)
+			for _, raw := range tools {
+				tool := raw.(map[string]any)
+				fn := tool["function"].(map[string]any)
+				if fn["name"] == mcp.ToolProposalResolve {
+					t.Fatalf("LLM tool list must not expose proposal_resolve")
+				}
+			}
+			props, err := f.app.ListProposals(f.ctx)
+			if err != nil || len(props) != 1 || props[0].ID != proposalID || props[0].Status != app.ProposalStatusPending {
+				t.Fatalf("proposal was not left pending: %+v err=%v", props, err)
+			}
+			node, err := f.app.GetNode(f.ctx, f.doc.ID)
+			if err != nil || node.Rev != 1 || kdocFirstText(node) != "Original body" {
+				t.Fatalf("proposal_resolve bypass modified document: %+v err=%v", node, err)
+			}
+		})
+	}
 }
