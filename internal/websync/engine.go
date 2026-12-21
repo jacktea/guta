@@ -43,15 +43,16 @@ const (
 type EventType string
 
 const (
-	EventSyncStarted    EventType = "sync_started"
-	EventSyncFinished   EventType = "sync_finished"
-	EventPush           EventType = "push"
-	EventPull           EventType = "pull"
-	EventRemoteDelete   EventType = "remote_delete"
-	EventPseudoConflict EventType = "pseudo_conflict"
-	EventConflict       EventType = "conflict"
-	EventBlocked        EventType = "blocked"
-	EventError          EventType = "error"
+	EventSyncStarted      EventType = "sync_started"
+	EventSyncFinished     EventType = "sync_finished"
+	EventPush             EventType = "push"
+	EventPull             EventType = "pull"
+	EventRemoteDelete     EventType = "remote_delete"
+	EventPseudoConflict   EventType = "pseudo_conflict"
+	EventConflict         EventType = "conflict"
+	EventBlocked          EventType = "blocked"
+	EventConflictResolved EventType = "conflict_resolved"
+	EventError            EventType = "error"
 )
 
 // Status is the sync status snapshot exposed through UI/MCP APIs.
@@ -68,6 +69,7 @@ type Status struct {
 	Pulled      int        `json:"pulled"`
 	Removed     int        `json:"removed"`
 	Conflicts   int        `json:"conflicts"`
+	Purged      int        `json:"purged,omitempty"`
 }
 
 // Result summarizes one sync cycle.
@@ -77,6 +79,7 @@ type Result struct {
 	Pulled          int           `json:"pulled"`
 	Removed         int           `json:"removed"`
 	Conflicts       int           `json:"conflicts"`
+	Purged          int           `json:"purged,omitempty"`
 	PseudoConflicts int           `json:"pseudo_conflicts"`
 	AssetsUploaded  int           `json:"assets_uploaded"`
 	Duration        time.Duration `json:"duration"`
@@ -1001,6 +1004,9 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 			}
 		}
 	}
+
+	// Auto-purge soft-deleted nodes past retention (default 30 days) remotely and locally.
+	e.purgeExpiredTrash(ctx, client, &res, appendErr)
 
 	if len(nodeErrs) > 0 {
 		err = errors.Join(nodeErrs...)

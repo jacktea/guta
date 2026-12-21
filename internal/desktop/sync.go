@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -180,12 +181,17 @@ func (st *ShellState) refreshSyncState(ctx context.Context) error {
 			}
 		}
 	}
+	banner := ""
+	if pending > 0 {
+		banner = fmt.Sprintf("⚠ %d sync conflict(s) — click Conflicts to merge", pending)
+	}
 	st.publish(func() {
 		st.SyncState.Set(status.State)
 		st.SyncRunning.Set(status.Running)
 		st.SyncConflictCount.Set(pending)
 		st.SyncStatusText.Set(app.FormatSyncStatusText(status))
 		st.SyncConflicts.Set(conflicts)
+		st.ConflictBanner.Set(banner)
 		if ok {
 			st.WebDAVURLInput.Set(cfg.RemoteURL)
 			st.WebDAVUsernameInput.Set(cfg.Username)

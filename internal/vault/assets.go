@@ -318,6 +318,14 @@ FROM assets WHERE sha256 = ?`, sha)
 	return rec, true, nil
 }
 
+// DeleteAsset removes the local index row for one asset SHA-256.
+func (s *IndexDB) DeleteAsset(ctx context.Context, sha string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM assets WHERE sha256 = ?`, sha); err != nil {
+		return fmt.Errorf("vault: delete asset %q: %w", sha, err)
+	}
+	return nil
+}
+
 // ListAssets returns all indexed asset records ordered by SHA-256.
 func (s *IndexDB) ListAssets(ctx context.Context) ([]AssetRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `
@@ -478,4 +486,43 @@ func (v *Vault) ReadAssetBytes(ctx context.Context, assetID string) (*AssetRecor
 	}
 	rec := af.Record
 	return &rec, data, nil
+}
+
+// RemoveAsset physically deletes every local file for sha under assets/<sha[:2]>/
+// and removes its index row. It returns whether at least one file existed.
+func (v *Vault) RemoveAsset(ctx context.Context, assetID string) (bool, error) {
+	sha, err := NormalizeAssetSHA256(assetID)
+	if err != nil {
+		return false, err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	dir := filepath.Join(v.AssetsDir(), sha[:2])
+	entries, err := os.ReadDir(dir)
+	removed := false
+	if err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if !strings.HasPrefix(name, sha+".") {
+				continue
+			}
+			if rmErr := os.Remove(filepath.Join(dir, name)); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				return removed, fmt.Errorf("vault: remove asset %s: %w", sha, rmErr)
+			}
+			removed = true
+		}
+		// Best-effort cleanup of the now-empty prefix directory.
+		if remaining, rerr := os.ReadDir(dir); rerr == nil && len(remaining) == 0 {
+			_ = os.Remove(dir)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("vault: read asset dir %s: %w", sha, err)
+	}
+	if err := v.index.DeleteAsset(ctx, sha); err != nil {
+		return removed, err
+	}
+	return removed, nil
 }

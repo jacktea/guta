@@ -10,6 +10,7 @@ import {
   KdocEditor,
   type KdocEditorHandle,
 } from "@docfabric/kdoc-editor-bundle";
+import { KdocDiffView } from "@docfabric/kdoc-editor-bundle/diff";
 import {
   renderMermaidToPng,
   type MermaidPngResult,
@@ -90,6 +91,13 @@ declare global {
 
 const DEFAULT_SAMPLE_SHA =
   "0000000000000000000000000000000000000000000000000000000000000000";
+
+const EMPTY_KDOC: Record<string, unknown> = {
+  schema: "kdoc",
+  version: 1,
+  type: "document",
+  content: [],
+};
 
 const EMPTY_LINKS: DocumentLinksPayload = {
   doc_id: "",
@@ -488,6 +496,11 @@ export function App() {
 
   const activeDocId = snapshot.doc_id;
   const activeRev = snapshot.rev;
+  const conflictMerge = controller.getConflictMergePayload();
+  const mergeDecisions = controller.getConflictMergeDecisions();
+  const mergeResult = conflictMerge?.kind === "content"
+    ? controller.getConflictMergeResult()
+    : null;
 
   useEffect(() => {
     if (isMermaidWorker || !activeDocId) {
@@ -782,15 +795,79 @@ export function App() {
       ? createElement(
           "div",
           {
-            className: "gota-diff-placeholder",
-            "data-testid": "gota-diff-placeholder",
+            className: "gota-diff-container",
+            "data-testid": "gota-diff-container",
           },
-          createElement("strong", null, snapshot.title || "Diff"),
-          createElement(
-            "p",
-            null,
-            "Diff review view is not wired in this ticket yet.",
-          ),
+          conflictMerge?.kind === "content"
+            ? createElement(KdocDiffView, {
+                left: {
+                  label: conflictMerge.local_label || "本地 (Local)",
+                  format: "kdoc",
+                  content: conflictMerge.local?.kdoc ?? EMPTY_KDOC,
+                },
+                right: {
+                  label: conflictMerge.remote_label || "远端 (Remote)",
+                  format: "kdoc",
+                  content: conflictMerge.remote?.kdoc ?? EMPTY_KDOC,
+                },
+                mode: "merge",
+                decisions: mergeDecisions,
+                onDecisionChange: (
+                  decisions: Parameters<
+                    NonNullable<
+                      React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
+                    >
+                  >[0],
+                  change: Parameters<
+                    NonNullable<
+                      React.ComponentProps<typeof KdocDiffView>["onDecisionChange"]
+                    >
+                  >[1],
+                ) => {
+                  controller.handleMergeDecisionChange(decisions, change);
+                  forceRender();
+                },
+                resourceAdapter,
+                imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
+                allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+                allowLoopbackHttp: false,
+                previewHost: previewHostRef,
+                locale: "zh",
+                className: "gota-conflict-diff",
+              })
+            : conflictMerge?.kind === "metadata"
+              ? createElement(
+                  "div",
+                  {
+                    className: "gota-metadata-conflict-notice",
+                    "data-testid": "gota-metadata-conflict-notice",
+                  },
+                  "仅元数据冲突：请在原生冲突面板逐字段确认（无需正文 Diff）。",
+                )
+              : createElement(
+                  "div",
+                  {
+                    className: "gota-diff-placeholder",
+                    "data-testid": "gota-diff-placeholder",
+                  },
+                  createElement("strong", null, snapshot.title || "Diff"),
+                  createElement(
+                    "p",
+                    null,
+                    "Diff review view is not wired in this ticket yet.",
+                  ),
+                ),
+          mergeResult?.error
+            ? createElement(
+                "div",
+                {
+                  className: "gota-merge-error",
+                  "data-testid": "gota-merge-error",
+                  role: "alert",
+                },
+                mergeResult.error,
+              )
+            : null,
         )
       : null,
     createElement(

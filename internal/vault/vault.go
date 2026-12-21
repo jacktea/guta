@@ -32,6 +32,8 @@ const (
 	KDocSchemaVersion = 1
 	// DefaultTrashRetention is the soft-delete retention period before physical purge.
 	DefaultTrashRetention = 30 * 24 * time.Hour
+	// DefaultAssetGCSafetyWindow protects recently created assets from manual GC.
+	DefaultAssetGCSafetyWindow = 7 * 24 * time.Hour
 )
 
 // Meta is the synced vault identity stored in vault.json.
@@ -44,9 +46,10 @@ type Meta struct {
 
 // Options configures a Vault instance (clock and trash retention are injectable for tests).
 type Options struct {
-	Clock          func() time.Time
-	TrashRetention time.Duration
-	Cipher         BlobCipher
+	Clock               func() time.Time
+	TrashRetention      time.Duration
+	AssetGCSafetyWindow time.Duration
+	Cipher              BlobCipher
 }
 
 // Option mutates Vault options.
@@ -70,11 +73,22 @@ func WithTrashRetention(retention time.Duration) Option {
 	}
 }
 
+// WithAssetGCSafetyWindow sets the minimum age before an unreferenced asset
+// may be physically removed by manual asset GC.
+func WithAssetGCSafetyWindow(window time.Duration) Option {
+	return func(o *Options) {
+		if window > 0 {
+			o.AssetGCSafetyWindow = window
+		}
+	}
+}
+
 func resolveOptions(opts []Option) Options {
 	o := Options{
-		Clock:          time.Now,
-		TrashRetention: DefaultTrashRetention,
-		Cipher:         NoopCipher{},
+		Clock:               time.Now,
+		TrashRetention:      DefaultTrashRetention,
+		AssetGCSafetyWindow: DefaultAssetGCSafetyWindow,
+		Cipher:              NoopCipher{},
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -86,6 +100,9 @@ func resolveOptions(opts []Option) Options {
 	}
 	if o.TrashRetention <= 0 {
 		o.TrashRetention = DefaultTrashRetention
+	}
+	if o.AssetGCSafetyWindow <= 0 {
+		o.AssetGCSafetyWindow = DefaultAssetGCSafetyWindow
 	}
 	if o.Cipher == nil {
 		o.Cipher = NoopCipher{}
@@ -102,6 +119,9 @@ type Vault struct {
 	opts      Options
 	index     *IndexDB
 	syncState *SyncStateDB
+
+	assetGCMu           sync.RWMutex
+	assetGCSafetyWindow time.Duration
 
 	mu             sync.RWMutex
 	notifyMu       sync.Mutex
@@ -211,11 +231,12 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 
 func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (*Vault, error) {
 	v := &Vault{
-		root:        absRoot,
-		meta:        meta,
-		opts:        opts,
-		selfWrites:  map[string]string{},
-		selfDeletes: map[string]bool{},
+		root:                absRoot,
+		meta:                meta,
+		opts:                opts,
+		assetGCSafetyWindow: opts.AssetGCSafetyWindow,
+		selfWrites:          map[string]string{},
+		selfDeletes:         map[string]bool{},
 	}
 	if err := v.ensureLayout(); err != nil {
 		return nil, err
@@ -310,6 +331,37 @@ func (v *Vault) IndexDB() *IndexDB { return v.index }
 // SyncState returns the local sync state database handle.
 func (v *Vault) SyncState() *SyncStateDB { return v.syncState }
 
+// TrashRetention returns the configured soft-delete retention period.
+func (v *Vault) TrashRetention() time.Duration {
+	if v == nil {
+		return DefaultTrashRetention
+	}
+	return v.opts.TrashRetention
+}
+
+// AssetGCSafetyWindow returns the minimum age before unreferenced assets can be GC'd.
+func (v *Vault) AssetGCSafetyWindow() time.Duration {
+	if v == nil {
+		return DefaultAssetGCSafetyWindow
+	}
+	v.assetGCMu.RLock()
+	defer v.assetGCMu.RUnlock()
+	return v.assetGCSafetyWindow
+}
+
+// SetAssetGCSafetyWindow updates the safety window for future manual asset GC runs.
+func (v *Vault) SetAssetGCSafetyWindow(window time.Duration) {
+	if v == nil {
+		return
+	}
+	if window < 0 {
+		window = 0
+	}
+	v.assetGCMu.Lock()
+	v.assetGCSafetyWindow = window
+	v.assetGCMu.Unlock()
+}
+
 // Cipher returns the vault's BlobCipher (NoopCipher by default).
 func (v *Vault) Cipher() BlobCipher {
 	if v == nil || v.opts.Cipher == nil {
@@ -403,4 +455,12 @@ func writeFileAtomic(tmpDir, target string, data []byte) error {
 		return err
 	}
 	return nil
+}
+
+// Now returns the vault's configured clock time in UTC.
+func (v *Vault) Now() time.Time {
+	if v == nil {
+		return time.Now().UTC()
+	}
+	return v.now()
 }

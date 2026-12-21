@@ -1,5 +1,6 @@
 @import "@docfabric/kdoc-editor-bundle/styles.css";
 @import "@docfabric/kdoc-editor-bundle/theme.css";
+@import "@docfabric/kdoc-editor-bundle/diff/styles.css";
 
 html,
 body,
@@ -152,4 +153,30 @@ body,
    so users can view/download snapshots but never enter interactive board editing. */
 .gota-editor-host .kdoc-drawing-btn-edit {
   display: none !important;
+}
+
+.gota-diff-container {
+  position: relative;
+}
+
+.gota-conflict-diff {
+  width: 100%;
+}
+
+.gota-metadata-conflict-notice {
+  padding: 18px 20px;
+  border: 1px solid var(--kdoc-border, #d1d5db);
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--kdoc-fg, #111827);
+}
+
+.gota-merge-error {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #ef4444;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+  white-space: pre-wrap;
 }

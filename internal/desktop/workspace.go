@@ -22,6 +22,7 @@ type TreeItem struct {
 	SortOrder   int64          `json:"sort_order"`
 	Rev         int64          `json:"rev"`
 	HasChildren bool           `json:"has_children"`
+	HasConflict bool           `json:"has_conflict,omitempty"`
 }
 
 // TrashItem is the native trash row model.
@@ -126,15 +127,23 @@ func (st *ShellState) loadSnapshot(ctx context.Context) (vaultSnapshot, error) {
 	if err != nil {
 		return vaultSnapshot{}, err
 	}
+	conflictNodes := make(map[string]bool)
+	if conflicts, cerr := st.app.ListConflicts(ctx); cerr == nil {
+		for _, c := range conflicts {
+			if !c.Resolved {
+				conflictNodes[c.NodeID] = true
+			}
+		}
+	}
 	return vaultSnapshot{
 		path:  v.Root(),
 		id:    v.Meta().VaultID,
-		tree:  buildTreeItems(nodes),
+		tree:  buildTreeItems(nodes, conflictNodes),
 		trash: buildTrashItems(trash),
 	}, nil
 }
 
-func buildTreeItems(nodes []vault.Node) []TreeItem {
+func buildTreeItems(nodes []vault.Node, conflictNodes map[string]bool) []TreeItem {
 	if len(nodes) == 0 {
 		return nil
 	}
@@ -172,6 +181,7 @@ func buildTreeItems(nodes []vault.Node) []TreeItem {
 			SortOrder:   n.SortOrder,
 			Rev:         n.Rev,
 			HasChildren: len(children[n.ID]) > 0,
+			HasConflict: conflictNodes[n.ID],
 		})
 		for _, child := range children[n.ID] {
 			walk(child, depth+1)
@@ -288,6 +298,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 	if err := st.refresh(ctx, "", "Vault created: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
+	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
 	return v.Meta(), nil
@@ -318,6 +329,7 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 	if err := st.refresh(ctx, "", "Vault opened: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
+	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
 	return v.Meta(), nil
@@ -350,6 +362,10 @@ func (st *ShellState) CloseVault() error {
 		st.SyncRunning.Set(false)
 		st.SyncConflictCount.Set(0)
 		st.SyncConflicts.Set(nil)
+		st.ConflictBanner.Set("")
+		st.ConflictMergePanel.Set(nil)
+		st.ConflictMergeOpen.Set(false)
+		st.AssetGCReport.Set("")
 	})
 	return err
 }

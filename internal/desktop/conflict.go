@@ -1,0 +1,504 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/vault"
+)
+
+// ConflictMergePayload is pushed into the reused WebView diff view when a
+// content conflict is opened (left=local working copy, right=staged remote).
+type ConflictMergePayload struct {
+	ConflictID       string                  `json:"conflict_id"`
+	NodeID           string                  `json:"node_id"`
+	Kind             string                  `json:"kind"`
+	LocalLabel       string                  `json:"local_label"`
+	RemoteLabel      string                  `json:"remote_label"`
+	Local            *vault.Node             `json:"local,omitempty"`
+	Remote           *vault.Node             `json:"remote,omitempty"`
+	MetadataDefaults app.MetadataMergeChoice `json:"metadata_defaults"`
+}
+
+// ConflictMergePanel is the native metadata merge panel model.
+type ConflictMergePanel struct {
+	ConflictID      string                  `json:"conflict_id"`
+	NodeID          string                  `json:"node_id"`
+	NodeTitle       string                  `json:"node_title"`
+	Kind            string                  `json:"kind"`
+	Local           *vault.Node             `json:"local,omitempty"`
+	Remote          *vault.Node             `json:"remote,omitempty"`
+	Choice          app.MetadataMergeChoice `json:"choice"`
+	MetadataOnly    bool                    `json:"metadata_only"`
+	ContentConflict bool                    `json:"content_conflict"`
+	RemoteDeleted   bool                    `json:"remote_deleted"`
+	DiffActive      bool                    `json:"diff_active"`
+	Error           string                  `json:"error,omitempty"`
+}
+
+type conflictMergeSession struct {
+	detail     *app.ConflictDetail
+	panel      ConflictMergePanel
+	diffActive bool
+}
+
+// OpenConflictMerge loads a conflict, opens the native metadata panel and for
+// content conflicts switches the single reused WebView to KdocDiffView merge mode.
+func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) (ConflictMergePanel, error) {
+	if st == nil || st.app == nil {
+		return ConflictMergePanel{}, errors.New("desktop: missing shell state")
+	}
+	// Never clobber unsaved editor input before switching to the merge view.
+	if _, err := st.FlushActive(ctx); err != nil {
+		st.setStatusError(err)
+		return ConflictMergePanel{}, err
+	}
+	detail, err := st.app.GetConflictDetail(ctx, conflictID)
+	if err != nil {
+		st.setStatusError(err)
+		return ConflictMergePanel{}, err
+	}
+	title := ""
+	if detail.Local != nil {
+		title = detail.Local.Title
+	} else if detail.Remote != nil {
+		title = detail.Remote.Title
+	}
+	choice := detail.DefaultChoice
+	if detail.Remote == nil {
+		choice = app.DefaultMetadataMergeChoice(detail.Local, nil)
+	}
+	contentDiff := detail.ContentConflict && detail.Remote != nil && detail.Local != nil
+	panel := ConflictMergePanel{
+		ConflictID:      detail.Conflict.ID,
+		NodeID:          detail.Conflict.NodeID,
+		NodeTitle:       title,
+		Kind:            string(detail.Conflict.Kind),
+		Local:           detail.Local,
+		Remote:          detail.Remote,
+		Choice:          choice,
+		MetadataOnly:    detail.MetadataOnly,
+		ContentConflict: contentDiff,
+		RemoteDeleted:   detail.Conflict.RemoteDeleted || detail.Remote == nil,
+	}
+	sess := &conflictMergeSession{detail: detail, panel: panel}
+	st.conflictMergeMu.Lock()
+	st.conflictMerge = sess
+	st.conflictMergeMu.Unlock()
+
+	if contentDiff {
+		payload := ConflictMergePayload{
+			ConflictID:       detail.Conflict.ID,
+			NodeID:           detail.Conflict.NodeID,
+			Kind:             string(detail.Conflict.Kind),
+			LocalLabel:       "本地 (Local)",
+			RemoteLabel:      "远端 (Remote)",
+			Local:            detail.Local,
+			Remote:           detail.Remote,
+			MetadataDefaults: choice,
+		}
+		rt := st.EditorRuntime()
+		if rt != nil {
+			doc := ActiveDocument{
+				HasDocument:   true,
+				TabID:         "conflict_" + detail.Conflict.ID,
+				DocID:         detail.Conflict.NodeID,
+				Title:         "冲突合并: " + title,
+				ViewMode:      TabViewDiff,
+				Rev:           detail.Local.Rev,
+				ContentHash:   detail.Local.ContentHash,
+				Kdoc:          detail.Local.Kdoc,
+				ConflictMerge: &payload,
+			}
+			if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
+				panel.Error = aerr.Error()
+				sess.panel = panel
+				st.setStatusError(aerr)
+			} else {
+				sess.diffActive = true
+				panel.DiffActive = true
+				sess.panel = panel
+			}
+		}
+	}
+
+	st.publish(func() {
+		p := panel
+		st.ConflictMergePanel.Set(&p)
+		st.ConflictMergeOpen.Set(true)
+	})
+	st.setStatus("Conflict merge opened: " + title)
+	return panel, nil
+}
+
+func (st *ShellState) publishConflictMergePanel(panel *ConflictMergePanel) {
+	if st == nil {
+		return
+	}
+	st.publish(func() {
+		if panel == nil {
+			st.ConflictMergePanel.Set(nil)
+			return
+		}
+		cp := *panel
+		st.ConflictMergePanel.Set(&cp)
+	})
+}
+
+// CancelConflictMerge closes the merge panel and restores the active tab view.
+func (st *ShellState) CancelConflictMerge(ctx context.Context) {
+	if st == nil {
+		return
+	}
+	st.conflictMergeMu.Lock()
+	sess := st.conflictMerge
+	st.conflictMerge = nil
+	st.conflictMergeMu.Unlock()
+	st.publish(func() {
+		st.ConflictMergePanel.Set(nil)
+		st.ConflictMergeOpen.Set(false)
+	})
+	if sess != nil && sess.diffActive {
+		_ = st.applyActiveRuntime(ctx)
+	}
+	st.setStatus("Conflict merge cancelled")
+}
+
+// SetConflictMergeChoice updates one metadata field choice in the open panel.
+func (st *ShellState) SetConflictMergeChoice(field, side string) error {
+	if st == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	choice := app.ConflictFieldChoice(strings.TrimSpace(side))
+	if choice != app.ChoiceLocal && choice != app.ChoiceRemote {
+		return fmt.Errorf("desktop: invalid conflict choice %q", side)
+	}
+	st.conflictMergeMu.Lock()
+	sess := st.conflictMerge
+	if sess == nil {
+		st.conflictMergeMu.Unlock()
+		return errors.New("desktop: no open conflict merge panel")
+	}
+	switch strings.TrimSpace(field) {
+	case "title":
+		sess.panel.Choice.Title = choice
+	case "parent_id":
+		sess.panel.Choice.ParentID = choice
+	case "sort_order":
+		sess.panel.Choice.SortOrder = choice
+	case "tags":
+		sess.panel.Choice.Tags = choice
+	case "deleted_at":
+		sess.panel.Choice.DeletedAt = choice
+	default:
+		st.conflictMergeMu.Unlock()
+		return fmt.Errorf("desktop: unknown conflict metadata field %q", field)
+	}
+	sess.panel.Error = ""
+	panel := sess.panel
+	st.conflictMergeMu.Unlock()
+	st.publishConflictMergePanel(&panel)
+	return nil
+}
+
+// ConfirmConflictMerge resolves the open conflict, persists the merged node
+// (Go validates KDoc V1 before writing), clears staging and notifies sync.
+func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, error) {
+	if st == nil || st.app == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	st.conflictMergeMu.Lock()
+	sess := st.conflictMerge
+	if sess == nil {
+		st.conflictMergeMu.Unlock()
+		return nil, errors.New("desktop: no open conflict merge panel")
+	}
+	panel := sess.panel
+	diffActive := sess.diffActive
+	st.conflictMergeMu.Unlock()
+
+	var mergedKdoc map[string]any
+	if panel.ContentConflict {
+		rt := st.EditorRuntime()
+		cmr, ok := rt.(ConflictMergeRuntime)
+		if !ok || rt == nil {
+			return nil, st.setConflictMergeError(&panel, errors.New("desktop: conflict merge runtime unavailable"))
+		}
+		state, err := cmr.ProbeConflictMerge(ctx)
+		if err != nil {
+			return nil, st.setConflictMergeError(&panel, err)
+		}
+		if state.ConflictID != "" && state.ConflictID != panel.ConflictID {
+			return nil, st.setConflictMergeError(&panel, fmt.Errorf("desktop: merge result belongs to conflict %q, want %q", state.ConflictID, panel.ConflictID))
+		}
+		if state.Error != "" {
+			return nil, st.setConflictMergeError(&panel, errors.New(state.Error))
+		}
+		if len(state.MergedKdoc) == 0 {
+			return nil, st.setConflictMergeError(&panel, errors.New("desktop: merged KDoc is empty"))
+		}
+		mergedKdoc = state.MergedKdoc
+	}
+
+	req := app.ConflictResolveRequest{
+		ConflictID: panel.ConflictID,
+		Metadata:   panel.Choice,
+		Kdoc:       mergedKdoc,
+	}
+	node, err := st.app.ResolveConflict(ctx, req)
+	if err != nil {
+		return nil, st.setConflictMergeError(&panel, err)
+	}
+
+	st.conflictMergeMu.Lock()
+	st.conflictMerge = nil
+	st.conflictMergeMu.Unlock()
+	st.publish(func() {
+		st.ConflictMergePanel.Set(nil)
+		st.ConflictMergeOpen.Set(false)
+	})
+	if diffActive {
+		_ = st.applyActiveRuntime(ctx)
+	}
+	_ = st.refresh(ctx, "", "Conflict resolved")
+	_ = st.refreshSyncState(ctx)
+	return node, nil
+}
+
+// AcceptRemoteDeleteConflict resolves a remote_deleted conflict by deleting the
+// local node copy (matching the remote physical deletion).
+func (st *ShellState) AcceptRemoteDeleteConflict(ctx context.Context) error {
+	if st == nil || st.app == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	st.conflictMergeMu.Lock()
+	sess := st.conflictMerge
+	st.conflictMergeMu.Unlock()
+	if sess == nil {
+		return errors.New("desktop: no open conflict merge panel")
+	}
+	_, err := st.app.ResolveConflict(ctx, app.ConflictResolveRequest{
+		ConflictID:         sess.panel.ConflictID,
+		Metadata:           sess.panel.Choice,
+		AcceptRemoteDelete: true,
+	})
+	if err != nil {
+		p := sess.panel
+		st.setConflictMergeError(&p, err)
+		return err
+	}
+	st.conflictMergeMu.Lock()
+	st.conflictMerge = nil
+	st.conflictMergeMu.Unlock()
+	st.publish(func() {
+		st.ConflictMergePanel.Set(nil)
+		st.ConflictMergeOpen.Set(false)
+	})
+	_ = st.refresh(ctx, "", "Remote deletion accepted")
+	_ = st.refreshSyncState(ctx)
+	return nil
+}
+
+func (st *ShellState) setConflictMergeError(panel *ConflictMergePanel, err error) error {
+	if panel != nil {
+		cp := *panel
+		cp.Error = err.Error()
+		st.conflictMergeMu.Lock()
+		if st.conflictMerge != nil {
+			st.conflictMerge.panel = cp
+		}
+		st.conflictMergeMu.Unlock()
+		st.publishConflictMergePanel(&cp)
+	}
+	st.setStatusError(err)
+	return err
+}
+
+// --- Native UI button helpers ---
+
+// OpenConflictMergeFromUI opens the conflict merge view from the native UI.
+func (st *ShellState) OpenConflictMergeFromUI(conflictID string) {
+	go func() {
+		_, _ = st.OpenConflictMerge(context.Background(), conflictID)
+	}()
+}
+
+// ConfirmConflictMergeFromUI confirms the open merge panel from the native UI.
+func (st *ShellState) ConfirmConflictMergeFromUI() {
+	go func() {
+		if _, err := st.ConfirmConflictMerge(context.Background()); err == nil {
+			_, _ = st.SyncNow(context.Background())
+		}
+	}()
+}
+
+// CancelConflictMergeFromUI cancels the open merge panel from the native UI.
+func (st *ShellState) CancelConflictMergeFromUI() {
+	go func() { st.CancelConflictMerge(context.Background()) }()
+}
+
+// SetConflictChoiceFromUI updates one metadata field choice from the native UI.
+func (st *ShellState) SetConflictChoiceFromUI(field, side string) {
+	_ = st.SetConflictMergeChoice(field, side)
+}
+
+// AcceptRemoteDeleteFromUI accepts remote physical deletion from the native UI.
+func (st *ShellState) AcceptRemoteDeleteFromUI() {
+	go func() {
+		if err := st.AcceptRemoteDeleteConflict(context.Background()); err == nil {
+			_, _ = st.SyncNow(context.Background())
+		}
+	}()
+}
+
+// --- HostBridge bindings ---
+
+// GetConflictDetail loads both sides and conservative defaults for a conflict.
+func (b *HostBridge) GetConflictDetail(ctx context.Context, conflictID string) (app.ConflictDetail, error) {
+	if b == nil || b.state == nil {
+		return app.ConflictDetail{}, errors.New("desktop: missing shell state")
+	}
+	detail, err := b.state.app.GetConflictDetail(ctx, conflictID)
+	if err != nil || detail == nil {
+		return app.ConflictDetail{}, err
+	}
+	return *detail, nil
+}
+
+// OpenConflictMerge opens the merge UI for a conflict (diff view for content conflicts).
+func (b *HostBridge) OpenConflictMerge(ctx context.Context, conflictID string) (ConflictMergePanel, error) {
+	if b == nil || b.state == nil {
+		return ConflictMergePanel{}, errors.New("desktop: missing shell state")
+	}
+	return b.state.OpenConflictMerge(ctx, conflictID)
+}
+
+// ConfirmConflictMerge confirms and persists the open conflict merge.
+func (b *HostBridge) ConfirmConflictMerge(ctx context.Context) (NodeInfo, error) {
+	if b == nil || b.state == nil {
+		return NodeInfo{}, errors.New("desktop: missing shell state")
+	}
+	node, err := b.state.ConfirmConflictMerge(ctx)
+	if err != nil {
+		return NodeInfo{}, err
+	}
+	if node == nil {
+		return NodeInfo{}, nil
+	}
+	return nodeInfoFromNode(node), nil
+}
+
+// AcceptRemoteDeleteConflict accepts remote deletion for a remote_deleted conflict.
+func (b *HostBridge) AcceptRemoteDeleteConflict(ctx context.Context) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.AcceptRemoteDeleteConflict(ctx)
+}
+
+// ResolveConflict resolves a conflict directly via the app facade (MCP surface).
+func (b *HostBridge) ResolveConflict(ctx context.Context, req app.ConflictResolveRequest) (NodeInfo, error) {
+	if b == nil || b.state == nil || b.state.app == nil {
+		return NodeInfo{}, errors.New("desktop: missing shell state")
+	}
+	node, err := b.state.app.ResolveConflict(ctx, req)
+	if err != nil {
+		return NodeInfo{}, err
+	}
+	if node == nil {
+		return NodeInfo{}, nil
+	}
+	return nodeInfoFromNode(node), nil
+}
+
+// CleanupUnreferencedAssets runs the manual safe asset GC pass.
+func (b *HostBridge) CleanupUnreferencedAssets(ctx context.Context) (app.AssetGCResult, error) {
+	if b == nil || b.state == nil {
+		return app.AssetGCResult{}, errors.New("desktop: missing shell state")
+	}
+	return b.state.CleanupUnreferencedAssets(ctx)
+}
+
+// SetAssetGCSafetyDays updates the asset GC safety window via HostBridge.
+func (b *HostBridge) SetAssetGCSafetyDays(ctx context.Context, days int) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.SetAssetGCSafetyDays(ctx, days)
+}
+
+// GetAssetGCSafetyDays returns the active asset GC safety window in days.
+func (b *HostBridge) GetAssetGCSafetyDays(_ context.Context) int {
+	if b == nil || b.state == nil || b.state.app == nil {
+		return 0
+	}
+	return int(b.state.app.AssetGCSafetyWindow() / (24 * time.Hour))
+}
+
+type conflictFieldRow struct {
+	Key    string
+	Label  string
+	Local  string
+	Remote string
+	Choice app.ConflictFieldChoice
+}
+
+func describeParent(n *vault.Node) string {
+	if n == nil || n.ParentID == nil || strings.TrimSpace(*n.ParentID) == "" {
+		return "(root)"
+	}
+	return *n.ParentID
+}
+
+func describeTags(n *vault.Node) string {
+	if n == nil || len(n.Tags) == 0 {
+		return "(none)"
+	}
+	return strings.Join(n.Tags, ", ")
+}
+
+func describeDeletedAt(n *vault.Node) string {
+	if n == nil || n.DeletedAt == nil {
+		return "(active)"
+	}
+	return n.DeletedAt.UTC().Format(time.RFC3339)
+}
+
+func conflictFieldRows(panel *ConflictMergePanel) []conflictFieldRow {
+	if panel == nil {
+		return nil
+	}
+	local, remote := panel.Local, panel.Remote
+	if local == nil || remote == nil {
+		return nil
+	}
+	choice := panel.Choice
+	rows := []conflictFieldRow{
+		{
+			Key: "title", Label: "title",
+			Local: local.Title, Remote: remote.Title, Choice: choice.Title,
+		},
+		{
+			Key: "parent_id", Label: "parent_id",
+			Local: describeParent(local), Remote: describeParent(remote), Choice: choice.ParentID,
+		},
+		{
+			Key: "sort_order", Label: "sort_order",
+			Local: strconv.FormatInt(local.SortOrder, 10), Remote: strconv.FormatInt(remote.SortOrder, 10), Choice: choice.SortOrder,
+		},
+		{
+			Key: "tags", Label: "tags",
+			Local: describeTags(local), Remote: describeTags(remote), Choice: choice.Tags,
+		},
+		{
+			Key: "deleted_at", Label: "deleted_at",
+			Local: describeDeletedAt(local), Remote: describeDeletedAt(remote), Choice: choice.DeletedAt,
+		},
+	}
+	return rows
+}
