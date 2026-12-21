@@ -147,3 +147,9 @@ body,
   color: #6b7280;
   padding: 4px 0;
 }
+
+/* Imported drawingBlock snapshots are read-only: hide the drawing editor entry
+   so users can view/download snapshots but never enter interactive board editing. */
+.gota-editor-host .kdoc-drawing-btn-edit {
+  display: none !important;
+}

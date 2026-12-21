@@ -25,6 +25,7 @@ import {
 } from "./editorConfig.ts";
 import {
   createEditorHostController,
+  fetchDrawingPreviewViaBridge,
   uploadAssetViaBridge,
   type EditorHandleLike,
   type HostDocumentPayload,
@@ -523,20 +524,26 @@ export function App() {
     };
   }, [activeDocId, activeRev, linksPanelOpen, isMermaidWorker, snapshot.title]);
 
+  const bridgeCall = useMemo<MygoCall>(
+    () => (method, ...args) => {
+      if (!window.mygo?.call) {
+        return Promise.reject(
+          new Error(
+            "Go host bridge is unavailable; Base64 fallback is disabled in asset-only mode.",
+          ),
+        );
+      }
+      return window.mygo.call(method, ...args);
+    },
+    [],
+  );
+
   const resourceAdapter = useMemo(
     () =>
       createGotaResourceAdapter({
-        uploadAsset: async (file) => {
-          const call: MygoCall = (method, ...args) => {
-            if (!window.mygo?.call) {
-              throw new Error(
-                "Go host bridge is unavailable; Base64 fallback is disabled in asset-only mode.",
-              );
-            }
-            return window.mygo.call(method, ...args);
-          };
-          return uploadAssetViaBridge(call, file);
-        },
+        uploadAsset: async (file) => uploadAssetViaBridge(bridgeCall, file),
+        getDrawingPreview: (drawingId, version) =>
+          fetchDrawingPreviewViaBridge(bridgeCall, drawingId, version),
         resolveDocumentTitle: async (documentId) => {
           if (!window.mygo?.call || !documentId) return null;
           try {
@@ -550,7 +557,42 @@ export function App() {
           }
         },
       }),
-    [],
+    [bridgeCall],
+  );
+
+  // Read-only drawing preview host: resolves imported dfpkg drawingBlock
+  // snapshots through mygo://drawing/<id>/<version>. No openDrawingEditor hook
+  // is exposed, so imported drawings stay static/read-only in the editor.
+  const previewHostRef = useMemo(
+    () => ({
+      current: {
+        locale: "zh-CN",
+        assetService: {
+          getAsset: async () => {
+            throw new Error("asset service is unavailable");
+          },
+          getAssetVersion: async () => {
+            throw new Error("asset service is unavailable");
+          },
+          getAssetVersionContent: async () => {
+            throw new Error("asset service is unavailable");
+          },
+        },
+        documentTitles: {
+          getDocumentTitle: async () => null,
+        },
+        snippets: {
+          getSnippetRevision: async () => null,
+        },
+        drawings: {
+          getRevisionSvgUrl: (drawingId: string, version: number) =>
+            `mygo://drawing/${drawingId}/${version}`,
+          getDrawingPreview: (drawingId: string, version: number) =>
+            fetchDrawingPreviewViaBridge(bridgeCall, drawingId, version),
+        },
+      },
+    }),
+    [bridgeCall],
   );
 
   const sampleDoc = useMemo(
@@ -707,6 +749,7 @@ export function App() {
         imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
         allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
         resourceAdapter,
+        previewHost: previewHostRef,
         insertKinds: GOTA_INSERT_KINDS,
         ignoredShortcuts: [...GOTA_HOST_SHORTCUTS],
         onKdocChange: (kdoc: unknown) => {
