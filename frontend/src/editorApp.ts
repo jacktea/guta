@@ -1,4 +1,11 @@
-import { createElement, useEffect, useMemo, useReducer, useRef } from "react";
+import {
+  createElement,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   KdocEditor,
   type KdocEditorHandle,
@@ -23,14 +30,50 @@ import {
   type HostDocumentPayload,
   type MygoCall,
 } from "./editorHost.ts";
+import {
+  detectDoubleBracketTrigger,
+  findDoubleBracketEnd,
+  insertDocumentLinkIntoKDoc,
+  replaceTriggerTextKeepingMarks,
+  type DocumentLinkAnchor,
+  type DocumentLinkRequestLike,
+  type DocumentLinkTrigger,
+  type LinkSearchResult,
+} from "./documentLinkPicker.ts";
 
 interface MygoBridge {
   call<T = unknown>(method: string, ...args: unknown[]): Promise<T>;
 }
 
-interface PendingDocumentLinkRequest {
+interface LinkPickerState {
+  open: boolean;
+  query: string;
+  results: LinkSearchResult[];
+  selectedIndex: number;
+  loading: boolean;
+  error: string;
+  anchor: DocumentLinkAnchor;
   replacing: boolean;
-  apply(target: { documentId: string; blockId?: string }): void;
+}
+
+interface DocumentLinkEntryPayload {
+  doc_id: string;
+  title: string;
+  block_id?: string;
+  source_block_id?: string;
+  occurrence_id?: string;
+  snippet?: string;
+}
+
+interface DocumentLinksPayload {
+  doc_id: string;
+  title: string;
+  outlinks: DocumentLinkEntryPayload[];
+  backlinks: DocumentLinkEntryPayload[];
+}
+
+interface LinkSearchResponsePayload {
+  results?: LinkSearchResult[];
 }
 
 declare global {
@@ -40,12 +83,30 @@ declare global {
     __gotaLastHostShortcut?: string;
     __gotaEditorReady?: boolean;
     __gotaHost?: ReturnType<typeof createEditorHostController>;
-    __gotaPendingDocumentLinkRequest?: PendingDocumentLinkRequest | null;
+    __gotaPendingDocumentLinkRequest?: DocumentLinkRequestLike | null;
   }
 }
 
 const DEFAULT_SAMPLE_SHA =
   "0000000000000000000000000000000000000000000000000000000000000000";
+
+const EMPTY_LINKS: DocumentLinksPayload = {
+  doc_id: "",
+  title: "",
+  outlinks: [],
+  backlinks: [],
+};
+
+const INITIAL_LINK_PICKER: LinkPickerState = {
+  open: false,
+  query: "",
+  results: [],
+  selectedIndex: 0,
+  loading: false,
+  error: "",
+  anchor: { left: 16, top: 16 },
+  replacing: false,
+};
 
 function MermaidOffscreenWorker() {
   useEffect(() => {
@@ -61,6 +122,36 @@ function MermaidOffscreenWorker() {
   }, []);
 
   return createElement("div", { "data-testid": "mermaid-worker-ready" }, "mermaid-worker-ready");
+}
+
+function selectionAnchor(rootEl: HTMLElement | null): DocumentLinkAnchor {
+  try {
+    const selection = window.getSelection?.();
+    if (selection && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      if (rect && (rect.left !== 0 || rect.top !== 0 || rect.width !== 0 || rect.height !== 0)) {
+        return {
+          left: Math.max(8, Math.round(rect.left)),
+          top: Math.max(8, Math.round(rect.bottom + 4)),
+        };
+      }
+    }
+  } catch {
+    // fall through to editor bounds
+  }
+  try {
+    const hostRect = rootEl?.getBoundingClientRect();
+    if (hostRect && (hostRect.left !== 0 || hostRect.top !== 0)) {
+      return {
+        left: Math.max(8, Math.round(hostRect.left + 40)),
+        top: Math.max(8, Math.round(hostRect.top + 40)),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { left: 16, top: 16 };
 }
 
 export function App() {
@@ -85,6 +176,17 @@ export function App() {
   const controllerRef = useRef<ReturnType<
     typeof createEditorHostController
   > | null>(null);
+
+  const [linkPicker, setLinkPicker] = useState<LinkPickerState>(INITIAL_LINK_PICKER);
+  const [linksPanelOpen, setLinksPanelOpen] = useState(false);
+  const [linksData, setLinksData] = useState<DocumentLinksPayload>(EMPTY_LINKS);
+  const [linksError, setLinksError] = useState("");
+
+  const linkPickerOpenRef = useRef(false);
+  const linkPickerSeqRef = useRef(0);
+  const pendingLinkRequestRef = useRef<DocumentLinkRequestLike | null>(null);
+  const pendingTriggerRef = useRef<DocumentLinkTrigger | null>(null);
+  const linkPickerInputRef = useRef<HTMLInputElement>(null);
 
   if (!controllerRef.current) {
     controllerRef.current = createEditorHostController({
@@ -115,6 +217,175 @@ export function App() {
     });
   }
   const controller = controllerRef.current;
+  const snapshot = controller.getSnapshot();
+
+  const runLinkSearch = async (query: string) => {
+    const seq = ++linkPickerSeqRef.current;
+    setLinkPicker((prev) => ({ ...prev, query, loading: true, error: "" }));
+    const bridge = window.mygo;
+    if (!bridge?.call) {
+      if (seq === linkPickerSeqRef.current) {
+        setLinkPicker((prev) => ({
+          ...prev,
+          loading: false,
+          results: [],
+          error: "Search bridge unavailable",
+        }));
+      }
+      return;
+    }
+    try {
+      const resp = await bridge.call<LinkSearchResponsePayload>(
+        "HostBridge.Search",
+        { query, limit: 10 },
+      );
+      if (seq !== linkPickerSeqRef.current) return;
+      setLinkPicker((prev) => ({
+        ...prev,
+        loading: false,
+        results: Array.isArray(resp?.results) ? resp.results : [],
+        selectedIndex: 0,
+        error: "",
+      }));
+    } catch (err) {
+      if (seq !== linkPickerSeqRef.current) return;
+      setLinkPicker((prev) => ({
+        ...prev,
+        loading: false,
+        error: err instanceof Error ? err.message : String(err),
+      }));
+    }
+  };
+
+  const closeLinkPicker = () => {
+    linkPickerSeqRef.current += 1;
+    linkPickerOpenRef.current = false;
+    pendingLinkRequestRef.current = null;
+    pendingTriggerRef.current = null;
+    window.__gotaPendingDocumentLinkRequest = null;
+    setLinkPicker(INITIAL_LINK_PICKER);
+  };
+
+  const openLinkPicker = (
+    request: DocumentLinkRequestLike | null,
+    trigger: DocumentLinkTrigger | null,
+    anchor: DocumentLinkAnchor,
+  ) => {
+    pendingLinkRequestRef.current = request;
+    pendingTriggerRef.current = trigger;
+    linkPickerOpenRef.current = true;
+    window.__gotaPendingDocumentLinkRequest = request;
+    setLinkPicker({
+      ...INITIAL_LINK_PICKER,
+      open: true,
+      anchor,
+      replacing: request?.replacing ?? false,
+      loading: true,
+    });
+    void runLinkSearch("");
+  };
+
+  const applyDocumentLinkResult = (result: LinkSearchResult) => {
+    const target = {
+      documentId: result.doc_id,
+      blockId: result.block_id?.trim() || undefined,
+    };
+    if (!target.documentId) {
+      closeLinkPicker();
+      return;
+    }
+    const title = result.title || result.doc_id;
+    const request = pendingLinkRequestRef.current;
+    const trigger = pendingTriggerRef.current;
+    const editor = editorRef.current;
+    pendingLinkRequestRef.current = null;
+    pendingTriggerRef.current = null;
+    window.__gotaPendingDocumentLinkRequest = null;
+    linkPickerSeqRef.current += 1;
+    linkPickerOpenRef.current = false;
+    setLinkPicker(INITIAL_LINK_PICKER);
+
+    if (request) {
+      request.apply({
+        documentId: target.documentId,
+        ...(target.blockId ? { blockId: target.blockId } : {}),
+      });
+      if (trigger && editor) {
+        const current = editor.getKdoc() as unknown as Record<string, unknown> | null;
+        if (current) {
+          const next = replaceTriggerTextKeepingMarks(current, { trigger, title });
+          editor.replaceDocument(next, {
+            preserveSelection: true,
+            addToHistory: false,
+            emitUpdate: false,
+          });
+        }
+      }
+      return;
+    }
+    if (!trigger || !editor) return;
+    const current = editor.getKdoc() as unknown as Record<string, unknown> | null;
+    if (!current) return;
+    const next = insertDocumentLinkIntoKDoc(current, {
+      target: { documentId: target.documentId, blockId: target.blockId, title },
+      trigger,
+    });
+    editor.replaceDocument(next, {
+      preserveSelection: true,
+      addToHistory: true,
+      emitUpdate: true,
+    });
+  };
+
+  const beginBracketTrigger = (
+    info: NonNullable<ReturnType<typeof detectDoubleBracketTrigger>>,
+  ) => {
+    if (linkPickerOpenRef.current) return;
+    const trigger: DocumentLinkTrigger = {
+      blockId: info.blockId,
+      startOffset: info.startOffset,
+    };
+    if (info.range) {
+      try {
+        const selection = window.getSelection?.();
+        selection?.removeAllRanges();
+        selection?.addRange(info.range);
+        document.dispatchEvent(new Event("selectionchange"));
+      } catch {
+        // Selection sync is best-effort; the direct KDoc fallback still applies.
+      }
+    }
+    openLinkPicker(null, trigger, info.anchor);
+
+    // Try to obtain the standard DocumentLinkRequest from KdocEditor's own
+    // selection toolbar. If it is unavailable (e.g. headless DOM), selecting a
+    // result falls back to the equivalent KDoc documentLink insertion below.
+    let attempts = 0;
+    const tryClaimRequest = () => {
+      if (!linkPickerOpenRef.current || pendingLinkRequestRef.current) {
+        return;
+      }
+      const root = hostRef.current;
+      const btn = (root?.querySelector?.('button[aria-label="插入文档链接"]') ??
+        document.querySelector('button[aria-label="插入文档链接"]')) as HTMLElement | null;
+      if (btn) {
+        btn.click();
+        return;
+      }
+      attempts += 1;
+      if (attempts < 4) {
+        window.setTimeout(tryClaimRequest, 25);
+      } else {
+        linkPickerInputRef.current?.focus?.();
+      }
+    };
+    window.setTimeout(tryClaimRequest, 0);
+    window.setTimeout(() => {
+      if (linkPickerOpenRef.current) {
+        linkPickerInputRef.current?.focus?.();
+      }
+    }, 120);
+  };
 
   useEffect(() => {
     if (isMermaidWorker) return;
@@ -183,6 +454,75 @@ export function App() {
     return () => host.removeEventListener("scroll", onScroll);
   }, [controller, isMermaidWorker]);
 
+  // Detect "[[" typed in the editor body and open the cursor-anchored picker.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host || isMermaidWorker) return;
+    let timer: number | null = null;
+    const check = () => {
+      timer = null;
+      if (linkPickerOpenRef.current) return;
+      const selection = window.getSelection?.() ?? null;
+      const info = detectDoubleBracketTrigger(host, selection);
+      if (info) beginBracketTrigger(info);
+    };
+    const schedule = () => {
+      if (timer !== null) return;
+      timer = window.setTimeout(check, 0);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.isComposing) return;
+      if (ev.key === "[") schedule();
+    };
+    host.addEventListener("input", schedule);
+    host.addEventListener("keyup", schedule);
+    host.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      host.removeEventListener("input", schedule);
+      host.removeEventListener("keyup", schedule);
+      host.removeEventListener("keydown", onKeyDown, true);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [controller, isMermaidWorker]);
+
+  const activeDocId = snapshot.doc_id;
+  const activeRev = snapshot.rev;
+
+  useEffect(() => {
+    if (isMermaidWorker || !activeDocId) {
+      setLinksData(EMPTY_LINKS);
+      setLinksError("");
+      return;
+    }
+    let cancelled = false;
+    const bridge = window.mygo;
+    if (!bridge?.call) {
+      setLinksData(EMPTY_LINKS);
+      return;
+    }
+    bridge
+      .call<DocumentLinksPayload>("HostBridge.GetDocumentLinks", activeDocId)
+      .then((data) => {
+        if (cancelled) return;
+        if (data) {
+          setLinksData({
+            doc_id: data.doc_id ?? activeDocId,
+            title: data.title ?? snapshot.title,
+            outlinks: Array.isArray(data.outlinks) ? data.outlinks : [],
+            backlinks: Array.isArray(data.backlinks) ? data.backlinks : [],
+          });
+          setLinksError("");
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLinksError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDocId, activeRev, linksPanelOpen, isMermaidWorker, snapshot.title]);
+
   const resourceAdapter = useMemo(
     () =>
       createGotaResourceAdapter({
@@ -197,6 +537,18 @@ export function App() {
           };
           return uploadAssetViaBridge(call, file);
         },
+        resolveDocumentTitle: async (documentId) => {
+          if (!window.mygo?.call || !documentId) return null;
+          try {
+            const title = await window.mygo.call<string>(
+              "HostBridge.ResolveDocumentTitle",
+              documentId,
+            );
+            return typeof title === "string" && title ? { title } : null;
+          } catch {
+            return null;
+          }
+        },
       }),
     [],
   );
@@ -210,9 +562,132 @@ export function App() {
     return createElement(MermaidOffscreenWorker);
   }
 
-  const snapshot = controller.getSnapshot();
   const showDiff =
     snapshot.has_document && snapshot.view_mode === "diff";
+
+  const renderLinkEntry = (entry: DocumentLinkEntryPayload) =>
+    createElement(
+      "button",
+      {
+        type: "button",
+        className: "gota-links-entry",
+        "data-testid": "document-link-entry",
+        "data-doc-id": entry.doc_id,
+        ...(entry.block_id ? { "data-block-id": entry.block_id } : {}),
+        key: `${entry.doc_id}:${entry.block_id ?? ""}:${entry.occurrence_id ?? ""}`,
+        onClick: () => {
+          void window.mygo
+            ?.call("HostBridge.OpenDocumentAt", entry.doc_id, entry.block_id ?? "")
+            .catch(() => {
+              // Ignore bridge errors in standalone preview.
+            });
+        },
+      },
+      createElement("span", { className: "gota-links-entry-title" }, entry.title || entry.doc_id),
+      entry.snippet
+        ? createElement("span", { className: "gota-links-entry-snippet" }, entry.snippet)
+        : null,
+    );
+
+  const linkPickerElement = linkPicker.open
+    ? createElement(
+        "div",
+        {
+          className: "gota-link-picker",
+          "data-testid": "document-link-picker",
+          role: "dialog",
+          "aria-label": "Insert document link",
+          style: {
+            position: "fixed",
+            left: `${Math.max(8, linkPicker.anchor.left)}px`,
+            top: `${Math.max(8, linkPicker.anchor.top)}px`,
+            zIndex: 40,
+          },
+        },
+        createElement("input", {
+          ref: linkPickerInputRef,
+          type: "text",
+          className: "gota-link-picker-input",
+          "data-testid": "document-link-picker-input",
+          placeholder: "搜索文档或块…",
+          value: linkPicker.query,
+          onChange: (ev: { target: { value: string } }) => {
+            const value = ev.target.value;
+            setLinkPicker((prev) => ({ ...prev, query: value }));
+            void runLinkSearch(value);
+          },
+          onKeyDown: (ev: {
+            key: string;
+            preventDefault?: () => void;
+          }) => {
+            if (ev.key === "Escape") {
+              ev.preventDefault?.();
+              closeLinkPicker();
+              return;
+            }
+            if (ev.key === "ArrowDown") {
+              ev.preventDefault?.();
+              setLinkPicker((prev) => ({
+                ...prev,
+                selectedIndex: Math.min(
+                  prev.results.length - 1,
+                  prev.selectedIndex + 1,
+                ),
+              }));
+              return;
+            }
+            if (ev.key === "ArrowUp") {
+              ev.preventDefault?.();
+              setLinkPicker((prev) => ({
+                ...prev,
+                selectedIndex: Math.max(0, prev.selectedIndex - 1),
+              }));
+              return;
+            }
+            if (ev.key === "Enter") {
+              ev.preventDefault?.();
+              const choice =
+                linkPicker.results[linkPicker.selectedIndex] ??
+                linkPicker.results[0];
+              if (choice) applyDocumentLinkResult(choice);
+            }
+          },
+        }),
+        linkPicker.loading
+          ? createElement("div", { className: "gota-link-picker-status" }, "搜索中…")
+          : null,
+        linkPicker.error
+          ? createElement("div", { className: "gota-link-picker-error" }, linkPicker.error)
+          : null,
+        createElement(
+          "div",
+          { className: "gota-link-picker-results" },
+          ...linkPicker.results.map((result, index) =>
+            createElement(
+              "button",
+              {
+                type: "button",
+                key: `${result.match_type ?? "hit"}:${result.doc_id}:${result.block_id ?? ""}`,
+                className:
+                  index === linkPicker.selectedIndex
+                    ? "gota-link-picker-option is-selected"
+                    : "gota-link-picker-option",
+                "data-testid": "document-link-option",
+                "data-doc-id": result.doc_id,
+                ...(result.block_id ? { "data-block-id": result.block_id } : {}),
+                onMouseDown: (ev: { preventDefault?: () => void }) =>
+                  ev.preventDefault?.(),
+                onClick: () => applyDocumentLinkResult(result),
+              },
+              createElement("span", { className: "gota-link-picker-title" }, result.title || result.doc_id),
+              result.plain_snippet && result.plain_snippet !== result.title
+                ? createElement("span", { className: "gota-link-picker-snippet" }, result.plain_snippet)
+                : null,
+            ),
+          ),
+        ),
+      )
+    : null;
 
   return createElement(
     "div",
@@ -237,9 +712,16 @@ export function App() {
         onKdocChange: (kdoc: unknown) => {
           controller.handleKdocChange(kdoc);
         },
-        onRequestDocumentLink: (request: PendingDocumentLinkRequest) => {
-          // Placeholder handoff for the document-link picker built in later tickets.
+        onRequestDocumentLink: (request: DocumentLinkRequestLike) => {
+          pendingLinkRequestRef.current = request;
           window.__gotaPendingDocumentLinkRequest = request;
+          if (linkPickerOpenRef.current) {
+            setLinkPicker((prev) => ({ ...prev, replacing: request.replacing }));
+            return;
+          }
+          const trigger = pendingTriggerRef.current;
+          pendingTriggerRef.current = null;
+          openLinkPicker(request, trigger, selectionAnchor(hostRef.current));
         },
         onReady: () => {
           window.__gotaEditorReady = true;
@@ -268,5 +750,56 @@ export function App() {
           ),
         )
       : null,
+    createElement(
+      "div",
+      { className: "gota-links-toggle-wrap" },
+      createElement(
+        "button",
+        {
+          type: "button",
+          className: "gota-links-toggle",
+          "data-testid": "toggle-links-panel",
+          onClick: () => setLinksPanelOpen((open) => !open),
+        },
+        linksPanelOpen ? "隐藏双链" : "双链",
+      ),
+    ),
+    linksPanelOpen
+      ? createElement(
+          "aside",
+          {
+            className: "gota-links-panel",
+            "data-testid": "document-links-panel",
+          },
+          createElement(
+            "div",
+            { className: "gota-links-panel-title" },
+            `双链 · ${linksData.title || snapshot.title || "文档"}`,
+          ),
+          linksError
+            ? createElement("div", { className: "gota-links-error" }, linksError)
+            : null,
+          createElement(
+            "section",
+            { className: "gota-links-section", "data-testid": "outlinks-section" },
+            createElement("h4", null, `出链 (${linksData.outlinks.length})`),
+            ...(linksData.outlinks.length > 0
+              ? linksData.outlinks.map(renderLinkEntry)
+              : [createElement("div", { className: "gota-links-empty" }, "没有出链")]),
+          ),
+          createElement(
+            "section",
+            { className: "gota-links-section", "data-testid": "backlinks-section" },
+            createElement("h4", null, `反向链接 (${linksData.backlinks.length})`),
+            ...(linksData.backlinks.length > 0
+              ? linksData.backlinks.map(renderLinkEntry)
+              : [createElement("div", { className: "gota-links-empty" }, "没有反向链接")]),
+          ),
+        )
+      : null,
+    linkPickerElement,
   );
 }
+
+// Re-exported for host-contract tests that exercise the pure trigger helper.
+export { findDoubleBracketEnd };

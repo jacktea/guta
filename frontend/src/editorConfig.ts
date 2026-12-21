@@ -41,6 +41,10 @@ export interface GotaResourceAdapterOptions {
     width?: number;
     height?: number;
   }>;
+  resolveDocumentTitle?: (
+    documentId: string,
+    locale: string,
+  ) => Promise<{ title: string } | null>;
 }
 
 export function createGotaResourceAdapter(
@@ -86,6 +90,28 @@ export function createGotaResourceAdapter(
       throw new Error(
         "External image import is not enabled in bootstrap spike; Base64 fallback is disabled.",
       );
+    },
+    resolveDocumentTitle(documentId: string, locale: string) {
+      if (options.resolveDocumentTitle) {
+        return options.resolveDocumentTitle(documentId, locale);
+      }
+      const bridge = (
+        globalThis as {
+          window?: {
+            mygo?: {
+              call?: <T = unknown>(
+                method: string,
+                ...args: unknown[]
+              ) => Promise<T>;
+            };
+          };
+        }
+      ).window?.mygo;
+      if (!bridge?.call || !documentId) return Promise.resolve(null);
+      return bridge
+        .call<string>("HostBridge.ResolveDocumentTitle", documentId)
+        .then((title) => (typeof title === "string" && title ? { title } : null))
+        .catch(() => null);
     },
   };
 }

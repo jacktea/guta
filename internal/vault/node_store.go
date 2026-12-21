@@ -22,10 +22,19 @@ func (v *Vault) writeNodeLocked(ctx context.Context, node *Node) error {
 		return err
 	}
 	fileHash := SumSHA256Hex(canonical)
-	if err := writeFileAtomic(v.tempDir(), v.nodePath(node.ID), canonical); err != nil {
+	path := v.nodePath(node.ID)
+	v.noteSelfWrite(path, fileHash)
+	if err := writeFileAtomic(v.tempDir(), path, canonical); err != nil {
+		v.clearSelfWrite(path)
 		return fmt.Errorf("vault: write node %s: %w", node.ID, err)
 	}
+	if err := v.updateSyncStateForNodeLocked(ctx, node, fileHash); err != nil {
+		return err
+	}
+	return nil
+}
 
+func (v *Vault) updateSyncStateForNodeLocked(ctx context.Context, node *Node, fileHash string) error {
 	rec := SyncRecord{
 		NodeID:      node.ID,
 		Path:        syncNodePath(node.ID),
@@ -43,10 +52,46 @@ func (v *Vault) writeNodeLocked(ctx context.Context, node *Node) error {
 		rec.RemoteModTime = existing.RemoteModTime
 		rec.LastSyncedAt = existing.LastSyncedAt
 	}
-	if err := v.syncState.Upsert(ctx, rec); err != nil {
-		return err
+	return v.syncState.Upsert(ctx, rec)
+}
+
+func (v *Vault) noteSelfWrite(path, fileHash string) {
+	if v.selfWrites == nil {
+		v.selfWrites = map[string]string{}
 	}
-	return nil
+	v.selfWrites[path] = fileHash
+	delete(v.selfDeletes, path)
+}
+
+func (v *Vault) clearSelfWrite(path string) {
+	delete(v.selfWrites, path)
+}
+
+func (v *Vault) consumeSelfWrite(path, fileHash string) bool {
+	if v.selfWrites == nil {
+		return false
+	}
+	if want, ok := v.selfWrites[path]; ok && want == fileHash {
+		delete(v.selfWrites, path)
+		return true
+	}
+	return false
+}
+
+func (v *Vault) noteSelfDelete(path string) {
+	if v.selfDeletes == nil {
+		v.selfDeletes = map[string]bool{}
+	}
+	v.selfDeletes[path] = true
+	delete(v.selfWrites, path)
+}
+
+func (v *Vault) consumeSelfDelete(path string) bool {
+	if v.selfDeletes != nil && v.selfDeletes[path] {
+		delete(v.selfDeletes, path)
+		return true
+	}
+	return false
 }
 
 // readNodeFileLocked reads and parses one node envelope. The caller must hold v.mu.
@@ -95,10 +140,9 @@ func (v *Vault) loadAllNodesLocked() ([]*Node, error) {
 		id := strings.TrimSuffix(name, NodeFileSuffix)
 		node, err := v.readNodeFileLocked(id)
 		if err != nil {
-			if errors.Is(err, ErrNotFound) {
-				continue
-			}
-			return nil, err
+			// External processes may drop malformed files into docs/. Ignore them
+			// safely instead of breaking every vault operation.
+			continue
 		}
 		nodes = append(nodes, node)
 	}
@@ -108,10 +152,15 @@ func (v *Vault) loadAllNodesLocked() ([]*Node, error) {
 // deleteNodeFileLocked physically removes the envelope and sync state row.
 // The caller must hold v.mu for writing.
 func (v *Vault) deleteNodeFileLocked(ctx context.Context, id string) error {
-	if err := os.Remove(v.nodePath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	path := v.nodePath(id)
+	v.noteSelfDelete(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("vault: remove node file %s: %w", id, err)
 	}
 	if err := v.syncState.Delete(ctx, id); err != nil {
+		return err
+	}
+	if err := v.deleteNodeIndexLocked(ctx, id); err != nil {
 		return err
 	}
 	return nil
