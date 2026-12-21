@@ -1,0 +1,904 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"strconv"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/jacktea/gota/internal/agent"
+	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/llm"
+	"github.com/jacktea/gota/internal/mcp"
+)
+
+var (
+	aiSidebarSt = s.Of(
+		s.Width(320),
+		s.Padding(10),
+		s.Gap(8),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+	)
+	aiMessageSt = s.Of(
+		s.Padding(8),
+		s.Gap(4),
+		s.Radius(6),
+		s.Background(s.Palette.Background),
+	)
+	aiToolCardSt = s.Of(
+		s.Padding(6),
+		s.Gap(2),
+		s.Radius(6),
+		s.Background(s.Palette.Surface),
+	)
+)
+
+// AIProviderInput is the settings/UI input for adding or editing a provider.
+// APIKey is written only to secretstore.Store and never persisted in settings.
+type AIProviderInput struct {
+	ID          string  `json:"id,omitempty"`
+	Name        string  `json:"name"`
+	Type        string  `json:"type"`
+	BaseURL     string  `json:"base_url,omitempty"`
+	Model       string  `json:"model"`
+	Temperature float64 `json:"temperature"`
+	MaxTokens   int     `json:"max_tokens,omitempty"`
+	APIKey      string  `json:"api_key,omitempty"`
+}
+
+func providersEqual(a, b []llm.ProviderConfig) bool {
+	return reflect.DeepEqual(a, b)
+}
+
+func messagesEqual(a, b []agent.Message) bool {
+	return reflect.DeepEqual(a, b)
+}
+
+// SetAISettingsPath overrides the local AI settings file path (tests and
+// custom deployments). Call before the first AI operation.
+func (st *ShellState) SetAISettingsPath(path string) {
+	if st == nil {
+		return
+	}
+	st.aiMu.Lock()
+	st.aiSettingsPath = strings.TrimSpace(path)
+	st.aiService = nil
+	st.aiMu.Unlock()
+}
+
+// SetAIHTTPClient overrides the HTTP client used for LLM requests (tests).
+func (st *ShellState) SetAIHTTPClient(hc *http.Client) {
+	if st == nil {
+		return
+	}
+	st.aiMu.Lock()
+	st.aiHTTPClient = hc
+	st.aiService = nil
+	st.aiMu.Unlock()
+}
+
+// ensureAIService lazily constructs the sidebar service over the active app
+// and shared MCP tool registry.
+func (st *ShellState) ensureAIService() (*agent.Service, error) {
+	if st == nil || st.app == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	st.aiMu.Lock()
+	if st.aiService != nil {
+		svc := st.aiService
+		st.aiMu.Unlock()
+		return svc, nil
+	}
+	settingsPath := st.aiSettingsPath
+	store := st.secretStore
+	if store == nil {
+		store = st.app.SecretStore()
+	}
+	httpClient := st.aiHTTPClient
+	registry := mcp.NewRegistry()
+	if err := mcp.RegisterCoreTools(registry, st.app, st); err != nil {
+		st.aiMu.Unlock()
+		return nil, fmt.Errorf("desktop: register AI tools: %w", err)
+	}
+	svc, err := agent.NewService(agent.Options{
+		App:             st.app,
+		Registry:        registry,
+		UI:              st,
+		SecretStore:     store,
+		SettingsPath:    settingsPath,
+		HTTPClient:      httpClient,
+		ContextProvider: st,
+	})
+	if err != nil {
+		st.aiMu.Unlock()
+		return nil, err
+	}
+	st.aiService = svc
+	st.aiMu.Unlock()
+	svc.Subscribe(func(ev agent.Event) {
+		st.syncAISignals(svc)
+	})
+	st.syncAISignals(svc)
+	return svc, nil
+}
+
+// AIService returns the lazily-created AI sidebar service.
+func (st *ShellState) AIService() (*agent.Service, error) {
+	return st.ensureAIService()
+}
+
+func (st *ShellState) syncAISignals(svc *agent.Service) {
+	if st == nil || svc == nil {
+		return
+	}
+	snap := svc.Snapshot()
+	st.publish(func() {
+		st.AIProviders.Set(snap.Providers)
+		st.AIActiveProviderID.Set(snap.ActiveProviderID)
+		st.AIAutoApply.Set(snap.AutoApply)
+		st.AIAttachDocument.Set(snap.AttachDocument)
+		st.AIMessages.Set(snap.Messages)
+		st.AIGenerating.Set(snap.Generating)
+		st.AIStatus.Set(snap.StatusMessage)
+		st.AIError.Set(snap.Error)
+	})
+}
+
+// ActiveDocumentContext implements agent.ContextProvider using the currently
+// active editor tab plus programmatically selected block IDs.
+func (st *ShellState) ActiveDocumentContext() (string, []string) {
+	if st == nil {
+		return "", nil
+	}
+	st.tabMu.Lock()
+	active := st.activeTabCopyLocked()
+	st.tabMu.Unlock()
+	docID := ""
+	if active != nil {
+		docID = active.DocID
+	}
+	st.aiMu.Lock()
+	blocks := append([]string{}, st.aiSelectedBlocks...)
+	st.aiMu.Unlock()
+	return docID, blocks
+}
+
+// SetAISelectedBlocks sets selected block IDs to include in attached document
+// context (empty selects the whole document).
+func (st *ShellState) SetAISelectedBlocks(blockIDs []string) {
+	if st == nil {
+		return
+	}
+	cleaned := make([]string, 0, len(blockIDs))
+	for _, id := range blockIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			cleaned = append(cleaned, id)
+		}
+	}
+	st.aiMu.Lock()
+	st.aiSelectedBlocks = cleaned
+	st.aiMu.Unlock()
+}
+
+// AISelectedBlocks returns a copy of the selected context block IDs.
+func (st *ShellState) AISelectedBlocks() []string {
+	if st == nil {
+		return nil
+	}
+	st.aiMu.Lock()
+	defer st.aiMu.Unlock()
+	return append([]string{}, st.aiSelectedBlocks...)
+}
+
+// ListAIProviders returns configured AI providers.
+func (st *ShellState) ListAIProviders(ctx context.Context) ([]llm.ProviderConfig, error) {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return nil, err
+	}
+	return svc.Providers(), nil
+}
+
+// SaveAIProvider adds/updates a provider and stores its API key in SecretStore.
+func (st *ShellState) SaveAIProvider(ctx context.Context, input AIProviderInput) (llm.ProviderConfig, error) {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return llm.ProviderConfig{}, err
+	}
+	cfg, err := svc.UpsertProvider(ctx, llm.ProviderConfig{
+		ID:          strings.TrimSpace(input.ID),
+		Name:        input.Name,
+		Type:        llm.ProviderType(strings.TrimSpace(input.Type)),
+		BaseURL:     input.BaseURL,
+		Model:       input.Model,
+		Temperature: input.Temperature,
+		MaxTokens:   input.MaxTokens,
+	}, input.APIKey)
+	if err != nil {
+		st.setAIError(err)
+		return llm.ProviderConfig{}, err
+	}
+	st.clearAIError()
+	st.syncAISignals(svc)
+	return cfg, nil
+}
+
+// DeleteAIProvider removes a provider (and its stored secret).
+func (st *ShellState) DeleteAIProvider(ctx context.Context, id string) error {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return err
+	}
+	if err := svc.DeleteProvider(ctx, id); err != nil {
+		st.setAIError(err)
+		return err
+	}
+	st.clearAIError()
+	st.syncAISignals(svc)
+	return nil
+}
+
+// SetActiveAIProvider switches the active provider.
+func (st *ShellState) SetActiveAIProvider(ctx context.Context, id string) error {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return err
+	}
+	if err := svc.SetActiveProvider(ctx, id); err != nil {
+		st.setAIError(err)
+		return err
+	}
+	st.clearAIError()
+	st.syncAISignals(svc)
+	return nil
+}
+
+// SetAIAutoApply persists the write policy toggle (false = default propose).
+func (st *ShellState) SetAIAutoApply(ctx context.Context, enabled bool) error {
+	if st == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return err
+	}
+	if err := svc.SetAutoApply(ctx, enabled); err != nil {
+		st.setAIError(err)
+		return err
+	}
+	st.clearAIError()
+	st.syncAISignals(svc)
+	return nil
+}
+
+// SetAIAttachDocument toggles default current-document context injection.
+func (st *ShellState) SetAIAttachDocument(enabled bool) {
+	if st == nil {
+		return
+	}
+	if svc, err := st.ensureAIService(); err == nil {
+		svc.SetAttachDocument(enabled)
+	}
+	st.publish(func() { st.AIAttachDocument.Set(enabled) })
+}
+
+// SendAIMessage runs one AI chat turn using the configured provider and tools.
+func (st *ShellState) SendAIMessage(ctx context.Context, text string) (agent.SendResult, error) {
+	if st == nil {
+		return agent.SendResult{}, errors.New("desktop: missing shell state")
+	}
+	svc, err := st.ensureAIService()
+	if err != nil {
+		st.setAIError(err)
+		return agent.SendResult{}, err
+	}
+	attach := st.AIAttachDocument.Peek()
+	res, err := svc.Send(ctx, agent.SendRequest{
+		Text:           text,
+		AttachDocument: &attach,
+	})
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		st.setAIError(err)
+	}
+	st.syncAISignals(svc)
+	return res, err
+}
+
+// StopAIGeneration aborts the in-flight assistant response.
+func (st *ShellState) StopAIGeneration() {
+	if st == nil {
+		return
+	}
+	if svc, err := st.ensureAIService(); err == nil {
+		svc.Stop()
+	}
+}
+
+// ClearAIConversation resets the sidebar chat history.
+func (st *ShellState) ClearAIConversation() {
+	if st == nil {
+		return
+	}
+	if svc, err := st.ensureAIService(); err == nil {
+		svc.ClearConversation()
+		st.syncAISignals(svc)
+	}
+}
+
+// AISnapshot returns the current sidebar snapshot.
+func (st *ShellState) AISnapshot(ctx context.Context) (agent.Snapshot, error) {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return agent.Snapshot{}, err
+	}
+	return svc.Snapshot(), nil
+}
+
+// OpenAIProposalDiff opens the ticket-08 proposal diff review from a chat card.
+func (st *ShellState) OpenAIProposalDiff(ctx context.Context, proposalID string) (map[string]any, error) {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return nil, err
+	}
+	info, err := svc.OpenProposalDiff(ctx, proposalID)
+	if err != nil {
+		st.setAIError(err)
+		return nil, err
+	}
+	st.clearAIError()
+	st.syncAISignals(svc)
+	return info, nil
+}
+
+// AcceptAIProposal accepts a proposal from a chat card; stale proposals route
+// to the diff merge view instead of overwriting newer local edits.
+func (st *ShellState) AcceptAIProposal(ctx context.Context, proposalID string) (app.ProposalResolveResult, error) {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return app.ProposalResolveResult{}, err
+	}
+	res, err := svc.AcceptProposal(ctx, proposalID)
+	if err != nil {
+		st.setAIError(err)
+		return res, err
+	}
+	st.clearAIError()
+	st.syncAISignals(svc)
+	_ = st.refreshProposals(ctx)
+	return res, nil
+}
+
+// RejectAIProposal rejects a proposal from a chat card.
+func (st *ShellState) RejectAIProposal(ctx context.Context, proposalID string) (app.ProposalResolveResult, error) {
+	svc, err := st.ensureAIService()
+	if err != nil {
+		return app.ProposalResolveResult{}, err
+	}
+	res, err := svc.RejectProposal(ctx, proposalID)
+	if err != nil {
+		st.setAIError(err)
+		return res, err
+	}
+	st.clearAIError()
+	st.syncAISignals(svc)
+	_ = st.refreshProposals(ctx)
+	return res, nil
+}
+
+func (st *ShellState) setAIError(err error) {
+	if err == nil {
+		return
+	}
+	msg := err.Error()
+	st.publish(func() {
+		st.AIError.Set(msg)
+		st.AIStatus.Set("Error: " + msg)
+	})
+}
+
+func (st *ShellState) clearAIError() {
+	st.publish(func() { st.AIError.Set("") })
+}
+
+// --- provider form / native UI helpers ---
+
+// ResetAIProviderForm clears the provider settings dialog inputs for a new
+// OpenAI-Compatible provider.
+func (st *ShellState) ResetAIProviderForm() {
+	if st == nil {
+		return
+	}
+	st.publish(func() {
+		st.AIProviderEditID.Set("")
+		st.AIProviderNameInput.Set("")
+		st.AIProviderTypeInput.Set(string(llm.ProviderOpenAICompatible))
+		st.AIProviderBaseURLInput.Set("")
+		st.AIProviderModelInput.Set("")
+		st.AIProviderTemperatureInput.Set("0.7")
+		st.AIProviderMaxTokensInput.Set("2048")
+		st.AIProviderAPIKeyInput.Set("")
+	})
+}
+
+// EditAIProviderToForm loads an existing provider into the settings dialog
+// inputs. The API key input stays empty (existing secret is preserved).
+func (st *ShellState) EditAIProviderToForm(providerID string) error {
+	if st == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	providers, err := st.ListAIProviders(context.Background())
+	if err != nil {
+		return err
+	}
+	for _, p := range providers {
+		if p.ID != strings.TrimSpace(providerID) {
+			continue
+		}
+		st.publish(func() {
+			st.AIProviderEditID.Set(p.ID)
+			st.AIProviderNameInput.Set(p.Name)
+			st.AIProviderTypeInput.Set(string(p.Type))
+			st.AIProviderBaseURLInput.Set(p.BaseURL)
+			st.AIProviderModelInput.Set(p.Model)
+			st.AIProviderTemperatureInput.Set(strconv.FormatFloat(p.Temperature, 'f', -1, 64))
+			maxTokens := p.MaxTokens
+			if maxTokens <= 0 {
+				maxTokens = 2048
+			}
+			st.AIProviderMaxTokensInput.Set(strconv.Itoa(maxTokens))
+			st.AIProviderAPIKeyInput.Set("")
+		})
+		return nil
+	}
+	return llm.ErrProviderNotFound
+}
+
+// SaveAIProviderFromInput parses the provider form signals and saves the
+// provider, writing the API key only to SecretStore.
+func (st *ShellState) SaveAIProviderFromInput(ctx context.Context) (llm.ProviderConfig, error) {
+	if st == nil {
+		return llm.ProviderConfig{}, errors.New("desktop: missing shell state")
+	}
+	tempRaw := strings.TrimSpace(st.AIProviderTemperatureInput.Peek())
+	temp := 0.7
+	if tempRaw != "" {
+		parsed, err := strconv.ParseFloat(tempRaw, 64)
+		if err != nil {
+			err = fmt.Errorf("temperature must be a number: %w", err)
+			st.setAIError(err)
+			return llm.ProviderConfig{}, err
+		}
+		temp = parsed
+	}
+	maxTokens := 0
+	if raw := strings.TrimSpace(st.AIProviderMaxTokensInput.Peek()); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			err = errors.New("max tokens must be a non-negative integer")
+			st.setAIError(err)
+			return llm.ProviderConfig{}, err
+		}
+		maxTokens = parsed
+	}
+	cfg, err := st.SaveAIProvider(ctx, AIProviderInput{
+		ID:          st.AIProviderEditID.Peek(),
+		Name:        st.AIProviderNameInput.Peek(),
+		Type:        st.AIProviderTypeInput.Peek(),
+		BaseURL:     st.AIProviderBaseURLInput.Peek(),
+		Model:       st.AIProviderModelInput.Peek(),
+		Temperature: temp,
+		MaxTokens:   maxTokens,
+		APIKey:      st.AIProviderAPIKeyInput.Peek(),
+	})
+	if err != nil {
+		return cfg, err
+	}
+	st.publish(func() {
+		st.AIProviderAPIKeyInput.Set("")
+		st.AIProviderDialogOpen.Set(false)
+	})
+	return cfg, nil
+}
+
+// --- native UI event handlers ---
+
+func (st *ShellState) ToggleAISidebarFromUI() {
+	if st == nil {
+		return
+	}
+	st.AISidebarOpen.Update(func(open bool) bool { return !open })
+}
+
+func (st *ShellState) OpenAIProviderDialogFromUI() {
+	st.ResetAIProviderForm()
+	st.publish(func() { st.AIProviderDialogOpen.Set(true) })
+}
+
+func (st *ShellState) NewAIProviderFromUI() {
+	st.ResetAIProviderForm()
+}
+
+func (st *ShellState) EditAIProviderFromUI(id string) {
+	_ = st.EditAIProviderToForm(id)
+}
+
+func (st *ShellState) SetAIProviderTypeFromUI(providerType string) {
+	st.publish(func() { st.AIProviderTypeInput.Set(providerType) })
+}
+
+func (st *ShellState) SaveAIProviderFromUI() {
+	go func() {
+		_, _ = st.SaveAIProviderFromInput(context.Background())
+	}()
+}
+
+func (st *ShellState) SetActiveAIProviderFromUI(id string) {
+	go func() {
+		_ = st.SetActiveAIProvider(context.Background(), id)
+	}()
+}
+
+func (st *ShellState) DeleteAIProviderFromUI(id string) {
+	go func() {
+		_ = st.DeleteAIProvider(context.Background(), id)
+	}()
+}
+
+func (st *ShellState) ToggleAIAutoApplyFromUI() {
+	go func() {
+		_ = st.SetAIAutoApply(context.Background(), !st.AIAutoApply.Peek())
+	}()
+}
+
+func (st *ShellState) ToggleAIAttachDocumentFromUI() {
+	st.SetAIAttachDocument(!st.AIAttachDocument.Peek())
+}
+
+func (st *ShellState) SendAIMessageFromUI() {
+	text := strings.TrimSpace(st.AIInput.Peek())
+	if text == "" {
+		return
+	}
+	st.publish(func() { st.AIInput.Set("") })
+	go func() {
+		_, _ = st.SendAIMessage(context.Background(), text)
+	}()
+}
+
+func (st *ShellState) StopAIGenerationFromUI() {
+	go st.StopAIGeneration()
+}
+
+func (st *ShellState) ClearAIConversationFromUI() {
+	go st.ClearAIConversation()
+}
+
+func (st *ShellState) OpenAIProposalDiffFromUI(proposalID string) {
+	go func() { _, _ = st.OpenAIProposalDiff(context.Background(), proposalID) }()
+}
+
+func (st *ShellState) AcceptAIProposalFromUI(proposalID string) {
+	go func() { _, _ = st.AcceptAIProposal(context.Background(), proposalID) }()
+}
+
+func (st *ShellState) RejectAIProposalFromUI(proposalID string) {
+	go func() { _, _ = st.RejectAIProposal(context.Background(), proposalID) }()
+}
+
+// --- HostBridge bindings ---
+
+// GetAIProviders lists configured chat providers.
+func (b *HostBridge) GetAIProviders(ctx context.Context) ([]llm.ProviderConfig, error) {
+	if b == nil || b.state == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	return b.state.ListAIProviders(ctx)
+}
+
+// SaveAIProvider adds/updates a provider (API key stored via SecretStore only).
+func (b *HostBridge) SaveAIProvider(ctx context.Context, input AIProviderInput) (llm.ProviderConfig, error) {
+	if b == nil || b.state == nil {
+		return llm.ProviderConfig{}, errors.New("desktop: missing shell state")
+	}
+	return b.state.SaveAIProvider(ctx, input)
+}
+
+// DeleteAIProvider removes a provider.
+func (b *HostBridge) DeleteAIProvider(ctx context.Context, id string) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.DeleteAIProvider(ctx, id)
+}
+
+// SetActiveAIProvider switches active provider.
+func (b *HostBridge) SetActiveAIProvider(ctx context.Context, id string) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.SetActiveAIProvider(ctx, id)
+}
+
+// SetAIAutoApply persists the AI write policy toggle.
+func (b *HostBridge) SetAIAutoApply(ctx context.Context, enabled bool) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.SetAIAutoApply(ctx, enabled)
+}
+
+// SetAIAttachDocument toggles default current-document context attachment.
+func (b *HostBridge) SetAIAttachDocument(_ context.Context, enabled bool) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	b.state.SetAIAttachDocument(enabled)
+	return nil
+}
+
+// SetAISelectedBlocks selects block IDs to attach as document context.
+func (b *HostBridge) SetAISelectedBlocks(_ context.Context, blockIDs []string) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	b.state.SetAISelectedBlocks(blockIDs)
+	return nil
+}
+
+// SendAIMessage sends one chat turn and returns the completed result.
+func (b *HostBridge) SendAIMessage(ctx context.Context, text string) (agent.SendResult, error) {
+	if b == nil || b.state == nil {
+		return agent.SendResult{}, errors.New("desktop: missing shell state")
+	}
+	return b.state.SendAIMessage(ctx, text)
+}
+
+// StopAIGeneration cancels the in-flight generation.
+func (b *HostBridge) StopAIGeneration(_ context.Context) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	b.state.StopAIGeneration()
+	return nil
+}
+
+// ClearAIConversation resets chat history.
+func (b *HostBridge) ClearAIConversation(_ context.Context) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	b.state.ClearAIConversation()
+	return nil
+}
+
+// GetAISnapshot returns the sidebar snapshot.
+func (b *HostBridge) GetAISnapshot(ctx context.Context) (agent.Snapshot, error) {
+	if b == nil || b.state == nil {
+		return agent.Snapshot{}, errors.New("desktop: missing shell state")
+	}
+	return b.state.AISnapshot(ctx)
+}
+
+// OpenAIProposalDiff opens the proposal diff review view.
+func (b *HostBridge) OpenAIProposalDiff(ctx context.Context, proposalID string) (map[string]any, error) {
+	if b == nil || b.state == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	return b.state.OpenAIProposalDiff(ctx, proposalID)
+}
+
+// AcceptAIProposal accepts a proposal card proposal.
+func (b *HostBridge) AcceptAIProposal(ctx context.Context, proposalID string) (app.ProposalResolveResult, error) {
+	if b == nil || b.state == nil {
+		return app.ProposalResolveResult{}, errors.New("desktop: missing shell state")
+	}
+	return b.state.AcceptAIProposal(ctx, proposalID)
+}
+
+// RejectAIProposal rejects a proposal card proposal.
+func (b *HostBridge) RejectAIProposal(ctx context.Context, proposalID string) (app.ProposalResolveResult, error) {
+	if b == nil || b.state == nil {
+		return app.ProposalResolveResult{}, errors.New("desktop: missing shell state")
+	}
+	return b.state.RejectAIProposal(ctx, proposalID)
+}
+
+// --- native UI ---
+
+func aiSidebarView(st *ShellState) {
+	ui.Column().Style(aiSidebarSt).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text("AI Assistant").Style(headingSt)
+			ui.Button("Close AI").Style(navItemSt).OnClick(st.ToggleAISidebarFromUI)
+		})
+		ui.Dynamic(func() {
+			activeID := st.AIActiveProviderID.Get()
+			providers := st.AIProviders.Get()
+			label := "No provider configured"
+			for _, p := range providers {
+				if p.ID == activeID {
+					label = fmt.Sprintf("Provider: %s (%s / %s)", p.Name, p.Type, p.Model)
+					break
+				}
+			}
+			ui.Text(label).Style(mutedSt)
+		})
+		ui.For(st.AIProviders, func(p llm.ProviderConfig) string { return p.ID }, func(p llm.ProviderConfig) {
+			provider := p
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				label := "Use " + provider.Name
+				if st.AIActiveProviderID.Get() == provider.ID {
+					label = "✓ " + provider.Name
+				}
+				ui.Button(label).Style(navItemSt).OnClick(func() {
+					st.SetActiveAIProviderFromUI(provider.ID)
+				})
+				ui.Button("Edit " + provider.Name).Style(navItemSt).OnClick(func() {
+					st.EditAIProviderFromUI(provider.ID)
+				})
+			})
+		})
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Button("AI Settings").Style(navItemSt).OnClick(st.OpenAIProviderDialogFromUI)
+			ui.Button("New Chat").Style(navItemSt).OnClick(st.ClearAIConversationFromUI)
+		})
+		ui.Dynamic(func() {
+			state := "OFF"
+			if st.AIAttachDocument.Get() {
+				state = "ON"
+			}
+			blocks := st.AISelectedBlocks()
+			text := "Attach current document: " + state
+			if len(blocks) > 0 {
+				text += " (blocks: " + strings.Join(blocks, ", ") + ")"
+			}
+			ui.Text(text).Style(mutedSt)
+		})
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Button("Toggle Document Context").Style(navItemSt).OnClick(st.ToggleAIAttachDocumentFromUI)
+			ui.Button("Toggle Auto-Apply").Style(navItemSt).OnClick(st.ToggleAIAutoApplyFromUI)
+		})
+		ui.Dynamic(func() {
+			auto := "OFF"
+			if st.AIAutoApply.Get() {
+				auto = "ON"
+			}
+			ui.Text("Auto-apply AI edits: " + auto).Style(mutedSt)
+		})
+
+		ui.For(st.AIMessages, func(m agent.Message) string { return m.ID }, func(m agent.Message) {
+			msg := m
+			ui.Column().Style(aiMessageSt).Children(func() {
+				role := "You"
+				if msg.Role == agent.RoleAssistant {
+					role = "AI"
+				}
+				ui.Textf("%s [%s]", role, msg.Status).Style(s.FontSize(12), s.FontWeight(s.Bold))
+				if msg.Content != "" {
+					ui.Text(msg.Content)
+				}
+				if msg.Reasoning != "" {
+					ui.Text("Thinking: " + msg.Reasoning).Style(mutedSt)
+				}
+				if msg.Context != nil {
+					ui.Textf("Context: %s rev=%d", msg.Context.DocID, msg.Context.Rev).Style(mutedSt)
+				}
+				if msg.Error != "" {
+					ui.Text("Error: " + msg.Error).Style(mutedSt)
+				}
+				ui.For(msg.ToolCalls, func(c agent.ToolCallCard) string { return c.ID }, func(c agent.ToolCallCard) {
+					card := c
+					ui.Column().Style(aiToolCardSt).Children(func() {
+						ui.Textf("Tool %s [%s]", card.Name, card.Status).Style(s.FontSize(12), s.FontWeight(s.Bold))
+						if card.ArgsSummary != "" {
+							ui.Text("args: " + card.ArgsSummary).Style(mutedSt)
+						}
+						if card.ResultSummary != "" {
+							ui.Text("result: " + card.ResultSummary).Style(mutedSt)
+						}
+						if card.Error != "" {
+							ui.Text("error: " + card.Error).Style(mutedSt)
+						}
+						if card.Proposal != nil {
+							prop := card.Proposal
+							ui.Textf("Proposal %s (%s) base_rev=%d status=%s", prop.ID, prop.Kind, prop.BaseRev, prop.Status).Style(s.FontSize(12), s.FontWeight(s.Bold))
+							ui.Row().Style(s.Gap(4)).Children(func() {
+								ui.Button("打开 Diff 审阅").Style(navItemSt).OnClick(func() {
+									st.OpenAIProposalDiffFromUI(prop.ID)
+								})
+								ui.Button("接受").Style(navItemSt).OnClick(func() {
+									st.AcceptAIProposalFromUI(prop.ID)
+								})
+								ui.Button("拒绝").Style(navItemSt).OnClick(func() {
+									st.RejectAIProposalFromUI(prop.ID)
+								})
+							})
+						}
+					})
+				})
+			})
+		})
+
+		ui.TextInput(st.AIInput)
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.PrimaryButton("Send").OnClick(st.SendAIMessageFromUI)
+			ui.Button("Stop").Style(navItemSt).OnClick(st.StopAIGenerationFromUI)
+		})
+		ui.Text(st.AIStatus).Style(mutedSt)
+		ui.Dynamic(func() {
+			if errText := st.AIError.Get(); errText != "" {
+				ui.Text("Error: " + errText).Style(mutedSt)
+			}
+		})
+	})
+}
+
+func aiProviderDialogView(st *ShellState) {
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.Text("AI Provider Settings").Style(s.FontSize(16), s.FontWeight(s.Bold))
+		ui.Text("Multiple providers (OpenAI-Compatible incl. Ollama or Anthropic Messages). API keys are stored in OS Keychain via SecretStore, never in settings JSON.").Style(mutedSt)
+		ui.Text("Provider name").Style(mutedSt)
+		ui.TextInput(st.AIProviderNameInput)
+		ui.Dynamic(func() {
+			ui.Text("Type: " + st.AIProviderTypeInput.Get()).Style(mutedSt)
+		})
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Button("Type OpenAI-Compatible").Style(navItemSt).OnClick(func() {
+				st.SetAIProviderTypeFromUI(string(llm.ProviderOpenAICompatible))
+			})
+			ui.Button("Type Anthropic").Style(navItemSt).OnClick(func() {
+				st.SetAIProviderTypeFromUI(string(llm.ProviderAnthropic))
+			})
+		})
+		ui.Text("Base URL (empty = provider default)").Style(mutedSt)
+		ui.TextInput(st.AIProviderBaseURLInput)
+		ui.Text("Model").Style(mutedSt)
+		ui.TextInput(st.AIProviderModelInput)
+		ui.Text("Temperature (0-2)").Style(mutedSt)
+		ui.TextInput(st.AIProviderTemperatureInput)
+		ui.Text("Max tokens").Style(mutedSt)
+		ui.TextInput(st.AIProviderMaxTokensInput)
+		ui.Text("API Key (stored in OS Keychain/SecretStore only; leave blank to keep existing)").Style(mutedSt)
+		ui.TextInput(st.AIProviderAPIKeyInput)
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.PrimaryButton("Save Provider").OnClick(st.SaveAIProviderFromUI)
+			ui.Button("New Provider").OnClick(st.NewAIProviderFromUI)
+			ui.Button("Toggle Auto-Apply").Style(navItemSt).OnClick(st.ToggleAIAutoApplyFromUI)
+			ui.Button("Close").OnClick(func() { st.AIProviderDialogOpen.Set(false) })
+		})
+		ui.Dynamic(func() {
+			auto := "OFF"
+			if st.AIAutoApply.Get() {
+				auto = "ON"
+			}
+			ui.Text("Auto-apply AI edits: " + auto).Style(mutedSt)
+			editID := st.AIProviderEditID.Get()
+			if editID != "" {
+				ui.Text("Editing provider: " + editID).Style(mutedSt)
+			}
+		})
+		ui.Text("Configured providers").Style(headingSt)
+		ui.For(st.AIProviders, func(p llm.ProviderConfig) string { return p.ID }, func(p llm.ProviderConfig) {
+			provider := p
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Textf("%s — %s / %s (%s, temp %.2f)", provider.Name, provider.Type, provider.Model, provider.BaseURL, provider.Temperature)
+				ui.Button("Edit " + provider.Name).Style(navItemSt).OnClick(func() {
+					st.EditAIProviderFromUI(provider.ID)
+				})
+				ui.Button("Set Active " + provider.Name).Style(navItemSt).OnClick(func() {
+					st.SetActiveAIProviderFromUI(provider.ID)
+				})
+				ui.Button("Delete " + provider.Name).Style(navItemSt).OnClick(func() {
+					st.DeleteAIProviderFromUI(provider.ID)
+				})
+			})
+		})
+	})
+}

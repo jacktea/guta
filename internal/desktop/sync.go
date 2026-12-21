@@ -13,12 +13,20 @@ import (
 	"github.com/jacktea/gota/internal/websync"
 )
 
-// SetSecretStore injects the credential store used for WebDAV passwords.
+// SetSecretStore injects the credential store used for WebDAV passwords and
+// AI provider API keys.
 func (st *ShellState) SetSecretStore(store secretstore.Store) {
-	if st == nil || st.app == nil {
+	if st == nil || st.app == nil || store == nil {
 		return
 	}
 	st.app.SetSecretStore(store)
+	st.aiMu.Lock()
+	st.secretStore = store
+	svc := st.aiService
+	st.aiMu.Unlock()
+	if svc != nil {
+		svc.SetSecretStore(store)
+	}
 }
 
 // SetSyncClock injects a deterministic clock for sync timers/debounce.

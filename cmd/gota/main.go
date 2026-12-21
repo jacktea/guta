@@ -34,6 +34,7 @@ func main() {
 
 	assetStore, sampleAsset := desktop.NewMemoryAssetStore()
 	shellState := desktop.NewShellState(nil)
+	shellState.AISidebarOpen.Set(true)
 	// Production credentials live in the macOS Keychain (in-memory off macOS).
 	shellState.SetSecretStore(secretstore.PlatformStore("Gota"))
 	defer shellState.StopSync()

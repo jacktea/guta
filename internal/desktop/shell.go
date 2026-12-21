@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -9,8 +10,11 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/jacktea/gota/internal/agent"
 	"github.com/jacktea/gota/internal/app"
 	"github.com/jacktea/gota/internal/export"
+	"github.com/jacktea/gota/internal/llm"
+	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
 )
@@ -116,6 +120,34 @@ type ShellState struct {
 	// Manual asset GC settings/report state.
 	AssetGCSafetyDaysInput *ui.Signal[string]
 	AssetGCReport          *ui.Signal[string]
+
+	// Built-in AI sidebar state/signals (BYOK providers, streaming chat, tools).
+	AISidebarOpen              *ui.Signal[bool]
+	AIProviders                *ui.Signal[[]llm.ProviderConfig]
+	AIActiveProviderID         *ui.Signal[string]
+	AIAutoApply                *ui.Signal[bool]
+	AIAttachDocument           *ui.Signal[bool]
+	AIMessages                 *ui.Signal[[]agent.Message]
+	AIGenerating               *ui.Signal[bool]
+	AIStatus                   *ui.Signal[string]
+	AIError                    *ui.Signal[string]
+	AIInput                    *ui.Signal[string]
+	AIProviderDialogOpen       *ui.Signal[bool]
+	AIProviderEditID           *ui.Signal[string]
+	AIProviderNameInput        *ui.Signal[string]
+	AIProviderTypeInput        *ui.Signal[string]
+	AIProviderBaseURLInput     *ui.Signal[string]
+	AIProviderModelInput       *ui.Signal[string]
+	AIProviderTemperatureInput *ui.Signal[string]
+	AIProviderMaxTokensInput   *ui.Signal[string]
+	AIProviderAPIKeyInput      *ui.Signal[string]
+
+	aiMu             sync.Mutex
+	aiService        *agent.Service
+	aiSettingsPath   string
+	aiHTTPClient     *http.Client
+	aiSelectedBlocks []string
+	secretStore      secretstore.Store
 
 	tabMu           sync.Mutex
 	syncStateMu     sync.Mutex
@@ -233,6 +265,27 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		ProposalMergePanel:     ui.NewSignal[*ProposalMergePayload](nil),
 		AssetGCSafetyDaysInput: ui.NewSignal(formatSafetyDays(vault.DefaultAssetGCSafetyWindow)),
 		AssetGCReport:          ui.NewSignal(""),
+
+		AISidebarOpen:              ui.NewSignal(false),
+		AIProviders:                ui.NewSignalFunc([]llm.ProviderConfig(nil), providersEqual),
+		AIActiveProviderID:         ui.NewSignal(""),
+		AIAutoApply:                ui.NewSignal(false),
+		AIAttachDocument:           ui.NewSignal(true),
+		AIMessages:                 ui.NewSignalFunc([]agent.Message(nil), messagesEqual),
+		AIGenerating:               ui.NewSignal(false),
+		AIStatus:                   ui.NewSignal("Ready"),
+		AIError:                    ui.NewSignal(""),
+		AIInput:                    ui.NewSignal(""),
+		AIProviderDialogOpen:       ui.NewSignal(false),
+		AIProviderEditID:           ui.NewSignal(""),
+		AIProviderNameInput:        ui.NewSignal(""),
+		AIProviderTypeInput:        ui.NewSignal(string(llm.ProviderOpenAICompatible)),
+		AIProviderBaseURLInput:     ui.NewSignal(""),
+		AIProviderModelInput:       ui.NewSignal(""),
+		AIProviderTemperatureInput: ui.NewSignal("0.7"),
+		AIProviderMaxTokensInput:   ui.NewSignal("2048"),
+		AIProviderAPIKeyInput:      ui.NewSignal(""),
+		secretStore:                a.SecretStore(),
 	}
 	st.app.SetSyncGuard(st, st)
 	st.app.SubscribeSyncStatus(func(status websync.Status) {
@@ -365,6 +418,9 @@ var (
 func ShellView(st *ShellState) func() {
 	return func() {
 		st.BindUI(ui.Current().Post)
+		if _, err := st.ensureAIService(); err != nil {
+			st.setAIError(err)
+		}
 		for _, spec := range HostShortcutSpecs {
 			id := spec.ID
 			ui.Shortcut(spec.Mods, spec.Key, func() { st.TriggerShortcut(id) })
@@ -389,6 +445,7 @@ func ShellView(st *ShellState) func() {
 						_, _ = st.RefreshTypstStatus(context.Background())
 						st.SettingsOpen.Set(true)
 					})
+					ui.Button("AI Chat").Style(navItemSt).OnClick(st.ToggleAISidebarFromUI)
 					ui.Button("Trash").Style(navItemSt).OnClick(func() { st.TrashOpen.Set(true) })
 				})
 				ui.Row().Style(s.Gap(6)).Children(func() {
@@ -477,6 +534,13 @@ func ShellView(st *ShellState) func() {
 					ui.WebView(st.WebView.Peek()).Style(webViewSt)
 				})
 			})
+			ui.Show(func() bool { return st.AISidebarOpen.Get() }, func() {
+				aiSidebarView(st)
+			})
+		})
+
+		ui.Dialog(st.AIProviderDialogOpen, func(ui.Element) {
+			aiProviderDialogView(st)
 		})
 
 		ui.Dialog(st.PaletteOpen, func(ui.Element) {
