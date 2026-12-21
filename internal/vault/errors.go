@@ -43,6 +43,8 @@ var (
 	ErrNotDeleted = errors.New("vault: node is not deleted")
 	// ErrInvalidRestoreStrategy indicates an unknown restore strategy.
 	ErrInvalidRestoreStrategy = errors.New("vault: invalid restore strategy")
+	// ErrInvalidAsset indicates an asset upload is empty, oversized, or not a supported image.
+	ErrInvalidAsset = errors.New("vault: invalid asset")
 )
 
 // ValidationError carries the KDoc validator issues for an invalid document.

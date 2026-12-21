@@ -275,11 +275,15 @@ func (st *ShellState) CreateVault(ctx context.Context, root string) (vault.Meta,
 
 // CreateVaultWithOptions creates and activates a new vault.
 func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, opts ...vault.Option) (vault.Meta, error) {
+	if _, err := st.FlushActive(ctx); err != nil {
+		return vault.Meta{}, err
+	}
 	v, err := st.app.CreateVault(ctx, root, opts...)
 	if err != nil {
 		st.setStatusError(err)
 		return vault.Meta{}, err
 	}
+	st.resetTabs(ctx)
 	if err := st.refresh(ctx, "", "Vault created: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
@@ -293,11 +297,15 @@ func (st *ShellState) OpenVault(ctx context.Context, root string) (vault.Meta, e
 
 // OpenVaultWithOptions opens an existing vault with explicit options.
 func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opts ...vault.Option) (vault.Meta, error) {
+	if _, err := st.FlushActive(ctx); err != nil {
+		return vault.Meta{}, err
+	}
 	v, err := st.app.OpenVault(ctx, root, opts...)
 	if err != nil {
 		st.setStatusError(err)
 		return vault.Meta{}, err
 	}
+	st.resetTabs(ctx)
 	st.publish(func() {
 		st.RestorePrompt.Set(nil)
 		st.RestoreDialogOpen.Set(false)
@@ -316,7 +324,11 @@ func (st *ShellState) SwitchVault(ctx context.Context, root string) (vault.Meta,
 
 // CloseVault closes the active vault and clears workspace state.
 func (st *ShellState) CloseVault() error {
+	if _, err := st.FlushActive(context.Background()); err != nil {
+		return err
+	}
 	err := st.app.Close()
+	st.resetTabs(context.Background())
 	st.publish(func() {
 		st.VaultPath.Set("")
 		st.VaultID.Set("")
@@ -545,7 +557,9 @@ func (st *ShellState) CreateVaultFromInput() {
 		st.setStatus("Enter a vault directory path first")
 		return
 	}
-	_, _ = st.CreateVault(context.Background(), root)
+	st.dispatchTabAction(func() {
+		_, _ = st.CreateVault(context.Background(), root)
+	})
 }
 
 // SwitchVaultFromInput opens/switches to the vault path in the settings input.
@@ -555,7 +569,9 @@ func (st *ShellState) SwitchVaultFromInput() {
 		st.setStatus("Enter a vault directory path first")
 		return
 	}
-	_, _ = st.OpenVault(context.Background(), root)
+	st.dispatchTabAction(func() {
+		_, _ = st.OpenVault(context.Background(), root)
+	})
 }
 
 // CreateFolderFromInput creates a folder under the selected node (or root) using the title input.
