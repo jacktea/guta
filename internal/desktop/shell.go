@@ -4,10 +4,12 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/vault"
 )
 
 // HostShortcutSpec maps a canonical shortcut ID (matching KdocEditor.ignoredShortcuts)
@@ -65,6 +67,20 @@ type ShellState struct {
 	RestoreDialogOpen *ui.Signal[bool]
 	RestorePrompt     *ui.Signal[*RestorePrompt]
 	StatusMessage     *ui.Signal[string]
+
+	// Multi-tab state and editor runtime.
+	Tabs        *ui.Signal[[]TabInfo]
+	ActiveTabID *ui.Signal[string]
+
+	tabMu         sync.Mutex
+	tabs          []*tabRecord
+	activeTabID   string
+	editorRuntime EditorRuntime
+	autosaveDelay time.Duration
+	autosaveTimer *time.Timer
+	autosaveGen   uint64
+	autosaveDocID string
+	flushMu       sync.Mutex
 }
 
 // NewShellState initializes reactive state for the desktop shell.
@@ -99,6 +115,9 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		RestoreDialogOpen: ui.NewSignal(false),
 		RestorePrompt:     ui.NewSignal[*RestorePrompt](nil),
 		StatusMessage:     ui.NewSignal(""),
+		Tabs:              ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
+		ActiveTabID:       ui.NewSignal(""),
+		autosaveDelay:     DefaultAutosaveDelay,
 	}
 }
 
@@ -136,9 +155,26 @@ func (st *ShellState) TriggerShortcut(shortcut string) {
 	}
 	if post != nil {
 		post(apply)
-		return
+	} else {
+		apply()
 	}
-	apply()
+
+	switch shortcut {
+	case "Mod-w":
+		st.dispatchTabAction(func() {
+			_, _ = st.CloseActiveTab(context.Background())
+		})
+	case "Mod-t":
+		st.dispatchTabAction(func() {
+			_, _ = st.NewDocumentTab(context.Background())
+		})
+	case "Mod-s":
+		st.dispatchTabAction(func() {
+			if res, err := st.FlushActive(context.Background()); err == nil && res.Saved {
+				st.setStatus("Saved")
+			}
+		})
+	}
 }
 
 // HostBridge exposes Go methods to the WebView via mygo.Bind.
@@ -170,6 +206,7 @@ func (b *HostBridge) OnHostShortcut(_ context.Context, shortcut string) string {
 
 var (
 	shellFill = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	tabBarSt  = s.Of(s.Gap(6), s.Align(s.Center))
 	sidebarSt = s.Of(
 		s.Width(240),
 		s.Padding(12, 10),
@@ -214,6 +251,12 @@ func ShellView(st *ShellState) func() {
 				ui.For(st.TreeItems, func(item TreeItem) string { return item.ID }, func(item TreeItem) {
 					rowStyle := s.Of(navItemSt, s.PaddingLeft(float32(8+item.Depth*12)))
 					ui.Button(item.Title).Style(rowStyle).OnClick(func() {
+						if item.Kind == vault.NodeKindDocument {
+							st.dispatchTabAction(func() {
+								st.OpenTreeDocument(context.Background(), item.ID)
+							})
+							return
+						}
 						st.SelectNode(item.ID)
 					})
 				})
@@ -233,6 +276,28 @@ func ShellView(st *ShellState) func() {
 				ui.Text("Mod-k: Link | Mod-p: Palette").Style(mutedSt)
 			})
 			ui.Column().Style(mainPaneSt).Children(func() {
+				// Native multi-tab bar over the single reused ui.WebView.
+				ui.Row().Style(tabBarSt).Children(func() {
+					ui.For(st.Tabs, func(tab TabInfo) string { return tab.ID }, func(tab TabInfo) {
+						ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+							label := tab.Title
+							if tab.Active {
+								label = "● " + label
+							}
+							if tab.Dirty {
+								label += " •"
+							}
+							ui.Button(label).Style(navItemSt).OnClick(func() {
+								st.ActivateTabFromUI(tab.ID)
+							})
+							ui.Button("Close " + tab.Title).Style(navItemSt).OnClick(func() {
+								st.CloseTabFromUI(tab.ID)
+							})
+						})
+					})
+					ui.Button("+").Style(navItemSt).OnClick(st.NewDocumentTabFromUI)
+					ui.Button("Toggle View").Style(navItemSt).OnClick(st.ToggleActiveTabViewFromUI)
+				})
 				ui.Show(func() bool { return st.WebView.Get() != nil }, func() {
 					ui.WebView(st.WebView.Peek()).Style(webViewSt)
 				})

@@ -1,7 +1,9 @@
 import type {
   KdocImageSourceMode,
+  KdocInsertKind,
   KdocResourceAdapter,
 } from "@docfabric/kdoc-editor-bundle";
+import { insertKinds as defaultInsertKinds } from "@docfabric/kdoc-editor-bundle/editor/core";
 import type {
   KdocImageRef,
   KdocResolvedImage,
@@ -16,6 +18,15 @@ export const GOTA_HOST_SHORTCUTS = [
   "Mod-t",
   "Mod-Shift-f",
 ] as const;
+
+// Gota does not support interactive drawing creation; drawingBlock stays
+// renderable for imported .dfpkg snapshots but is hidden from insert menus.
+export const GOTA_EXCLUDED_INSERT_KINDS = ["drawingBlock"] as const;
+export const GOTA_INSERT_KINDS: readonly KdocInsertKind[] =
+  defaultInsertKinds.filter(
+    ([kind]) =>
+      !(GOTA_EXCLUDED_INSERT_KINDS as readonly string[]).includes(kind),
+  ) as readonly KdocInsertKind[];
 
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 

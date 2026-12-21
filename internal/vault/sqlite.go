@@ -71,6 +71,15 @@ CREATE TABLE IF NOT EXISTS vault_meta (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS assets (
+	sha256 TEXT PRIMARY KEY,
+	extension TEXT NOT NULL,
+	media_type TEXT NOT NULL,
+	byte_size INTEGER NOT NULL,
+	rel_path TEXT NOT NULL,
+	created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assets_media_type ON assets(media_type);
 `
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("vault: migrate index schema: %w", err)

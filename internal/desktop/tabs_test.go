@@ -1,0 +1,667 @@
+package desktop_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/jacktea/gota/internal/desktop"
+	"github.com/jacktea/gota/internal/vault"
+)
+
+type ackRecord struct {
+	DocID       string
+	EditSeq     int64
+	Rev         int64
+	ContentHash string
+}
+
+type fakeEditorRuntime struct {
+	mu         sync.Mutex
+	buf        desktop.EditorBuffer
+	probeErr   error
+	applyErr   error
+	ackErr     error
+	applied    []desktop.ActiveDocument
+	acks       []ackRecord
+	clearCalls int
+	probes     int
+}
+
+func (f *fakeEditorRuntime) Probe(_ context.Context) (desktop.EditorBuffer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.probes++
+	if f.probeErr != nil {
+		return desktop.EditorBuffer{}, f.probeErr
+	}
+	return f.buf, nil
+}
+
+func (f *fakeEditorRuntime) ApplyDocument(_ context.Context, doc desktop.ActiveDocument) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.applyErr != nil {
+		return f.applyErr
+	}
+	f.applied = append(f.applied, doc)
+	f.buf = desktop.EditorBuffer{
+		DocID:     doc.DocID,
+		Dirty:     false,
+		EditSeq:   0,
+		ScrollTop: doc.ScrollTop,
+		Rev:       doc.Rev,
+		Kdoc:      doc.Kdoc,
+	}
+	return nil
+}
+
+func (f *fakeEditorRuntime) AckSaved(_ context.Context, docID string, editSeq, rev int64, contentHash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.acks = append(f.acks, ackRecord{DocID: docID, EditSeq: editSeq, Rev: rev, ContentHash: contentHash})
+	if f.ackErr != nil {
+		return f.ackErr
+	}
+	if f.buf.DocID == docID && editSeq >= f.buf.EditSeq {
+		f.buf.Dirty = false
+		f.buf.Rev = rev
+	}
+	return nil
+}
+
+func (f *fakeEditorRuntime) Clear(_ context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clearCalls++
+	f.buf = desktop.EditorBuffer{}
+	return nil
+}
+
+func (f *fakeEditorRuntime) setBuffer(buf desktop.EditorBuffer) {
+	f.mu.Lock()
+	f.buf = buf
+	f.mu.Unlock()
+}
+
+func (f *fakeEditorRuntime) setProbeErr(err error) {
+	f.mu.Lock()
+	f.probeErr = err
+	f.mu.Unlock()
+}
+
+func (f *fakeEditorRuntime) buffer() desktop.EditorBuffer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.buf
+}
+
+func (f *fakeEditorRuntime) lastApplied() desktop.ActiveDocument {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.applied) == 0 {
+		return desktop.ActiveDocument{}
+	}
+	return f.applied[len(f.applied)-1]
+}
+
+func (f *fakeEditorRuntime) appliedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.applied)
+}
+
+func (f *fakeEditorRuntime) lastAck() ackRecord {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.acks) == 0 {
+		return ackRecord{}
+	}
+	return f.acks[len(f.acks)-1]
+}
+
+func (f *fakeEditorRuntime) ackCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.acks)
+}
+
+func (f *fakeEditorRuntime) cleared() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.clearCalls
+}
+
+func testDocMap(text string) map[string]any {
+	return map[string]any{
+		"schema":  "kdoc",
+		"version": float64(1),
+		"type":    "document",
+		"content": []any{
+			map[string]any{
+				"type": "paragraph",
+				"id":   "p1",
+				"content": []any{
+					map[string]any{"type": "text", "text": text},
+				},
+			},
+		},
+	}
+}
+
+func testDocMapFor(blockID, text string) map[string]any {
+	doc := testDocMap(text)
+	doc["content"].([]any)[0].(map[string]any)["id"] = blockID
+	return doc
+}
+
+func setupTabState(t *testing.T) (context.Context, *desktop.ShellState, *fakeEditorRuntime, vault.Node, vault.Node) {
+	t.Helper()
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	rt := &fakeEditorRuntime{}
+	state.SetEditorRuntime(rt)
+	root := filepath.Join(t.TempDir(), "vault")
+	if _, err := state.CreateVault(ctx, root); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	docA, err := state.CreateDocument(ctx, "", "Doc A", testDocMap("Alpha"))
+	if err != nil {
+		t.Fatalf("CreateDocument(A): %v", err)
+	}
+	docB, err := state.CreateDocument(ctx, "", "Doc B", testDocMap("Beta"))
+	if err != nil {
+		t.Fatalf("CreateDocument(B): %v", err)
+	}
+	return ctx, state, rt, docA, docB
+}
+
+func eventually(t *testing.T, timeout time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestTabsOpenSwitchRestoreScrollAndClose(t *testing.T) {
+	ctx, state, rt, docA, docB := setupTabState(t)
+
+	tabA, err := state.OpenTab(ctx, docA.ID)
+	if err != nil {
+		t.Fatalf("OpenTab(A): %v", err)
+	}
+	if tabA.ID == "" || tabA.DocID != docA.ID || !tabA.Active || tabA.ViewMode != desktop.TabViewEditor {
+		t.Fatalf("tabA = %+v", tabA)
+	}
+	if state.ActiveTabID.Peek() != tabA.ID {
+		t.Fatalf("ActiveTabID signal = %q, want %q", state.ActiveTabID.Peek(), tabA.ID)
+	}
+	applied := rt.lastApplied()
+	if !applied.HasDocument || applied.DocID != docA.ID || applied.Kdoc == nil || applied.ScrollTop != 0 {
+		t.Fatalf("applied doc A = %+v", applied)
+	}
+
+	// Simulate the user scrolled doc A before switching to B.
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: false, ScrollTop: 240, Kdoc: testDocMap("Alpha")})
+	tabB, err := state.OpenTab(ctx, docB.ID)
+	if err != nil {
+		t.Fatalf("OpenTab(B): %v", err)
+	}
+	if tabB.DocID != docB.ID || !tabB.Active {
+		t.Fatalf("tabB = %+v", tabB)
+	}
+	applied = rt.lastApplied()
+	if applied.DocID != docB.ID || applied.ScrollTop != 0 {
+		t.Fatalf("applied doc B = %+v, want B at scroll 0", applied)
+	}
+	tabs, _ := state.ListTabs(ctx)
+	if len(tabs) != 2 || tabs[0].DocID != docA.ID || tabs[0].ScrollTop != 240 || tabs[0].Active || !tabs[1].Active {
+		t.Fatalf("tabs after open B = %+v", tabs)
+	}
+
+	// Scroll doc B and switch back to A: B scroll captured, A scroll restored.
+	rt.setBuffer(desktop.EditorBuffer{DocID: docB.ID, Dirty: false, ScrollTop: 75, Kdoc: testDocMap("Beta")})
+	if _, err := state.ActivateTab(ctx, tabA.ID); err != nil {
+		t.Fatalf("ActivateTab(A): %v", err)
+	}
+	applied = rt.lastApplied()
+	if applied.DocID != docA.ID || applied.ScrollTop != 240 {
+		t.Fatalf("applied restored A = %+v, want scroll 240", applied)
+	}
+	tabs, _ = state.ListTabs(ctx)
+	if len(tabs) != 2 || tabs[0].DocID != docA.ID || !tabs[0].Active || tabs[1].ScrollTop != 75 {
+		t.Fatalf("tabs after activate A = %+v", tabs)
+	}
+
+	// Explicit scroll updates persist in tab metadata.
+	if err := state.UpdateTabScroll(ctx, docA.ID, 333); err != nil {
+		t.Fatalf("UpdateTabScroll: %v", err)
+	}
+	tabs, _ = state.ListTabs(ctx)
+	if tabs[0].ScrollTop != 333 {
+		t.Fatalf("updated scroll = %v, want 333", tabs[0].ScrollTop)
+	}
+
+	// Closing the active tab selects the neighbor and applies it to the same runtime.
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: false, ScrollTop: 333, Kdoc: testDocMap("Alpha")})
+	next, err := state.CloseTab(ctx, tabA.ID)
+	if err != nil {
+		t.Fatalf("CloseTab(A): %v", err)
+	}
+	if next.DocID != docB.ID || !next.Active {
+		t.Fatalf("close active next = %+v, want B active", next)
+	}
+	applied = rt.lastApplied()
+	if applied.DocID != docB.ID || applied.ScrollTop != 75 {
+		t.Fatalf("applied doc after close = %+v, want B scroll 75", applied)
+	}
+
+	// Closing the last tab clears the editor runtime.
+	if _, err := state.CloseTab(ctx, tabB.ID); err != nil {
+		t.Fatalf("CloseTab(B): %v", err)
+	}
+	tabs, _ = state.ListTabs(ctx)
+	if len(tabs) != 0 || state.ActiveTabID.Peek() != "" {
+		t.Fatalf("tabs after closing last = %+v active=%q", tabs, state.ActiveTabID.Peek())
+	}
+	if rt.cleared() == 0 {
+		t.Fatalf("expected runtime Clear after closing last tab")
+	}
+}
+
+func TestAutosaveDebouncePersistsDirtyBuffer(t *testing.T) {
+	ctx, state, rt, docA, _ := setupTabState(t)
+	state.SetAutosaveDelay(100 * time.Millisecond)
+
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	bridge := desktop.NewHostBridge(state, "sample")
+
+	draft1 := testDocMapFor("p1", "Draft one")
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID: docA.ID, Dirty: true, EditSeq: 1, ScrollTop: 12, Kdoc: draft1,
+	})
+	if err := bridge.NotifyEditorDirty(ctx, docA.ID); err != nil {
+		t.Fatalf("NotifyEditorDirty 1: %v", err)
+	}
+
+	// Second edit within the debounce window resets the timer and coalesces saves.
+	time.Sleep(20 * time.Millisecond)
+	draft2 := testDocMapFor("p1", "Draft two")
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID: docA.ID, Dirty: true, EditSeq: 2, ScrollTop: 18, Kdoc: draft2,
+	})
+	if err := bridge.NotifyEditorDirty(ctx, docA.ID); err != nil {
+		t.Fatalf("NotifyEditorDirty 2: %v", err)
+	}
+
+	node, err := state.App().GetNode(ctx, docA.ID)
+	if err != nil {
+		t.Fatalf("GetNode before debounce: %v", err)
+	}
+	if node.Rev != 1 {
+		t.Fatalf("debounce fired too early: rev=%d, want 1", node.Rev)
+	}
+
+	eventually(t, 2*time.Second, "autosave to persist draft", func() bool {
+		node, err := state.App().GetNode(ctx, docA.ID)
+		return err == nil && node.Rev == 2
+	})
+	node, err = state.App().GetNode(ctx, docA.ID)
+	if err != nil {
+		t.Fatalf("GetNode after autosave: %v", err)
+	}
+	wantHash, err := vault.ContentHash(draft2)
+	if err != nil {
+		t.Fatalf("ContentHash: %v", err)
+	}
+	if node.ContentHash != wantHash {
+		t.Fatalf("content_hash = %q, want %q", node.ContentHash, wantHash)
+	}
+	wantFileHash, err := vault.FileSHA256(node)
+	if err != nil {
+		t.Fatalf("FileSHA256: %v", err)
+	}
+	syncRec, ok, err := state.App().ActiveVault().SyncState().Get(ctx, docA.ID)
+	if err != nil || !ok {
+		t.Fatalf("SyncState.Get = %+v ok=%v err=%v", syncRec, ok, err)
+	}
+	if !syncRec.LocalDirty || syncRec.Rev != 2 || syncRec.FileSHA256 != wantFileHash || syncRec.ContentHash != wantHash {
+		t.Fatalf("sync record = %+v, want local_dirty rev2 hashes matching node", syncRec)
+	}
+
+	ack := rt.lastAck()
+	if ack.DocID != docA.ID || ack.EditSeq != 2 || ack.Rev != 2 || ack.ContentHash != wantHash {
+		t.Fatalf("last ack = %+v, want editSeq=2 rev=2", ack)
+	}
+	if rt.buffer().Dirty {
+		t.Fatalf("fake frontend buffer still dirty after ack")
+	}
+	tabs, _ := state.ListTabs(ctx)
+	if len(tabs) != 1 || tabs[0].Dirty || tabs[0].Rev != 2 || tabs[0].ContentHash != wantHash {
+		t.Fatalf("tab after autosave = %+v", tabs)
+	}
+	// Coalesced debounce saved exactly once (rev 1 -> 2).
+	if got := rt.ackCount(); got != 1 {
+		t.Fatalf("ack count = %d, want 1 coalesced save", got)
+	}
+}
+
+func TestFlushBeforeTabSwitchViewSwitchWindowBlurAndClose(t *testing.T) {
+	ctx, state, rt, docA, docB := setupTabState(t)
+	// Long autosave delay proves only synchronous flush paths persist.
+	state.SetAutosaveDelay(5 * time.Second)
+
+	tabA, err := state.OpenTab(ctx, docA.ID)
+	if err != nil {
+		t.Fatalf("OpenTab A: %v", err)
+	}
+
+	// 1. Tab switch flushes pending edits synchronously before switching.
+	draftA1 := testDocMapFor("p1", "Tab switch draft")
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: true, EditSeq: 1, ScrollTop: 44, Kdoc: draftA1})
+	if _, err := state.OpenTab(ctx, docB.ID); err != nil {
+		t.Fatalf("OpenTab B: %v", err)
+	}
+	nodeA, err := state.App().GetNode(ctx, docA.ID)
+	if err != nil {
+		t.Fatalf("GetNode A: %v", err)
+	}
+	if nodeA.Rev != 2 {
+		t.Fatalf("tab switch did not flush A: rev=%d, want 2", nodeA.Rev)
+	}
+	if ack := rt.lastAck(); ack.DocID != docA.ID || ack.EditSeq != 1 || ack.Rev != 2 {
+		t.Fatalf("tab switch ack = %+v", ack)
+	}
+	applied := rt.lastApplied()
+	if applied.DocID != docB.ID {
+		t.Fatalf("runtime applied = %+v, want doc B", applied)
+	}
+
+	// 2. Switching view mode flushes pending edits before switching to diff.
+	if _, err := state.ActivateTab(ctx, tabA.ID); err != nil {
+		t.Fatalf("ActivateTab A: %v", err)
+	}
+	draftA2 := testDocMapFor("p1", "View switch draft")
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: true, EditSeq: 2, ScrollTop: 55, Kdoc: draftA2})
+	modeTab, err := state.SetTabViewMode(ctx, tabA.ID, desktop.TabViewDiff)
+	if err != nil {
+		t.Fatalf("SetTabViewMode diff: %v", err)
+	}
+	if modeTab.ViewMode != desktop.TabViewDiff {
+		t.Fatalf("view mode = %q, want diff", modeTab.ViewMode)
+	}
+	nodeA, _ = state.App().GetNode(ctx, docA.ID)
+	if nodeA.Rev != 3 {
+		t.Fatalf("view switch did not flush A: rev=%d, want 3", nodeA.Rev)
+	}
+	applied = rt.lastApplied()
+	if applied.DocID != docA.ID || applied.ViewMode != desktop.TabViewDiff {
+		t.Fatalf("runtime applied after view switch = %+v, want doc A diff", applied)
+	}
+
+	// 3. Window blur flushes pending edits.
+	if _, err := state.SetTabViewMode(ctx, tabA.ID, desktop.TabViewEditor); err != nil {
+		t.Fatalf("SetTabViewMode editor: %v", err)
+	}
+	draftA3 := testDocMapFor("p1", "Blur draft")
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: true, EditSeq: 3, ScrollTop: 66, Kdoc: draftA3})
+	blurRes, err := state.OnWindowBlur(ctx)
+	if err != nil {
+		t.Fatalf("OnWindowBlur: %v", err)
+	}
+	if !blurRes.Saved || blurRes.Rev != 4 {
+		t.Fatalf("OnWindowBlur result = %+v, want saved rev4", blurRes)
+	}
+	nodeA, _ = state.App().GetNode(ctx, docA.ID)
+	if nodeA.Rev != 4 {
+		t.Fatalf("window blur did not flush A: rev=%d, want 4", nodeA.Rev)
+	}
+
+	// 4. Closing active tab flushes pending edits before closing.
+	draftA4 := testDocMapFor("p1", "Close draft")
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: true, EditSeq: 4, ScrollTop: 77, Kdoc: draftA4})
+	if _, err := state.CloseTab(ctx, tabA.ID); err != nil {
+		t.Fatalf("CloseTab A: %v", err)
+	}
+	nodeA, _ = state.App().GetNode(ctx, docA.ID)
+	if nodeA.Rev != 5 {
+		t.Fatalf("close active did not flush A: rev=%d, want 5", nodeA.Rev)
+	}
+	if rt.lastApplied().DocID != docB.ID {
+		t.Fatalf("after closing A, runtime should show B, got %+v", rt.lastApplied())
+	}
+
+	// 5. Dirty probe returns live kdoc without clearing; flush clears via ack.
+	// tab A was closed; reopen A.
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("reopen A: %v", err)
+	}
+	draftProbe := testDocMapFor("p1", "Probe draft")
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: true, EditSeq: 7, ScrollTop: 88, Kdoc: draftProbe})
+	status, err := state.ProbeDirtyBuffer(ctx)
+	if err != nil {
+		t.Fatalf("ProbeDirtyBuffer: %v", err)
+	}
+	if !status.Dirty || status.EditSeq != 7 || status.Kdoc == nil {
+		t.Fatalf("dirty probe status = %+v", status)
+	}
+	// Probe is non-destructive.
+	status2, err := state.ProbeDirtyBuffer(ctx)
+	if err != nil || !status2.Dirty || status2.EditSeq != 7 {
+		t.Fatalf("second probe = %+v err=%v", status2, err)
+	}
+	if node, _ := state.App().GetNode(ctx, docA.ID); node.Rev != 5 {
+		t.Fatalf("probe unexpectedly persisted rev=%d", node.Rev)
+	}
+	flushed, err := state.FlushActive(ctx)
+	if err != nil || !flushed.Saved || flushed.Rev != 6 {
+		t.Fatalf("FlushActive = %+v err=%v", flushed, err)
+	}
+	status3, err := state.ProbeDirtyBuffer(ctx)
+	if err != nil || status3.Dirty {
+		t.Fatalf("probe after flush = %+v err=%v, want clean", status3, err)
+	}
+
+	// 6. Runtime probe failure aborts switch instead of losing dirty edits.
+	if _, err := state.OpenTab(ctx, docB.ID); err != nil {
+		t.Fatalf("OpenTab B again: %v", err)
+	}
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("OpenTab A again: %v", err)
+	}
+	rt.setBuffer(desktop.EditorBuffer{DocID: docA.ID, Dirty: true, EditSeq: 8, Kdoc: testDocMapFor("p1", "Unflushed")})
+	rt.setProbeErr(errors.New("webview not responding"))
+	if _, err := state.OpenTab(ctx, docB.ID); err == nil {
+		t.Fatalf("OpenTab B should fail when active dirty buffer cannot be probed")
+	}
+	rt.setProbeErr(nil)
+	if state.ActiveTabID.Peek() == "" {
+		t.Fatalf("active tab lost after failed switch")
+	}
+	tabs, _ := state.ListTabs(ctx)
+	var activeDoc string
+	for _, tab := range tabs {
+		if tab.Active {
+			activeDoc = tab.DocID
+		}
+	}
+	if activeDoc != docA.ID {
+		t.Fatalf("active doc after failed switch = %q, want %q", activeDoc, docA.ID)
+	}
+}
+
+func TestHostBridgeAssetUploadDedupeAndValidation(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	bridge := desktop.NewHostBridge(state, "sample")
+	root := filepath.Join(t.TempDir(), "vault")
+	if _, err := bridge.CreateVault(ctx, root); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 1, G: 2, B: 3, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	pngData := buf.Bytes()
+	encoded := base64.StdEncoding.EncodeToString(pngData)
+
+	first, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{
+		Filename: "pasted.png", MediaType: "image/png", DataBase64: encoded,
+	})
+	if err != nil {
+		t.Fatalf("UploadAsset first: %v", err)
+	}
+	wantSHA := vault.SumSHA256Hex(pngData)
+	if first.AssetID != wantSHA || first.SHA256 != wantSHA || first.Extension != "png" || first.MediaType != "image/png" || first.Deduped {
+		t.Fatalf("first upload = %+v, want sha=%s png non-deduped", first, wantSHA)
+	}
+	if len(first.AssetID) != 64 || first.AssetID != wantSHA {
+		t.Fatalf("assetId must be pure sha256, got %q", first.AssetID)
+	}
+
+	second, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{
+		Filename: "renamed.png", MediaType: "image/png", DataBase64: encoded,
+	})
+	if err != nil {
+		t.Fatalf("UploadAsset second: %v", err)
+	}
+	if !second.Deduped || second.SHA256 != wantSHA {
+		t.Fatalf("second upload = %+v, want deduped same sha", second)
+	}
+
+	info, err := bridge.GetAssetInfo(ctx, first.AssetID)
+	if err != nil {
+		t.Fatalf("GetAssetInfo: %v", err)
+	}
+	if info.Extension != "png" || info.MediaType != "image/png" || info.ByteSize != int64(len(pngData)) {
+		t.Fatalf("asset info = %+v", info)
+	}
+
+	// Invalid base64 and non-image bytes are rejected.
+	if _, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{Filename: "x.png", DataBase64: "!!!!"}); !errors.Is(err, vault.ErrInvalidAsset) {
+		t.Fatalf("invalid base64 err = %v, want ErrInvalidAsset", err)
+	}
+	bad := base64.StdEncoding.EncodeToString([]byte("not an image"))
+	if _, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{Filename: "fake.png", MediaType: "image/png", DataBase64: bad}); !errors.Is(err, vault.ErrInvalidAsset) {
+		t.Fatalf("non-image err = %v, want ErrInvalidAsset", err)
+	}
+}
+
+func TestTabsShortcutsModTAndModW(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	root := filepath.Join(t.TempDir(), "vault")
+	if _, err := state.CreateVault(ctx, root); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	// No runtime is installed, so shortcut tab actions run synchronously in tests.
+	state.TriggerShortcut("Mod-t")
+	tabs, _ := state.ListTabs(ctx)
+	if len(tabs) != 1 || tabs[0].Title != "Untitled" || !tabs[0].Active {
+		t.Fatalf("tabs after Mod-t = %+v, want one active Untitled tab", tabs)
+	}
+	state.TriggerShortcut("Mod-w")
+	tabs, _ = state.ListTabs(ctx)
+	if len(tabs) != 0 || state.ActiveTabID.Peek() != "" {
+		t.Fatalf("tabs after Mod-w = %+v active=%q, want empty", tabs, state.ActiveTabID.Peek())
+	}
+}
+
+func TestShellViewRendersTabsOverSingleReusedWebView(t *testing.T) {
+	ctx, state, _, docA, docB := setupTabState(t)
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("OpenTab A: %v", err)
+	}
+	if _, err := state.OpenTab(ctx, docB.ID); err != nil {
+		t.Fatalf("OpenTab B: %v", err)
+	}
+	testWV := &ui.TestWebView{}
+	state.WebView.Set(testWV)
+
+	tt := ui.NewTester(desktop.ShellView(state), 960, 640)
+	tt.Frame()
+	if !tt.HasText("Close Doc A") || !tt.HasText("Close Doc B") {
+		t.Fatalf("native tab bar missing close buttons; texts=%v", tt.Texts())
+	}
+	if got := tt.WebViewAt(ui.Point{X: 900, Y: 420}); got != ui.NativeWebView(testWV) {
+		t.Fatalf("WebViewAt main pane = %v, want the single reused TestWebView", got)
+	}
+	if err := tt.Click("Close Doc B"); err != nil {
+		t.Fatalf("Click Close Doc B: %v", err)
+	}
+	tt.Frame()
+	tabs, _ := state.ListTabs(ctx)
+	if len(tabs) != 1 || tabs[0].DocID != docA.ID {
+		t.Fatalf("tabs after UI close = %+v, want only Doc A", tabs)
+	}
+	if got := tt.WebViewAt(ui.Point{X: 900, Y: 420}); got != ui.NativeWebView(testWV) {
+		t.Fatalf("WebViewAt after tab close = %v, want same single TestWebView", got)
+	}
+}
+
+func TestHostBridgeDirtyProbeAndFlushContract(t *testing.T) {
+	ctx, state, rt, docA, _ := setupTabState(t)
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	bridge := desktop.NewHostBridge(state, "sample")
+	draft := testDocMapFor("p1", "Bridge draft")
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID: docA.ID, Dirty: true, EditSeq: 4, ScrollTop: 90, Kdoc: draft,
+	})
+
+	status, err := bridge.ProbeEditorBuffer(ctx)
+	if err != nil {
+		t.Fatalf("ProbeEditorBuffer: %v", err)
+	}
+	if !status.Dirty || !status.RuntimeAvailable || status.EditSeq != 4 || status.ScrollTop != 90 || status.Kdoc == nil {
+		t.Fatalf("ProbeEditorBuffer = %+v", status)
+	}
+	// Probing must not clear or persist.
+	if node, _ := state.App().GetNode(ctx, docA.ID); node.Rev != 1 {
+		t.Fatalf("probe persisted rev=%d", node.Rev)
+	}
+	if !rt.buffer().Dirty {
+		t.Fatalf("probe cleared frontend dirty buffer")
+	}
+
+	res, err := bridge.FlushActiveDocument(ctx)
+	if err != nil {
+		t.Fatalf("FlushActiveDocument: %v", err)
+	}
+	if !res.Saved || res.Rev != 2 || res.DocID != docA.ID {
+		t.Fatalf("FlushActiveDocument = %+v", res)
+	}
+	after, err := bridge.ProbeEditorBuffer(ctx)
+	if err != nil || after.Dirty {
+		t.Fatalf("ProbeEditorBuffer after flush = %+v err=%v", after, err)
+	}
+	if node, _ := state.App().GetNode(ctx, docA.ID); node.Rev != 2 {
+		t.Fatalf("flushed rev = %d, want 2", node.Rev)
+	}
+}

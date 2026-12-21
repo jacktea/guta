@@ -13,9 +13,16 @@ import {
   GOTA_ALLOWED_IMAGE_SCHEMES,
   GOTA_HOST_SHORTCUTS,
   GOTA_IMAGE_SOURCE_MODE,
+  GOTA_INSERT_KINDS,
   createGotaResourceAdapter,
   createSpikeSampleDocument,
 } from "../src/editorConfig.ts";
+import {
+  createEditorHostController,
+  uploadAssetViaBridge,
+  type EditorHandleLike,
+} from "../src/editorHost.ts";
+import { App } from "../src/editorApp.ts";
 
 let win: Window;
 
@@ -257,4 +264,343 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
     root.unmount();
   });
   container.remove();
+});
+
+test("Gota insertKinds excludes drawingBlock while keeping image insertion", () => {
+  const kinds = GOTA_INSERT_KINDS.map(([kind]) => kind);
+  assert.ok(!kinds.includes("drawingBlock"), "drawingBlock must be hidden from insert menus");
+  assert.ok(kinds.includes("image"));
+  assert.ok(kinds.includes("image-upload"));
+});
+
+test("editor host controller tracks dirty state and clears only after confirmed ack", () => {
+  const docA = createSpikeSampleDocument("a".repeat(64));
+  const docB = {
+    ...docA,
+    content: [
+      { type: "paragraph" as const, id: "p-b", content: [{ type: "text" as const, text: "Edited" }] },
+    ],
+  };
+  const docC = {
+    ...docA,
+    content: [
+      { type: "paragraph" as const, id: "p-c", content: [{ type: "text" as const, text: "Edited again" }] },
+    ],
+  };
+
+  let liveKdoc: unknown = docA;
+  let scrollTop = 0;
+  const replaced: Array<{ next: unknown; options: unknown }> = [];
+  const notified: string[] = [];
+  const fakeEditor: EditorHandleLike = {
+    getKdoc: () => liveKdoc,
+    replaceDocument: (next, options) => {
+      replaced.push({ next, options });
+      liveKdoc = next;
+      return true;
+    },
+  };
+
+  const controller = createEditorHostController({
+    getEditor: () => fakeEditor,
+    getScrollTop: () => scrollTop,
+    setScrollTop: (top) => {
+      scrollTop = top;
+    },
+    notifyDirty: (docId) => {
+      notified.push(docId);
+    },
+  });
+
+  assert.equal(
+    controller.applyHostDocument({
+      has_document: true,
+      tab_id: "tab-a",
+      doc_id: "doc-a",
+      title: "Alpha",
+      view_mode: "editor",
+      scroll_top: 120,
+      rev: 1,
+      content_hash: "sha256:alpha",
+      kdoc: docA as unknown as Record<string, unknown>,
+    }),
+    true,
+  );
+  assert.equal(scrollTop, 120);
+  assert.equal(replaced.length, 1);
+  assert.deepEqual(replaced[0].options, {
+    preserveSelection: false,
+    addToHistory: false,
+    emitUpdate: false,
+  });
+  assert.equal(controller.probe().dirty, false);
+  assert.equal(controller.probe().doc_id, "doc-a");
+  assert.deepEqual(controller.probe().kdoc, docA);
+
+  // Simulate onKdocChange from live editor content.
+  liveKdoc = docB;
+  controller.handleKdocChange(docB);
+  let probe = controller.probe();
+  assert.equal(probe.dirty, true);
+  assert.equal(probe.edit_seq, 1);
+  assert.deepEqual(probe.kdoc, docB);
+  assert.deepEqual(notified, ["doc-a"]);
+
+  // A second edit before persistence advances the sequence; a stale ack must keep dirty.
+  liveKdoc = docC;
+  controller.handleKdocChange(docC);
+  probe = controller.probe();
+  assert.equal(probe.edit_seq, 2);
+  notified.length = 0;
+  controller.ackSaved({ doc_id: "doc-a", edit_seq: 1, rev: 2 });
+  assert.equal(controller.probe().dirty, true);
+  assert.deepEqual(notified, ["doc-a"], "stale ack should reschedule a dirty notification");
+
+  // Ack matching latest edit clears dirty and records rev/content_hash.
+  controller.ackSaved({
+    doc_id: "doc-a",
+    edit_seq: 2,
+    rev: 3,
+    content_hash: "sha256:beta",
+  });
+  assert.equal(controller.probe().dirty, false);
+  assert.equal(controller.getSnapshot().rev, 3);
+  assert.equal(controller.getSnapshot().content_hash, "sha256:beta");
+
+  // Ack for a different document is ignored.
+  controller.handleKdocChange();
+  controller.ackSaved({ doc_id: "doc-other", edit_seq: 3, rev: 9 });
+  assert.equal(controller.probe().dirty, true);
+
+  controller.clearDocument();
+  assert.equal(controller.getSnapshot().has_document, false);
+  assert.equal(controller.probe().dirty, false);
+  assert.equal(controller.probe().kdoc, null);
+});
+
+test("editor host controller defers document replace until editor is ready", () => {
+  const doc = createSpikeSampleDocument("a".repeat(64));
+  let editor: EditorHandleLike | null = null;
+  const replaced: unknown[] = [];
+  const controller = createEditorHostController({
+    getEditor: () => editor,
+    getScrollTop: () => 0,
+    setScrollTop: () => undefined,
+  });
+  assert.equal(
+    controller.applyHostDocument({
+      has_document: true,
+      tab_id: "tab-a",
+      doc_id: "doc-a",
+      title: "Alpha",
+      view_mode: "editor",
+      scroll_top: 0,
+      rev: 1,
+      content_hash: "sha256:alpha",
+      kdoc: doc as unknown as Record<string, unknown>,
+    }),
+    false,
+  );
+  assert.equal(controller.probe().doc_id, "doc-a");
+  assert.deepEqual(controller.probe().kdoc, doc);
+
+  editor = {
+    getKdoc: () => doc,
+    replaceDocument: (next) => {
+      replaced.push(next);
+      return true;
+    },
+  };
+  controller.noteEditorReady();
+  assert.equal(replaced.length, 1);
+  assert.equal(controller.probe().dirty, false);
+});
+
+test("uploadAssetViaBridge sends bytes to Go and never falls back to Base64", async () => {
+  const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const file = new File([bytes], "pixel.png", { type: "image/png" });
+  const sha = "b".repeat(64);
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const call = async <T = unknown>(method: string, ...args: unknown[]): Promise<T> => {
+    calls.push({ method, args });
+    return {
+      asset_id: sha,
+      sha256: sha,
+      media_type: "image/png",
+      extension: "png",
+      byte_size: bytes.length,
+      deduped: false,
+    } as T;
+  };
+
+  const uploaded = await uploadAssetViaBridge(call, file);
+  assert.equal(uploaded.assetId, sha);
+  assert.equal(uploaded.mediaType, "image/png");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "HostBridge.UploadAsset");
+  const payload = calls[0].args[0] as {
+    filename: string;
+    media_type: string;
+    data_base64: string;
+  };
+  assert.equal(payload.filename, "pixel.png");
+  assert.equal(payload.media_type, "image/png");
+  assert.equal(payload.data_base64, "iVBORw0KGgo=");
+
+  const adapter = createGotaResourceAdapter({
+    uploadAsset: async () => ({ assetId: sha.toUpperCase(), mediaType: "image/png" }),
+  });
+  const result = await adapter.uploadImage!(file);
+  assert.equal(result.assetId, sha);
+  assert.equal(result.assetVersion, 1);
+
+  const badAdapter = createGotaResourceAdapter({
+    uploadAsset: async () => ({
+      assetId: "data:image/png;base64,iVBORw0KGgo=",
+    }),
+  });
+  await assert.rejects(badAdapter.uploadImage!(file), /Invalid assetId/);
+});
+
+test("App reuses one editor instance across host document switches and restores scroll", async () => {
+  const docA = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "para-a",
+        content: [{ type: "text", text: "Alpha document body" }],
+      },
+    ],
+  };
+  const docB = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [
+      {
+        type: "paragraph",
+        id: "para-b",
+        content: [{ type: "text", text: "Beta document body" }],
+      },
+    ],
+  };
+  const payloadA = {
+    has_document: true,
+    tab_id: "tab-a",
+    doc_id: "doc-a",
+    title: "Alpha",
+    view_mode: "editor" as const,
+    scroll_top: 24,
+    rev: 1,
+    content_hash: "sha256:alpha",
+    kdoc: docA,
+  };
+  const payloadB = {
+    has_document: true,
+    tab_id: "tab-b",
+    doc_id: "doc-b",
+    title: "Beta",
+    view_mode: "editor" as const,
+    scroll_top: 180,
+    rev: 1,
+    content_hash: "sha256:beta",
+    kdoc: docB,
+  };
+
+  const bridgeCalls: Array<{ method: string; args: unknown[] }> = [];
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string, ...args: unknown[]) => {
+      bridgeCalls.push({ method, args });
+      if (method === "HostBridge.GetActiveDocument") return payloadA;
+      if (method === "HostBridge.NotifyEditorDirty") return null;
+      if (method === "HostBridge.UpdateTabScroll") return null;
+      if (method === "HostBridge.OnWindowBlur") return {};
+      if (method === "HostBridge.SampleAssetSHA256") return "c".repeat(64);
+      return null;
+    },
+  };
+
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    assert.ok(container.querySelector(".ProseMirror"), "expected mounted editor");
+    assert.ok(
+      (container.textContent ?? "").includes("Alpha document body"),
+      `expected Alpha doc in DOM, got ${container.textContent}`,
+    );
+    const hostApi = (win as unknown as { __gotaHost?: { probe: () => { doc_id: string; dirty: boolean } } }).__gotaHost;
+    assert.ok(hostApi, "expected window.__gotaHost runtime contract");
+    assert.equal(hostApi.probe().doc_id, "doc-a");
+    assert.equal(hostApi.probe().dirty, false);
+
+    const pmBefore = container.querySelector(".ProseMirror");
+    const hostEl = container.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    assert.ok(pmBefore && hostEl);
+
+    // Apply a host tab switch through the same editor instance (replaceDocument path).
+    await act(async () => {
+      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument(payloadB);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    const pmAfter = container.querySelector(".ProseMirror");
+    assert.equal(pmAfter, pmBefore, "document switch must reuse the same editor instance");
+    assert.ok(
+      (container.textContent ?? "").includes("Beta document body"),
+      `expected Beta doc in DOM, got ${container.textContent}`,
+    );
+    assert.equal(hostEl.scrollTop, 180, "switching tabs restores saved scroll position");
+
+    // Switching back restores document A and its scroll offset.
+    await act(async () => {
+      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument(payloadA);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    assert.equal(container.querySelector(".ProseMirror"), pmBefore);
+    assert.ok((container.textContent ?? "").includes("Alpha document body"));
+    assert.equal(hostEl.scrollTop, 24);
+
+    // Scroll events report through the host bridge contract.
+    bridgeCalls.length = 0;
+    hostEl.scrollTop = 96;
+    await act(async () => {
+      hostEl.dispatchEvent(new win.Event("scroll") as unknown as Event);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const scrollCall = bridgeCalls.find((c) => c.method === "HostBridge.UpdateTabScroll");
+    assert.ok(scrollCall, "scroll should notify HostBridge.UpdateTabScroll");
+    assert.deepEqual(scrollCall.args, ["doc-a", 96]);
+
+    // Diff view mode swaps to placeholder while keeping the editor mounted.
+    await act(async () => {
+      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument({
+        ...payloadA,
+        view_mode: "diff",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    assert.ok(container.querySelector("[data-testid='gota-diff-placeholder']"));
+    assert.equal(
+      (container.querySelector(".gota-editor-host") as unknown as HTMLElement).dataset.viewMode,
+      "diff",
+    );
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
 });

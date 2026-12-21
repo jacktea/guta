@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/jacktea/gota/internal/vault"
 )
 
 // AssetStream describes a readable local asset resolved by SHA-256 hash.
@@ -59,6 +60,54 @@ func IsValidAssetSHA256(s string) bool {
 func SumSHA256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// NewVaultAssetResolver adapts a Vault's content-addressed asset store to the
+// mygo://asset/<sha256> protocol resolver. vaultFn is evaluated per request so
+// the resolver always follows the single active vault.
+func NewVaultAssetResolver(vaultFn func() *vault.Vault) AssetResolver {
+	return func(ctx context.Context, sha256Hex string) (*AssetStream, error) {
+		if vaultFn == nil {
+			return nil, os.ErrNotExist
+		}
+		v := vaultFn()
+		if v == nil {
+			return nil, os.ErrNotExist
+		}
+		af, err := v.OpenAsset(ctx, sha256Hex)
+		if err != nil {
+			if errors.Is(err, vault.ErrNotFound) || errors.Is(err, vault.ErrInvalidAsset) {
+				return nil, os.ErrNotExist
+			}
+			return nil, err
+		}
+		return &AssetStream{
+			MediaType: af.Record.MediaType,
+			Reader:    af.File,
+			ModTime:   af.ModTime,
+			CloseFn:   af.Close,
+		}, nil
+	}
+}
+
+// NewChainAssetResolver tries each resolver in order until one returns an
+// asset. Non-NotExist errors stop the chain and are reported.
+func NewChainAssetResolver(resolvers ...AssetResolver) AssetResolver {
+	return func(ctx context.Context, sha256Hex string) (*AssetStream, error) {
+		for _, resolve := range resolvers {
+			if resolve == nil {
+				continue
+			}
+			stream, err := resolve(ctx, sha256Hex)
+			if err == nil && stream != nil {
+				return stream, nil
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		}
+		return nil, os.ErrNotExist
+	}
 }
 
 // NewProtocolHandler returns an http.Handler for the `mygo://` custom scheme.

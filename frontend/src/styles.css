@@ -20,3 +20,8 @@ body,
   padding: 20px 28px;
   overflow: auto;
 }
+
+.gota-diff-placeholder {
+  padding: 24px;
+  color: var(--kdoc-fg, #111827);
+}

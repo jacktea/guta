@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -27,11 +28,15 @@ func main() {
 	app.SetName("Gota")
 
 	assetStore, sampleAsset := desktop.NewMemoryAssetStore()
-	if err := mygo.Protocol.Handle("mygo", desktop.NewProtocolHandler(frontend.DistFS(), assetStore.Resolve)); err != nil {
+	shellState := desktop.NewShellState(nil)
+	assetResolver := desktop.NewChainAssetResolver(
+		desktop.NewVaultAssetResolver(func() *vault.Vault { return shellState.App().ActiveVault() }),
+		assetStore.Resolve,
+	)
+	if err := mygo.Protocol.Handle("mygo", desktop.NewProtocolHandler(frontend.DistFS(), assetResolver)); err != nil {
 		log.Fatalf("register mygo protocol handler: %v", err)
 	}
 
-	shellState := desktop.NewShellState(nil)
 	mygo.Bind(desktop.NewHostBridge(shellState, sampleAsset.SHA256))
 
 	exitCode := 0
@@ -54,6 +59,30 @@ func main() {
 			log.Fatalf("create main ui.WebView: %v", err)
 		}
 		shellState.WebView.Set(wv)
+		shellState.SetEditorRuntime(desktop.NewPageEditorRuntime(func() *mygo.Page { return wv.Page() }))
+
+		win.OnBlur(func() {
+			go func() {
+				if _, err := shellState.OnWindowBlur(context.Background()); err != nil {
+					log.Printf("flush on window blur failed: %v", err)
+				}
+			}()
+		})
+		var closing atomic.Bool
+		win.OnClose(func(e *mygo.CloseEvent) {
+			if closing.Load() || !shellState.HasOpenTabs() {
+				return
+			}
+			e.PreventDefault()
+			go func() {
+				if _, err := shellState.FlushActive(context.Background()); err != nil {
+					log.Printf("flush before close failed: %v", err)
+					return
+				}
+				closing.Store(true)
+				win.Close()
+			}()
+		})
 
 		if *spikeVerify {
 			go func() {

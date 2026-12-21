@@ -1,0 +1,305 @@
+// Host/editor bridge contract shared by the React WebView and Go desktop shell.
+//
+// KdocEditor has no public flush/dirty API, so the host tracks dirty state from
+// onKdocChange and exposes a synchronous probe returning the live getKdoc()
+// result. Dirty is cleared only when Go confirms persistence via ackSaved().
+
+export type GotaViewMode = "editor" | "diff";
+
+export interface HostDocumentPayload {
+  has_document: boolean;
+  tab_id: string;
+  doc_id: string;
+  title: string;
+  view_mode: GotaViewMode;
+  scroll_top: number;
+  rev: number;
+  content_hash: string;
+  kdoc?: Record<string, unknown> | null;
+}
+
+export interface DirtyProbe {
+  doc_id: string;
+  dirty: boolean;
+  edit_seq: number;
+  scroll_top: number;
+  rev: number;
+  kdoc: Record<string, unknown> | null;
+}
+
+export interface AckSavedPayload {
+  doc_id: string;
+  edit_seq: number;
+  rev: number;
+  content_hash?: string;
+}
+
+export interface ReplaceDocumentOptionsLike {
+  preserveSelection?: boolean;
+  addToHistory?: boolean;
+  emitUpdate?: boolean;
+}
+
+export interface EditorHandleLike {
+  getKdoc(): unknown;
+  replaceDocument(
+    next: unknown,
+    options?: ReplaceDocumentOptionsLike,
+  ): boolean;
+}
+
+export interface EditorHostSnapshot {
+  has_document: boolean;
+  doc_id: string;
+  title: string;
+  view_mode: GotaViewMode;
+  rev: number;
+  content_hash: string;
+  dirty: boolean;
+}
+
+export interface EditorHostControllerOptions {
+  getEditor: () => EditorHandleLike | null;
+  getScrollTop: () => number;
+  setScrollTop: (top: number) => void;
+  notifyDirty?: (docId: string) => void;
+  onStateChange?: (snapshot: EditorHostSnapshot) => void;
+}
+
+export interface EditorHostController {
+  probe(): DirtyProbe;
+  handleKdocChange(kdoc?: unknown): void;
+  applyHostDocument(payload: HostDocumentPayload): boolean;
+  noteEditorReady(): void;
+  ackSaved(payload: AckSavedPayload): void;
+  clearDocument(): void;
+  getSnapshot(): EditorHostSnapshot;
+  isDirty(): boolean;
+  getActiveDocId(): string;
+}
+
+export interface GotaEditorHostWindowApi extends EditorHostController {
+  __kind: "gota-editor-host";
+}
+
+const EMPTY_KDOC: Record<string, unknown> = {
+  schema: "kdoc",
+  version: 1,
+  type: "document",
+  content: [],
+};
+
+export function createEditorHostController(
+  options: EditorHostControllerOptions,
+): EditorHostController {
+  let activeDocId = "";
+  let activeTitle = "";
+  let activeViewMode: GotaViewMode = "editor";
+  let activeRev = 0;
+  let activeContentHash = "";
+  let dirty = false;
+  let editSeq = 0;
+  let suppressChanges = false;
+  let pending: HostDocumentPayload | null = null;
+  let lastEmittedDirty = false;
+
+  function snapshot(): EditorHostSnapshot {
+    return {
+      has_document: activeDocId !== "",
+      doc_id: activeDocId,
+      title: activeTitle,
+      view_mode: activeViewMode,
+      rev: activeRev,
+      content_hash: activeContentHash,
+      dirty,
+    };
+  }
+
+  function emitState(force = false): void {
+    if (!force && dirty === lastEmittedDirty) return;
+    lastEmittedDirty = dirty;
+    options.onStateChange?.(snapshot());
+  }
+
+  function applyNow(payload: HostDocumentPayload): boolean {
+    activeDocId = payload.doc_id || "";
+    activeTitle = payload.title || "";
+    activeViewMode = payload.view_mode === "diff" ? "diff" : "editor";
+    activeRev = Number.isFinite(payload.rev) ? payload.rev : 0;
+    activeContentHash = payload.content_hash || "";
+    dirty = false;
+    editSeq = 0;
+    pending = null;
+
+    const editor = options.getEditor();
+    if (!editor) {
+      pending = payload;
+      emitState(true);
+      return false;
+    }
+
+    suppressChanges = true;
+    let replaced = false;
+    try {
+      replaced = editor.replaceDocument(payload.kdoc ?? EMPTY_KDOC, {
+        preserveSelection: false,
+        addToHistory: false,
+        emitUpdate: false,
+      });
+    } finally {
+      suppressChanges = false;
+    }
+    if (!replaced) {
+      pending = payload;
+      emitState(true);
+      return false;
+    }
+    options.setScrollTop(Number.isFinite(payload.scroll_top) ? payload.scroll_top : 0);
+    emitState(true);
+    return true;
+  }
+
+  const controller: EditorHostController = {
+    probe(): DirtyProbe {
+      const editor = options.getEditor();
+      let kdoc: Record<string, unknown> | null = null;
+      if (activeDocId !== "") {
+        if (editor) {
+          const live = editor.getKdoc();
+          if (live && typeof live === "object") {
+            kdoc = live as Record<string, unknown>;
+          }
+        } else if (pending?.kdoc) {
+          kdoc = pending.kdoc;
+        }
+      }
+      return {
+        doc_id: activeDocId,
+        dirty,
+        edit_seq: editSeq,
+        scroll_top: options.getScrollTop(),
+        rev: activeRev,
+        kdoc,
+      };
+    },
+
+    handleKdocChange(_kdoc?: unknown): void {
+      if (suppressChanges || activeDocId === "") return;
+      const wasDirty = dirty;
+      dirty = true;
+      editSeq += 1;
+      if (!wasDirty) emitState();
+      options.notifyDirty?.(activeDocId);
+    },
+
+    applyHostDocument(payload: HostDocumentPayload): boolean {
+      if (!payload || !payload.doc_id) {
+        controller.clearDocument();
+        return false;
+      }
+      return applyNow(payload);
+    },
+
+    noteEditorReady(): void {
+      if (!pending) return;
+      const next = pending;
+      pending = null;
+      applyNow(next);
+    },
+
+    ackSaved(payload: AckSavedPayload): void {
+      if (!payload || payload.doc_id !== activeDocId) return;
+      if (Number.isFinite(payload.rev)) activeRev = payload.rev;
+      if (payload.content_hash) activeContentHash = payload.content_hash;
+      if (payload.edit_seq >= editSeq) {
+        const wasDirty = dirty;
+        dirty = false;
+        if (wasDirty) emitState();
+        return;
+      }
+      // Newer edits arrived while the save was in flight: stay dirty and make
+      // sure Go schedules another debounce flush for the latest sequence.
+      dirty = true;
+      options.notifyDirty?.(activeDocId);
+    },
+
+    clearDocument(): void {
+      activeDocId = "";
+      activeTitle = "";
+      activeViewMode = "editor";
+      activeRev = 0;
+      activeContentHash = "";
+      dirty = false;
+      editSeq = 0;
+      pending = null;
+      emitState(true);
+    },
+
+    getSnapshot(): EditorHostSnapshot {
+      return snapshot();
+    },
+
+    isDirty(): boolean {
+      return dirty;
+    },
+
+    getActiveDocId(): string {
+      return activeDocId;
+    },
+  };
+
+  return controller;
+}
+
+export type MygoCall = <T = unknown>(
+  method: string,
+  ...args: unknown[]
+) => Promise<T>;
+
+export interface BridgeUploadResult {
+  asset_id: string;
+  sha256: string;
+  media_type?: string;
+  extension?: string;
+  byte_size?: number;
+  deduped?: boolean;
+}
+
+export interface UploadedAsset {
+  assetId: string;
+  mediaType?: string;
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const chunkSize = 0x2000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  const encoder = (globalThis as { btoa?: (s: string) => string }).btoa;
+  if (!encoder) {
+    throw new Error("base64 encoder is unavailable");
+  }
+  return encoder(binary);
+}
+
+export async function uploadAssetViaBridge(
+  call: MygoCall,
+  file: File,
+): Promise<UploadedAsset> {
+  const dataBase64 = await blobToBase64(file);
+  const result = await call<BridgeUploadResult>("HostBridge.UploadAsset", {
+    filename: file.name,
+    media_type: file.type ?? "",
+    data_base64: dataBase64,
+  });
+  if (!result || typeof result.asset_id !== "string") {
+    throw new Error("HostBridge.UploadAsset did not return an assetId");
+  }
+  return {
+    assetId: result.asset_id,
+    mediaType: result.media_type,
+  };
+}
