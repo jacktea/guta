@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
@@ -152,48 +153,12 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var requests []rpcRequest
-	batch := false
-	if body[0] == '[' {
-		batch = true
-		if err := json.Unmarshal(body, &requests); err != nil {
-			writeJSON(w, http.StatusBadRequest, rpcErrorResponse(nil, rpcParseError, "parse error: "+err.Error()))
-			return
-		}
-		if len(requests) == 0 {
-			writeJSON(w, http.StatusBadRequest, rpcErrorResponse(nil, rpcInvalidRequest, "empty batch"))
-			return
-		}
-	} else {
-		var req rpcRequest
-		if err := json.Unmarshal(body, &req); err != nil {
-			writeJSON(w, http.StatusBadRequest, rpcErrorResponse(nil, rpcParseError, "parse error: "+err.Error()))
-			return
-		}
-		requests = []rpcRequest{req}
+	requests, batch, failure := parseRPCBody(body)
+	if failure != nil {
+		writeJSON(w, http.StatusBadRequest, *failure)
+		return
 	}
-
-	responses := make([]rpcResponse, 0, len(requests))
-	for i := range requests {
-		req := requests[i]
-		isNotification := len(req.ID) == 0
-		if req.JSONRPC != "" && req.JSONRPC != "2.0" {
-			if !isNotification {
-				responses = append(responses, rpcErrorResponse(req.ID, rpcInvalidRequest, "jsonrpc must be \"2.0\""))
-			}
-			continue
-		}
-		if strings.TrimSpace(req.Method) == "" {
-			if !isNotification {
-				responses = append(responses, rpcErrorResponse(req.ID, rpcInvalidRequest, "method is required"))
-			}
-			continue
-		}
-		resp, hasResp := h.handleRequest(r, req)
-		if hasResp && !isNotification {
-			responses = append(responses, resp)
-		}
-	}
+	responses := handleRPCRequests(r.Context(), h.registry, requests)
 
 	if len(responses) == 0 {
 		w.WriteHeader(http.StatusAccepted)
@@ -208,6 +173,66 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, responses[0])
+}
+
+// parseRPCBody parses one JSON-RPC request or batch payload. On malformed
+// input it returns a ready-to-emit JSON-RPC error response.
+func parseRPCBody(body []byte) ([]rpcRequest, bool, *rpcResponse) {
+	var requests []rpcRequest
+	batch := false
+	if body[0] == '[' {
+		batch = true
+		if err := json.Unmarshal(body, &requests); err != nil {
+			resp := rpcErrorResponse(nil, rpcParseError, "parse error: "+err.Error())
+			return nil, true, &resp
+		}
+		if len(requests) == 0 {
+			resp := rpcErrorResponse(nil, rpcInvalidRequest, "empty batch")
+			return nil, true, &resp
+		}
+	} else {
+		var req rpcRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			resp := rpcErrorResponse(nil, rpcParseError, "parse error: "+err.Error())
+			return nil, false, &resp
+		}
+		requests = []rpcRequest{req}
+	}
+	return requests, batch, nil
+}
+
+// handleRPCRequests runs each request through the shared dispatch and returns
+// only responses that should be sent back (notifications are omitted).
+func handleRPCRequests(ctx context.Context, registry *Registry, requests []rpcRequest) []rpcResponse {
+	responses := make([]rpcResponse, 0, len(requests))
+	for i := range requests {
+		resp, ok := handleRPCRequest(ctx, registry, requests[i])
+		if ok {
+			responses = append(responses, resp)
+		}
+	}
+	return responses
+}
+
+func handleRPCRequest(ctx context.Context, registry *Registry, req rpcRequest) (rpcResponse, bool) {
+	isNotification := len(req.ID) == 0
+	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
+		if !isNotification {
+			return rpcErrorResponse(req.ID, rpcInvalidRequest, "jsonrpc must be \"2.0\""), true
+		}
+		return rpcResponse{}, false
+	}
+	if strings.TrimSpace(req.Method) == "" {
+		if !isNotification {
+			return rpcErrorResponse(req.ID, rpcInvalidRequest, "method is required"), true
+		}
+		return rpcResponse{}, false
+	}
+	resp, hasResp := dispatchRPCRequest(ctx, registry, req)
+	if hasResp && !isNotification {
+		return resp, true
+	}
+	return rpcResponse{}, false
 }
 
 func rpcErrorResponse(id json.RawMessage, code int, message string) rpcResponse {
@@ -225,7 +250,7 @@ func rpcResultResponse(id json.RawMessage, result any) rpcResponse {
 	return rpcResponse{JSONRPC: "2.0", ID: id, Result: result}
 }
 
-func (h *HTTPHandler) handleRequest(r *http.Request, req rpcRequest) (rpcResponse, bool) {
+func dispatchRPCRequest(ctx context.Context, registry *Registry, req rpcRequest) (rpcResponse, bool) {
 	switch req.Method {
 	case "initialize":
 		var params struct {
@@ -261,7 +286,7 @@ func (h *HTTPHandler) handleRequest(r *http.Request, req rpcRequest) (rpcRespons
 		return rpcResultResponse(req.ID, map[string]any{}), true
 
 	case "tools/list":
-		tools := h.registry.List()
+		tools := registry.List()
 		if tools == nil {
 			tools = []ToolDefinition{}
 		}
@@ -282,7 +307,7 @@ func (h *HTTPHandler) handleRequest(r *http.Request, req rpcRequest) (rpcRespons
 		if params.Name == "" {
 			return rpcErrorResponse(req.ID, rpcInvalidParams, "params.name is required"), true
 		}
-		if !h.registry.Has(params.Name) {
+		if registry == nil || !registry.Has(params.Name) {
 			return rpcErrorResponse(req.ID, rpcInvalidParams, fmt.Sprintf("unknown tool %q", params.Name)), true
 		}
 		args := map[string]any{}
@@ -297,7 +322,10 @@ func (h *HTTPHandler) handleRequest(r *http.Request, req rpcRequest) (rpcRespons
 				}
 			}
 		}
-		result := h.registry.Call(r.Context(), params.Name, args)
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		result := registry.Call(ctx, params.Name, args)
 		return rpcResultResponse(req.ID, result.MCPResult()), true
 
 	default:

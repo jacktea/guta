@@ -9,9 +9,9 @@ func TestFontDirsForOSDeduplicatesAndFiltersMissing(t *testing.T) {
 	t.Parallel()
 
 	existing := map[string]bool{
-		"/System/Library/Fonts":        true,
-		"/Users/alice/Library/Fonts":   true,
-		"/usr/share/fonts":             true,
+		"/System/Library/Fonts":          true,
+		"/Users/alice/Library/Fonts":     true,
+		"/usr/share/fonts":               true,
 		"/home/alice/.local/share/fonts": true,
 	}
 	exists := func(p string) bool { return existing[p] }

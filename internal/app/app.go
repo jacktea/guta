@@ -32,6 +32,9 @@ type App struct {
 	vaultListenersMu sync.Mutex
 	vaultListeners   []func(*vault.Vault)
 
+	vaultPersistMu sync.RWMutex
+	vaultPersist   func(root string) error
+
 	syncMu        sync.Mutex
 	engine        *websync.Engine
 	engineVault   *vault.Vault
@@ -63,6 +66,31 @@ func New() *App {
 	}
 }
 
+// SetActiveVaultPersistence installs a local-only hook invoked whenever the
+// active vault changes (root path on create/open, empty string on close). The
+// GUI entrypoint wires this to platform.SaveActiveVaultPath so the headless
+// `gota mcp` CLI can open the same vault when the GUI is not running.
+func (a *App) SetActiveVaultPersistence(fn func(root string) error) {
+	if a == nil {
+		return
+	}
+	a.vaultPersistMu.Lock()
+	a.vaultPersist = fn
+	a.vaultPersistMu.Unlock()
+}
+
+func (a *App) persistActiveVault(root string) {
+	if a == nil {
+		return
+	}
+	a.vaultPersistMu.RLock()
+	fn := a.vaultPersist
+	a.vaultPersistMu.RUnlock()
+	if fn != nil {
+		_ = fn(root)
+	}
+}
+
 // CreateVault creates a new vault at root and makes it the single active vault,
 // closing any previously active vault.
 func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
@@ -76,6 +104,7 @@ func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option
 		_ = old.Close()
 	}
 	_, _ = a.ensureEngine()
+	a.persistActiveVault(v.Root())
 	a.notifyVaultChanged(v)
 	return v, nil
 }
@@ -92,6 +121,7 @@ func (a *App) OpenVault(ctx context.Context, root string, opts ...vault.Option) 
 		_ = old.Close()
 	}
 	_, _ = a.ensureEngine()
+	a.persistActiveVault(v.Root())
 	a.notifyVaultChanged(v)
 	// Automatic conservative cleanup of expired trash (local + bound remote).
 	_, _ = a.PurgeExpiredTrash(ctx)
@@ -118,6 +148,7 @@ func (a *App) Close() error {
 	a.active = nil
 	a.mu.Unlock()
 	a.closeEngineFor(old)
+	a.persistActiveVault("")
 	a.notifyVaultChanged(nil)
 	if old != nil {
 		return old.Close()
