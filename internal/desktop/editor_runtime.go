@@ -17,45 +17,111 @@ type ReplaceDocumentOptions struct {
 	EmitUpdate        bool `json:"emitUpdate"`
 }
 
-// ActiveDocument is the payload Go pushes into the single reused WebView when
-// a tab is opened/activated or a view mode changes.
-type ActiveDocument struct {
-	HasDocument   bool                    `json:"has_document"`
-	TabID         string                  `json:"tab_id"`
-	DocID         string                  `json:"doc_id"`
-	Title         string                  `json:"title"`
-	ViewMode      TabViewMode             `json:"view_mode"`
-	ScrollTop     float64                 `json:"scroll_top"`
-	Rev           int64                   `json:"rev"`
-	ContentHash   string                  `json:"content_hash"`
-	DocType       string                  `json:"doc_type,omitempty"`
-	MimeType      string                  `json:"mime_type,omitempty"`
-	Filename      string                  `json:"filename,omitempty"`
-	BlobAssetID   string                  `json:"blob_asset_id,omitempty"`
-	AssetReady    bool                    `json:"asset_ready"`
-	Kdoc          map[string]any          `json:"kdoc,omitempty"`
-	FileCard      *FileCardInfo           `json:"file_card,omitempty"`
-	FocusTitle    bool                    `json:"focus_title,omitempty"`
-	Replace       *ReplaceDocumentOptions `json:"replace,omitempty"`
-	ConflictMerge *ConflictMergePayload   `json:"conflict_merge,omitempty"`
-	ProposalMerge *ProposalMergePayload   `json:"proposal_merge,omitempty"`
+// PluginFlushPayload carries a structured dirty payload produced by a
+// Document Plugin flush/probe. Kind is one of "kdoc", "markdown_text",
+// "drawing_bundle", or "pdf_annotations".
+type PluginFlushPayload struct {
+	Kind           string         `json:"kind"`
+	Kdoc           map[string]any `json:"kdoc,omitempty"`
+	MarkdownText   string         `json:"markdown_text,omitempty"`
+	DrawingBundle  map[string]any `json:"drawing_bundle,omitempty"`
+	PDFAnnotations map[string]any `json:"pdf_annotations,omitempty"`
 }
+
+// PluginDirtyPayload is an alias for the structured payload returned on dirty
+// probes and flush requests.
+type PluginDirtyPayload = PluginFlushPayload
+
+// ActiveNodePayload is the format-agnostic payload Go pushes into the single
+// reused WebView when a tab is opened/activated or a view mode changes. It
+// carries the Document Type descriptor, blob descriptor, anchor, conflict
+// payloads, and inline KDoc data for legacy KDoc documents.
+type ActiveNodePayload struct {
+	HasDocument        bool                    `json:"has_document"`
+	TabID              string                  `json:"tab_id"`
+	DocID              string                  `json:"doc_id"`
+	Title              string                  `json:"title"`
+	DocType            string                  `json:"doc_type,omitempty"`
+	MimeType           string                  `json:"mime_type,omitempty"`
+	Filename           string                  `json:"filename,omitempty"`
+	BlobAssetID        string                  `json:"blob_asset_id,omitempty"`
+	BlobURL            string                  `json:"blob_url,omitempty"`
+	AssetReady         bool                    `json:"asset_ready"`
+	PreviewSVGAssetID  string                  `json:"preview_svg_asset_id,omitempty"`
+	PreviewPNGAssetID  string                  `json:"preview_png_asset_id,omitempty"`
+	AnnotationsAssetID string                  `json:"annotations_asset_id,omitempty"`
+	Anchor             string                  `json:"anchor,omitempty"`
+	ViewMode           TabViewMode             `json:"view_mode"`
+	ScrollTop          float64                 `json:"scroll_top"`
+	Page               int                     `json:"page,omitempty"`
+	Zoom               float64                 `json:"zoom,omitempty"`
+	ViewState          map[string]any          `json:"view_state,omitempty"`
+	Rev                int64                   `json:"rev"`
+	ContentHash        string                  `json:"content_hash"`
+	Kdoc               map[string]any          `json:"kdoc,omitempty"`
+	FileCard           *FileCardInfo           `json:"file_card,omitempty"`
+	Payload            map[string]any          `json:"payload,omitempty"`
+	FocusTitle         bool                    `json:"focus_title,omitempty"`
+	Replace            *ReplaceDocumentOptions `json:"replace,omitempty"`
+	ConflictMerge      *ConflictMergePayload   `json:"conflict_merge,omitempty"`
+	ProposalMerge      *ProposalMergePayload   `json:"proposal_merge,omitempty"`
+}
+
+// ActiveDocument is retained as the backward-compatible alias used by the
+// existing KDoc editor host contract and external callers.
+type ActiveDocument = ActiveNodePayload
 
 // EditorBuffer is the synchronous snapshot returned by the frontend dirty
 // buffer probe. Dirty is only cleared after Go persists and calls AckSaved.
 type EditorBuffer struct {
-	DocID     string         `json:"doc_id"`
-	Dirty     bool           `json:"dirty"`
-	EditSeq   int64          `json:"edit_seq"`
-	ScrollTop float64        `json:"scroll_top"`
-	Rev       int64          `json:"rev"`
-	Kdoc      map[string]any `json:"kdoc,omitempty"`
+	DocID        string              `json:"doc_id"`
+	DocType      string              `json:"doc_type,omitempty"`
+	Dirty        bool                `json:"dirty"`
+	EditSeq      int64               `json:"edit_seq"`
+	ScrollTop    float64             `json:"scroll_top"`
+	Page         int                 `json:"page,omitempty"`
+	Zoom         float64             `json:"zoom,omitempty"`
+	ViewState    map[string]any      `json:"view_state,omitempty"`
+	Rev          int64               `json:"rev"`
+	Kdoc         map[string]any      `json:"kdoc,omitempty"`
+	DirtyPayload *PluginFlushPayload `json:"dirty_payload,omitempty"`
+	// Convenience aliases accepted from plugins in addition to DirtyPayload.
+	Payload        *PluginFlushPayload `json:"payload,omitempty"`
+	MarkdownText   string              `json:"markdown_text,omitempty"`
+	DrawingBundle  map[string]any      `json:"drawing_bundle,omitempty"`
+	PDFAnnotations map[string]any      `json:"pdf_annotations,omitempty"`
 }
+
+// EffectiveDirtyPayload returns the structured dirty payload reported by the
+// plugin, accepting both the canonical dirty_payload field and convenience
+// top-level fields.
+func (b EditorBuffer) EffectiveDirtyPayload() *PluginFlushPayload {
+	if b.DirtyPayload != nil {
+		return b.DirtyPayload
+	}
+	if b.Payload != nil {
+		return b.Payload
+	}
+	if b.MarkdownText != "" {
+		return &PluginFlushPayload{Kind: "markdown_text", MarkdownText: b.MarkdownText}
+	}
+	if len(b.DrawingBundle) > 0 {
+		return &PluginFlushPayload{Kind: "drawing_bundle", DrawingBundle: b.DrawingBundle}
+	}
+	if len(b.PDFAnnotations) > 0 {
+		return &PluginFlushPayload{Kind: "pdf_annotations", PDFAnnotations: b.PDFAnnotations}
+	}
+	return nil
+}
+
+// PluginDirtySnapshot describes the live dirty state of any Document Plugin.
+type PluginDirtySnapshot = EditorBuffer
 
 // FlushResult reports the outcome of a synchronous flush of the editor buffer.
 type FlushResult struct {
 	DocID       string `json:"doc_id"`
 	TabID       string `json:"tab_id,omitempty"`
+	DocType     string `json:"doc_type,omitempty"`
 	Rev         int64  `json:"rev"`
 	ContentHash string `json:"content_hash"`
 	Saved       bool   `json:"saved"`
@@ -65,24 +131,33 @@ type FlushResult struct {
 // DirtyBufferStatus is the result of probing the WebView's live dirty state
 // without mutating or clearing it.
 type DirtyBufferStatus struct {
-	DocID            string         `json:"doc_id"`
-	TabID            string         `json:"tab_id"`
-	Dirty            bool           `json:"dirty"`
-	EditSeq          int64          `json:"edit_seq"`
-	ScrollTop        float64        `json:"scroll_top"`
-	Rev              int64          `json:"rev"`
-	RuntimeAvailable bool           `json:"runtime_available"`
-	Kdoc             map[string]any `json:"kdoc,omitempty"`
+	DocID            string              `json:"doc_id"`
+	TabID            string              `json:"tab_id"`
+	DocType          string              `json:"doc_type,omitempty"`
+	Dirty            bool                `json:"dirty"`
+	EditSeq          int64               `json:"edit_seq"`
+	ScrollTop        float64             `json:"scroll_top"`
+	Page             int                 `json:"page,omitempty"`
+	Zoom             float64             `json:"zoom,omitempty"`
+	ViewState        map[string]any      `json:"view_state,omitempty"`
+	Rev              int64               `json:"rev"`
+	RuntimeAvailable bool                `json:"runtime_available"`
+	Kdoc             map[string]any      `json:"kdoc,omitempty"`
+	DirtyPayload     *PluginFlushPayload `json:"dirty_payload,omitempty"`
 }
 
-// EditorRuntime is the host port over the single reused WebView editor.
-// Production uses PageEditorRuntime; tests inject a fake implementation.
-type EditorRuntime interface {
+// PluginRuntime is the format-agnostic host port over the single reused
+// WebView Document Plugin host. Production uses PageEditorRuntime; tests
+// inject a fake implementation.
+type PluginRuntime interface {
 	Probe(ctx context.Context) (EditorBuffer, error)
-	ApplyDocument(ctx context.Context, doc ActiveDocument) error
+	ApplyDocument(ctx context.Context, doc ActiveNodePayload) error
 	AckSaved(ctx context.Context, docID string, editSeq, rev int64, contentHash string) error
 	Clear(ctx context.Context) error
 }
+
+// EditorRuntime is retained as the backward-compatible alias for PluginRuntime.
+type EditorRuntime = PluginRuntime
 
 // PageEditorRuntime evaluates the frontend window.__gotaHost contract in a
 // mygo page. It is safe to call from any goroutine.
@@ -214,6 +289,29 @@ return host.scrollToBlock(%s, { highlightMs: %d });
 `, idJSON, highlightMs))
 	if err != nil {
 		return false, fmt.Errorf("desktop: scroll to block: %w", err)
+	}
+	if ok, isBool := raw.(bool); isBool {
+		return ok, nil
+	}
+	return false, nil
+}
+
+// ScrollToAnchor asks the frontend active Document Plugin to jump to a generic
+// anchor (page_N / slide_N / sec_N / block id).
+func (r *PageEditorRuntime) ScrollToAnchor(ctx context.Context, anchor string, highlightMs int) (bool, error) {
+	idJSON, err := json.Marshal(anchor)
+	if err != nil {
+		return false, fmt.Errorf("desktop: encode anchor: %w", err)
+	}
+	raw, err := r.eval(ctx, fmt.Sprintf(`
+const host = window.__gotaHost;
+if (!host) return false;
+if (typeof host.scrollToAnchor === "function") return host.scrollToAnchor(%s, { highlightMs: %d });
+if (typeof host.scrollToBlock === "function") return host.scrollToBlock(%s, { highlightMs: %d });
+return false;
+`, idJSON, highlightMs, idJSON, highlightMs))
+	if err != nil {
+		return false, fmt.Errorf("desktop: scroll to anchor: %w", err)
 	}
 	if ok, isBool := raw.(bool); isBool {
 		return ok, nil

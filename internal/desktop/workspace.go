@@ -15,6 +15,11 @@ import (
 type TreeItem struct {
 	ID          string         `json:"id"`
 	Kind        vault.NodeKind `json:"kind"`
+	DocType     string         `json:"doc_type,omitempty"`
+	MimeType    string         `json:"mime_type,omitempty"`
+	Filename    string         `json:"filename,omitempty"`
+	BlobAssetID string         `json:"blob_asset_id,omitempty"`
+	AssetReady  bool           `json:"asset_ready,omitempty"`
 	Title       string         `json:"title"`
 	ParentID    string         `json:"parent_id,omitempty"`
 	Depth       int            `json:"depth"`
@@ -142,12 +147,12 @@ func (st *ShellState) loadSnapshot(ctx context.Context) (vaultSnapshot, error) {
 	return vaultSnapshot{
 		path:  v.Root(),
 		id:    v.Meta().VaultID,
-		tree:  buildTreeItems(nodes, conflictNodes),
+		tree:  buildTreeItems(v, nodes, conflictNodes),
 		trash: buildTrashItems(trash),
 	}, nil
 }
 
-func buildTreeItems(nodes []vault.Node, conflictNodes map[string]bool) []TreeItem {
+func buildTreeItems(v *vault.Vault, nodes []vault.Node, conflictNodes map[string]bool) []TreeItem {
 	if len(nodes) == 0 {
 		return nil
 	}
@@ -176,9 +181,15 @@ func buildTreeItems(nodes []vault.Node, conflictNodes map[string]bool) []TreeIte
 		if n.ParentID != nil {
 			parentID = *n.ParentID
 		}
+		meta := tabMetaForNode(v, &n)
 		items = append(items, TreeItem{
 			ID:          n.ID,
 			Kind:        n.Kind,
+			DocType:     meta.DocType,
+			MimeType:    meta.MimeType,
+			Filename:    meta.Filename,
+			BlobAssetID: meta.BlobAssetID,
+			AssetReady:  meta.AssetReady,
 			Title:       n.Title,
 			ParentID:    parentID,
 			Depth:       depth,

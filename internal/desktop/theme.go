@@ -99,6 +99,9 @@ type iconSet struct {
 	folder         *ui.SVG
 	folderOpen     *ui.SVG
 	fileText       *ui.SVG
+	markdown       *ui.SVG
+	drawing        *ui.SVG
+	file           *ui.SVG
 	chevronRight   *ui.SVG
 	chevronDown    *ui.SVG
 	chevronsUpDown *ui.SVG
@@ -139,6 +142,9 @@ func icons() *iconSet {
 			folder:         svgIcon(`<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>`),
 			folderOpen:     svgIcon(`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>`),
 			fileText:       svgIcon(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>`),
+			markdown:       svgIcon(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 15V9l3 3 3-3v6"/><path d="M18 13v4"/><path d="m16 15 2 2 2-2"/>`),
+			drawing:        svgIcon(`<path d="M12 19l7-7 2 2-7 7-2-2Z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5Z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/>`),
+			file:           svgIcon(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>`),
 			chevronRight:   svgIcon(`<path d="m9 18 6-6-6-6"/>`),
 			chevronDown:    svgIcon(`<path d="m6 9 6 6 6-6"/>`),
 			chevronsUpDown: svgIcon(`<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>`),

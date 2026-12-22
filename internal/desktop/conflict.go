@@ -129,6 +129,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 				TabID:         "conflict_" + detail.Conflict.ID,
 				DocID:         detail.Conflict.NodeID,
 				Title:         "冲突合并: " + title,
+				DocType:       "kdoc",
 				ViewMode:      TabViewDiff,
 				Rev:           detail.Local.Rev,
 				ContentHash:   detail.Local.ContentHash,

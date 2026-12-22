@@ -22,25 +22,44 @@ import type {
 // onKdocChange and exposes a synchronous probe returning the live getKdoc()
 // result. Dirty is cleared only when Go confirms persistence via ackSaved().
 
-export type GotaViewMode = "editor" | "diff";
+export type GotaViewMode = "view" | "conflict" | "editor" | "diff";
+
+export function normalizeViewMode(mode: unknown): GotaViewMode {
+  if (mode === "conflict" || mode === "diff") return mode;
+  if (mode === "view" || mode === "editor") return mode;
+  return "editor";
+}
+
+export function isConflictViewMode(mode: unknown): boolean {
+  return mode === "conflict" || mode === "diff";
+}
 
 export interface HostDocumentPayload {
   has_document: boolean;
   tab_id: string;
   doc_id: string;
   title: string;
-  view_mode: GotaViewMode;
-  scroll_top: number;
-  rev: number;
-  content_hash: string;
-  /** Multi-format node metadata (ticket 04 generic file card / future plugins). */
   doc_type?: string;
   mime_type?: string;
   filename?: string;
   blob_asset_id?: string;
+  blob_url?: string;
   asset_ready?: boolean;
+  preview_svg_asset_id?: string;
+  preview_png_asset_id?: string;
+  annotations_asset_id?: string;
+  anchor?: string;
+  view_mode: GotaViewMode;
+  scroll_top: number;
+  page?: number;
+  zoom?: number;
+  view_state?: Record<string, unknown>;
+  rev: number;
+  content_hash: string;
+  /** Generic file card metadata for non-KDoc nodes (ticket 04). */
   file_card?: FileCardPayload | null;
   kdoc?: Record<string, unknown> | null;
+  payload?: Record<string, unknown> | null;
   /** Optional hot-refresh options overriding the default replaceDocument options. */
   replace?: ReplaceDocumentOptionsLike;
   /** Optional flag asking the frontend to focus and select the inline document title. */
@@ -72,11 +91,22 @@ export interface FileCardPayload {
 
 export interface DirtyProbe {
   doc_id: string;
+  doc_type?: string;
   dirty: boolean;
   edit_seq: number;
   scroll_top: number;
+  page?: number;
+  zoom?: number;
+  view_state?: Record<string, unknown>;
   rev: number;
   kdoc: Record<string, unknown> | null;
+  dirty_payload?: {
+    kind?: string;
+    kdoc?: Record<string, unknown>;
+    markdown_text?: string;
+    drawing_bundle?: Record<string, unknown>;
+    pdf_annotations?: Record<string, unknown>;
+  } | null;
 }
 
 export interface AckSavedPayload {
@@ -113,6 +143,7 @@ export interface EditorHostSnapshot {
   doc_id: string;
   title: string;
   view_mode: GotaViewMode;
+  doc_type: string;
   rev: number;
   content_hash: string;
   dirty: boolean;
@@ -138,6 +169,10 @@ export interface EditorHostController {
   refreshHostDocument(payload: HostDocumentPayload): boolean;
   scrollToBlock(
     blockId: string,
+    options?: ScrollToBlockOptionsLike,
+  ): boolean;
+  scrollToAnchor?(
+    anchor: string,
     options?: ScrollToBlockOptionsLike,
   ): boolean;
   noteEditorReady(): void;
@@ -204,6 +239,7 @@ export function createEditorHostController(
   let activeDocId = "";
   let activeTitle = "";
   let activeViewMode: GotaViewMode = "editor";
+  let activeDocType = "kdoc";
   let activeRev = 0;
   let activeContentHash = "";
   let dirty = false;
@@ -222,6 +258,7 @@ export function createEditorHostController(
       doc_id: activeDocId,
       title: activeTitle,
       view_mode: activeViewMode,
+      doc_type: activeDocType,
       rev: activeRev,
       content_hash: activeContentHash,
       dirty,
@@ -240,7 +277,8 @@ export function createEditorHostController(
   function applyNow(payload: HostDocumentPayload): boolean {
     activeDocId = payload.doc_id || "";
     activeTitle = payload.title || "";
-    activeViewMode = payload.view_mode === "diff" ? "diff" : "editor";
+    activeViewMode = normalizeViewMode(payload.view_mode);
+    activeDocType = payload.doc_type || "kdoc";
     activeRev = Number.isFinite(payload.rev) ? payload.rev : 0;
     activeContentHash = payload.content_hash || "";
     dirty = false;
@@ -323,11 +361,16 @@ export function createEditorHostController(
       }
       return {
         doc_id: activeDocId,
+        doc_type: activeDocType,
         dirty,
         edit_seq: editSeq,
         scroll_top: options.getScrollTop(),
         rev: activeRev,
         kdoc,
+        dirty_payload:
+          activeDocId !== "" && dirty
+            ? { kind: "kdoc", kdoc: kdoc ?? undefined }
+            : null,
       };
     },
 
@@ -355,7 +398,8 @@ export function createEditorHostController(
       const editor = options.getEditor();
       if (!editor) return false;
       activeTitle = payload.title || activeTitle;
-      activeViewMode = payload.view_mode === "diff" ? "diff" : "editor";
+      activeViewMode = normalizeViewMode(payload.view_mode);
+      activeDocType = payload.doc_type || activeDocType;
       activeRev = Number.isFinite(payload.rev) ? payload.rev : activeRev;
       activeContentHash = payload.content_hash || activeContentHash;
       suppressChanges = true;
@@ -413,6 +457,7 @@ export function createEditorHostController(
       activeDocId = "";
       activeTitle = "";
       activeViewMode = "editor";
+      activeDocType = "kdoc";
       activeRev = 0;
       activeContentHash = "";
       dirty = false;

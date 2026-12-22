@@ -191,6 +191,7 @@ type ShellState struct {
 	autosaveGen     uint64
 	autosaveDocID   string
 	flushMu         sync.Mutex
+	pluginHost      pluginHostState
 
 	watcherMu       sync.Mutex
 	watcher         *vault.Watcher
@@ -269,7 +270,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		TypstGuidance:       ui.NewSignal(""),
 		TypstBinPathInput:   ui.NewSignal(""),
 		TypstDownloadURL:    ui.NewSignal(export.TypstDownloadURL),
-		Tabs:                ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
+		Tabs:                ui.NewSignalFunc([]TabInfo(nil), tabInfosEqual),
 		ActiveTabID:         ui.NewSignal(""),
 		FileCard:            ui.NewSignal[*FileCardInfo](nil),
 		PaletteQuery:        ui.NewSignal(""),

@@ -472,3 +472,122 @@ body,
   color: #ffffff;
   font-weight: 600;
 }
+
+.gota-plugin-container {
+  box-sizing: border-box;
+}
+
+.gota-kdoc-plugin {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.gota-lazy-asset-fetch {
+  max-width: 520px;
+  margin: 64px auto 0;
+  padding: 24px;
+  border: 1px solid var(--kdoc-border, var(--gota-border));
+  border-radius: 12px;
+  background: var(--kdoc-bg, var(--gota-bg));
+  color: var(--kdoc-fg, var(--gota-fg));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gota-lazy-asset-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.gota-lazy-asset-subtitle,
+.gota-lazy-asset-meta,
+.gota-lazy-asset-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--gota-muted);
+}
+
+.gota-lazy-asset-error {
+  margin: 0;
+  font-size: 13px;
+  color: #b91c1c;
+}
+
+.gota-lazy-asset-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--gota-bg-secondary);
+  overflow: hidden;
+}
+
+.gota-lazy-asset-progress-bar {
+  height: 100%;
+  background: var(--gota-accent);
+  border-radius: 999px;
+}
+
+.gota-lazy-asset-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.gota-lazy-asset-cancel,
+.gota-lazy-asset-retry {
+  padding: 6px 12px;
+  border: 1px solid var(--kdoc-border, var(--gota-border));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.gota-lazy-asset-cancel:hover,
+.gota-lazy-asset-retry:hover {
+  background: var(--gota-accent-soft);
+  border-color: var(--gota-accent);
+}
+
+.gota-plugin-placeholder {
+  max-width: 680px;
+  margin: 24px auto;
+  padding: 20px;
+  border: 1px solid var(--kdoc-border, var(--gota-border));
+  border-radius: 12px;
+  background: var(--kdoc-bg, var(--gota-bg));
+  color: var(--kdoc-fg, var(--gota-fg));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gota-plugin-placeholder-title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.gota-plugin-placeholder-badge {
+  margin: 0;
+  font-size: 13px;
+  color: var(--gota-muted);
+}
+
+.gota-plugin-placeholder-meta {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.gota-plugin-placeholder-meta dt {
+  color: var(--gota-muted);
+}
+
+.gota-plugin-placeholder-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
