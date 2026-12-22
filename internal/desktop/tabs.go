@@ -1540,7 +1540,7 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	var fileCard *FileCardInfo
 	noTextLayer := false
 	extractionNotice := ""
-	if node.EffectiveDocType() != vault.DocTypeKDoc {
+	if isGenericFileCardNode(node) {
 		fc := st.fileCardForNode(ctx, v, node)
 		fileCard = &fc
 	}

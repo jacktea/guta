@@ -367,6 +367,7 @@ func (st *ShellState) CloseVault() error {
 		return err
 	}
 	st.stopVaultWatcher()
+	st.cancelAllDroppedUploads()
 	err := st.app.Close()
 	st.resetTabs(context.Background())
 	st.publish(func() {

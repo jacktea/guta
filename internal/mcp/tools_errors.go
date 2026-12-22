@@ -13,7 +13,7 @@ import (
 
 // --- result helpers ---
 
-func (ct *coreTools) nodeMetadata(n *vault.Node) map[string]any {
+func (ct *coreTools) nodeMetadata(ctx context.Context, n *vault.Node) map[string]any {
 	if n == nil {
 		return nil
 	}
@@ -59,7 +59,7 @@ func (ct *coreTools) nodeMetadata(n *vault.Node) map[string]any {
 		"deleted_batch_id": deletedBatchID,
 	}
 	if ct != nil && ct.app != nil && vault.IsPDFNode(n) {
-		if meta, err := ct.app.DocumentExtractionMeta(context.Background(), n.ID); err == nil {
+		if meta, err := ct.app.DocumentExtractionMeta(ctx, n.ID); err == nil {
 			out["no_text_layer"] = meta.NoTextLayer
 			if meta.PageCount > 0 {
 				out["page_count"] = meta.PageCount
@@ -69,8 +69,8 @@ func (ct *coreTools) nodeMetadata(n *vault.Node) map[string]any {
 	return out
 }
 
-func (ct *coreTools) nodeToolResult(n *vault.Node) map[string]any {
-	out := ct.nodeMetadata(n)
+func (ct *coreTools) nodeToolResult(ctx context.Context, n *vault.Node) map[string]any {
+	out := ct.nodeMetadata(ctx, n)
 	if out == nil {
 		return map[string]any{}
 	}

@@ -287,7 +287,7 @@ export function openEmbeddedDrawingEditor(
         }
         el.modelElements = [];
         el.viewSchema = schema;
-        el.config = buildDesignerConfig(host.themeMode);
+        el.config = buildDesignerConfig(host.themeMode, host.locale);
         el.addEventListener?.("schema-change", () => {
           dirty = true;
           setStatus("未保存");

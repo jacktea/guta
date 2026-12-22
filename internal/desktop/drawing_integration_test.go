@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/gota/internal/desktop"
@@ -145,11 +146,11 @@ func TestPluginRuntimeFlushSavesDrawingOnBlurTabSwitchAndClose(t *testing.T) {
 			DirtyPayload: &desktop.PluginFlushPayload{
 				Kind: "drawing_bundle",
 				DrawingBundle: map[string]any{
-					"schema_json":       schema,
-					"preview_svg":       testDrawingSVG,
+					"schema_json":        schema,
+					"preview_svg":        testDrawingSVG,
 					"preview_png_base64": pngBase64,
-					"width_px":          float64(400),
-					"height_px":         float64(300),
+					"width_px":           float64(400),
+					"height_px":          float64(300),
 				},
 			},
 		})
@@ -362,4 +363,163 @@ func TestEmbeddedDrawingBridgeProtocolResolutionAndStandaloneCopy(t *testing.T) 
 		}
 	}
 	_ = io.Discard
+}
+
+func TestDesktopDrawingConflictFetchesRemoteSVGBeforePreview(t *testing.T) {
+	ctx := context.Background()
+	srv := desktopWebtestNew(t)
+	state := desktop.NewShellState(nil)
+	base := &fakeEditorRuntime{}
+	rt := &mergeFakeRuntime{fakeEditorRuntime: base}
+	state.SetEditorRuntime(rt)
+	root := filepath.Join(t.TempDir(), "vault")
+	if _, err := state.CreateVault(ctx, root); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	v := state.App().ActiveVault()
+	node, err := v.CreateDrawingNode(ctx, vault.CreateDrawingNodeInput{
+		Title:      "Conflict Board",
+		SchemaData: []byte(testDrawingSchema),
+		SVGData:    []byte(testDrawingSVG),
+	})
+	if err != nil {
+		t.Fatalf("CreateDrawingNode: %v", err)
+	}
+	if _, err := state.OpenTab(ctx, node.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	if _, err := state.ConfigureWebDAV(ctx, srv.URL(), "alice", "secret"); err != nil {
+		t.Fatalf("ConfigureWebDAV: %v", err)
+	}
+	if _, err := state.SyncNow(ctx); err != nil {
+		t.Fatalf("initial SyncNow: %v", err)
+	}
+
+	localSchema := `{"schemaVersion":1,"elements":[{"id":"l1","text":"Local Board"}],"edges":[]}`
+	localSVG := `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"></svg>`
+	if _, err := v.SaveDrawingDocument(ctx, node.ID, vault.DrawingBundle{
+		SchemaData: []byte(localSchema), SVGData: []byte(localSVG),
+	}); err != nil {
+		t.Fatalf("SaveDrawingDocument(local): %v", err)
+	}
+	remoteSchema := `{"schemaVersion":1,"elements":[{"id":"r1","text":"Remote Board"}],"edges":[]}`
+	remoteSchemaSHA, remoteSchemaSize := storeRemoteMarkdownBlob(t, srv, "remote.drawing.json", []byte(remoteSchema))
+	remoteSVGSHA, _ := storeRemoteMarkdownBlob(t, srv, "remote.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"></svg>`))
+	remotePNG := testPNGBytes(t)
+	remotePNGSHA, _ := storeRemoteMarkdownBlob(t, srv, "remote.png", remotePNG)
+	remote := desktopRemoteDoc(t, srv, node.ID)
+	remote.Blob = &vault.NodeBlob{
+		AssetID: remoteSchemaSHA, Filename: "conflict.drawing.json",
+		MimeType: vault.DrawingMimeType, ByteSize: remoteSchemaSize,
+	}
+	remote.PreviewSVGAssetID = remoteSVGSHA
+	remote.PreviewPNGAssetID = remotePNGSHA
+	remote.Rev++
+	remote.UpdatedAt = remote.UpdatedAt.Add(time.Minute)
+	putDesktopRemoteNodeAny(t, srv, remote)
+
+	res, err := state.SyncNow(ctx)
+	if err != nil || res.Conflicts != 1 {
+		t.Fatalf("conflict SyncNow = %+v err=%v", res, err)
+	}
+	conflicts, err := state.ListConflicts(ctx)
+	if err != nil || len(conflicts) != 1 {
+		t.Fatalf("ListConflicts = %+v err=%v", conflicts, err)
+	}
+	if v.HasLocalAsset(ctx, remoteSVGSHA) {
+		t.Fatalf("remote preview SVG unexpectedly downloaded before merge open")
+	}
+	panel, err := state.OpenConflictMerge(ctx, conflicts[0].ID)
+	if err != nil {
+		t.Fatalf("OpenConflictMerge: %v", err)
+	}
+	if panel.DocType != "drawing" || !panel.DiffActive || panel.Drawing == nil {
+		t.Fatalf("drawing conflict panel = %+v", panel)
+	}
+	for name, sha := range map[string]string{
+		"schema": remoteSchemaSHA,
+		"svg":    remoteSVGSHA,
+		"png":    remotePNGSHA,
+	} {
+		if !v.HasLocalAsset(ctx, sha) {
+			t.Fatalf("remote drawing %s asset %s not staged locally before preview", name, sha)
+		}
+	}
+	if !panel.Drawing.RemotePreviewSVGAvailable || panel.Drawing.RemotePreviewSVGError != "" {
+		t.Fatalf("drawing remote SVG availability = %+v", panel.Drawing)
+	}
+	applied := base.activeDocument()
+	if applied.DocType != "drawing" || applied.ConflictMerge == nil || applied.ConflictMerge.Drawing == nil ||
+		applied.ConflictMerge.Drawing.RemotePreviewSVGAssetID != remoteSVGSHA ||
+		!applied.ConflictMerge.Drawing.RemotePreviewSVGAvailable {
+		t.Fatalf("applied drawing conflict payload = %+v", applied.ConflictMerge)
+	}
+}
+
+func TestDesktopDrawingConflictRemoteSVGFetchFailureIsGraceful(t *testing.T) {
+	ctx := context.Background()
+	srv := desktopWebtestNew(t)
+	state := desktop.NewShellState(nil)
+	base := &fakeEditorRuntime{}
+	rt := &mergeFakeRuntime{fakeEditorRuntime: base}
+	state.SetEditorRuntime(rt)
+	if _, err := state.CreateVault(ctx, filepath.Join(t.TempDir(), "vault")); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	v := state.App().ActiveVault()
+	node, err := v.CreateDrawingNode(ctx, vault.CreateDrawingNodeInput{
+		Title:      "Missing Preview Board",
+		SchemaData: []byte(testDrawingSchema),
+		SVGData:    []byte(testDrawingSVG),
+	})
+	if err != nil {
+		t.Fatalf("CreateDrawingNode: %v", err)
+	}
+	if _, err := state.ConfigureWebDAV(ctx, srv.URL(), "alice", "secret"); err != nil {
+		t.Fatalf("ConfigureWebDAV: %v", err)
+	}
+	if _, err := state.SyncNow(ctx); err != nil {
+		t.Fatalf("initial SyncNow: %v", err)
+	}
+	localSchema := `{"schemaVersion":1,"elements":[{"id":"l2","text":"Local Missing"}],"edges":[]}`
+	if _, err := v.SaveDrawingDocument(ctx, node.ID, vault.DrawingBundle{
+		SchemaData: []byte(localSchema), SVGData: []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"></svg>`),
+	}); err != nil {
+		t.Fatalf("SaveDrawingDocument(local): %v", err)
+	}
+	remoteSchemaSHA, remoteSchemaSize := storeRemoteMarkdownBlob(t, srv, "remote.drawing.json", []byte(`{"schemaVersion":1,"elements":[{"id":"r2","text":"Remote Missing"}],"edges":[]}`))
+	missingSVGSHA := strings.Repeat("e", 64)
+	remote := desktopRemoteDoc(t, srv, node.ID)
+	remote.Blob = &vault.NodeBlob{
+		AssetID: remoteSchemaSHA, Filename: "missing.drawing.json",
+		MimeType: vault.DrawingMimeType, ByteSize: remoteSchemaSize,
+	}
+	remote.PreviewSVGAssetID = missingSVGSHA
+	remote.Rev++
+	remote.UpdatedAt = remote.UpdatedAt.Add(time.Minute)
+	putDesktopRemoteNodeAny(t, srv, remote)
+
+	res, err := state.SyncNow(ctx)
+	if err != nil || res.Conflicts != 1 {
+		t.Fatalf("conflict SyncNow = %+v err=%v", res, err)
+	}
+	conflicts, err := state.ListConflicts(ctx)
+	if err != nil || len(conflicts) != 1 {
+		t.Fatalf("ListConflicts = %+v err=%v", conflicts, err)
+	}
+	panel, err := state.OpenConflictMerge(ctx, conflicts[0].ID)
+	if err != nil {
+		t.Fatalf("OpenConflictMerge should surface graceful error, got: %v", err)
+	}
+	if !panel.DiffActive || panel.Drawing == nil {
+		t.Fatalf("drawing conflict panel not opened: %+v", panel)
+	}
+	if panel.Drawing.RemotePreviewSVGAvailable || panel.Drawing.RemotePreviewSVGError == "" {
+		t.Fatalf("missing remote SVG should surface graceful error: %+v", panel.Drawing)
+	}
+	applied := base.activeDocument()
+	if applied.ConflictMerge == nil || applied.ConflictMerge.Drawing == nil ||
+		applied.ConflictMerge.Drawing.RemotePreviewSVGError == "" {
+		t.Fatalf("applied conflict payload missing drawing error: %+v", applied.ConflictMerge)
+	}
 }

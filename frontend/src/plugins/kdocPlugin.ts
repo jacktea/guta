@@ -786,6 +786,9 @@ export const kdocPlugin: DocumentPlugin = {
       ackSaved(ack: SaveAckPayload) {
         controller.ackSaved(ack);
       },
+      applyHostPreferences() {
+        slots.forceRender?.();
+      },
       getViewState() {
         const scrollTop = host.getScrollTop?.() ?? controller.probe().scroll_top;
         const snap = controller.getSnapshot();

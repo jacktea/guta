@@ -67,9 +67,6 @@ func isPDFFileNode(node *Node) bool {
 
 func extractPDFContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
 	node := input.Node
-	if !isPDFFileNode(node) {
-		return ExtractedContent{}, ErrExtractorNotApplicable
-	}
 	commentBlocks, commentPages := pdfAnnotationBlocks(ctx, node, input.ReadAsset)
 	out := ExtractedContent{}
 	if input.Node.Blob == nil || !input.AssetAvailable || input.PDFPageExtractor == nil {

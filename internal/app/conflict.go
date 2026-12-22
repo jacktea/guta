@@ -57,13 +57,16 @@ type MarkdownConflictDetail struct {
 
 // DrawingConflictDetail carries dual-SVG comparison slots for drawing conflicts.
 type DrawingConflictDetail struct {
-	LocalBlobAssetID        string `json:"local_blob_asset_id,omitempty"`
-	RemoteBlobAssetID       string `json:"remote_blob_asset_id,omitempty"`
-	LocalPreviewSVGAssetID  string `json:"local_preview_svg_asset_id,omitempty"`
-	RemotePreviewSVGAssetID string `json:"remote_preview_svg_asset_id,omitempty"`
-	LocalPreviewPNGAssetID  string `json:"local_preview_png_asset_id,omitempty"`
-	RemotePreviewPNGAssetID string `json:"remote_preview_png_asset_id,omitempty"`
-	DualSVGCompare          bool   `json:"dual_svg_compare"`
+	LocalBlobAssetID          string `json:"local_blob_asset_id,omitempty"`
+	RemoteBlobAssetID         string `json:"remote_blob_asset_id,omitempty"`
+	LocalPreviewSVGAssetID    string `json:"local_preview_svg_asset_id,omitempty"`
+	RemotePreviewSVGAssetID   string `json:"remote_preview_svg_asset_id,omitempty"`
+	LocalPreviewPNGAssetID    string `json:"local_preview_png_asset_id,omitempty"`
+	RemotePreviewPNGAssetID   string `json:"remote_preview_png_asset_id,omitempty"`
+	DualSVGCompare            bool   `json:"dual_svg_compare"`
+	LocalPreviewSVGAvailable  bool   `json:"local_preview_svg_available"`
+	RemotePreviewSVGAvailable bool   `json:"remote_preview_svg_available"`
+	RemotePreviewSVGError     string `json:"remote_preview_svg_error,omitempty"`
 }
 
 // FileBlobMeta describes one side of a file node's original payload metadata.
@@ -277,7 +280,7 @@ func (a *App) buildConflictDetail(ctx context.Context, eng *websync.Engine, c we
 	case vault.DocTypeMarkdown:
 		detail.Markdown = buildMarkdownDetail(ctx, v, local, remote, tier)
 	case vault.DocTypeDrawing:
-		detail.Drawing = buildDrawingDetail(local, remote, tier)
+		detail.Drawing = buildDrawingDetail(ctx, v, local, remote, tier)
 	case vault.DocTypeFile:
 		detail.File = buildFileConflictDetail(ctx, v, eng, local, remote, tier, c)
 	}
@@ -375,7 +378,7 @@ func readLocalAssetText(ctx context.Context, v *vault.Vault, assetID string) (st
 	return string(data), true
 }
 
-func buildDrawingDetail(local, remote *vault.Node, tier websync.ConflictTier) *DrawingConflictDetail {
+func buildDrawingDetail(ctx context.Context, v *vault.Vault, local, remote *vault.Node, tier websync.ConflictTier) *DrawingConflictDetail {
 	out := &DrawingConflictDetail{
 		LocalBlobAssetID:  nodeBlobAssetID(local),
 		RemoteBlobAssetID: nodeBlobAssetID(remote),
@@ -388,6 +391,10 @@ func buildDrawingDetail(local, remote *vault.Node, tier websync.ConflictTier) *D
 	if remote != nil {
 		out.RemotePreviewSVGAssetID = remote.PreviewSVGAssetID
 		out.RemotePreviewPNGAssetID = remote.PreviewPNGAssetID
+	}
+	if v != nil {
+		out.LocalPreviewSVGAvailable = out.LocalPreviewSVGAssetID != "" && v.HasLocalAsset(ctx, out.LocalPreviewSVGAssetID)
+		out.RemotePreviewSVGAvailable = out.RemotePreviewSVGAssetID != "" && v.HasLocalAsset(ctx, out.RemotePreviewSVGAssetID)
 	}
 	return out
 }

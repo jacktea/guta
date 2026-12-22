@@ -101,7 +101,7 @@ func (ct *coreTools) docCreate(ctx context.Context, args map[string]any) (any, e
 		if ref, ok := ct.ui.(WorkspaceRefresher); ok {
 			ref.RefreshWorkspace(ctx)
 		}
-		return ct.nodeToolResult(node), nil
+		return ct.nodeToolResult(ctx, node), nil
 	}
 	var body map[string]any
 	if kind == vault.NodeKindDocument {
@@ -152,7 +152,7 @@ func (ct *coreTools) docCreate(ctx context.Context, args map[string]any) (any, e
 	if ref, ok := ct.ui.(WorkspaceRefresher); ok {
 		ref.RefreshWorkspace(ctx)
 	}
-	return ct.nodeToolResult(node), nil
+	return ct.nodeToolResult(ctx, node), nil
 }
 
 // --- doc_update_meta ---
@@ -219,7 +219,7 @@ func (ct *coreTools) docUpdateMeta(ctx context.Context, args map[string]any) (an
 	if ref, ok := ct.ui.(WorkspaceRefresher); ok {
 		ref.RefreshWorkspace(ctx)
 	}
-	out := ct.nodeToolResult(node)
+	out := ct.nodeToolResult(ctx, node)
 	out["mode"] = mode
 	out["applied"] = true
 	return out, nil
@@ -382,7 +382,7 @@ func (ct *coreTools) docUpdateText(ctx context.Context, args map[string]any) (an
 			"proposal":     proposalSummary(res.Proposal),
 		}, nil
 	}
-	out := ct.nodeToolResult(res.Node)
+	out := ct.nodeToolResult(ctx, res.Node)
 	out["mode"] = res.Mode
 	out["applied"] = true
 	out["base_rev"] = res.BaseRev

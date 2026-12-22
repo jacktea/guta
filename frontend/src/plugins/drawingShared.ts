@@ -110,8 +110,12 @@ export function parseSvgDimensions(svgText: string): {
 }
 
 /** Controlled designer configuration shared by standalone and modal editors. */
-export function buildDesignerConfig(themeMode: "light" | "dark" | string) {
+export function buildDesignerConfig(
+  themeMode: "light" | "dark" | string,
+  locale = "zh-CN",
+) {
   return {
+    locale: locale === "en-US" ? "en-US" : "zh-CN",
     initialViewport: { fit: "content" as const, maxScale: 1 },
     theme: { mode: themeMode === "dark" ? "dark" : "light" },
     features: {

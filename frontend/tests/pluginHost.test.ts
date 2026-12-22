@@ -11,6 +11,7 @@ import {
   loadDocumentPluginById,
   loadDocumentPluginForNode,
   matchDocumentPlugin,
+  registerDocumentPlugin,
 } from "../src/plugins/registry.ts";
 import {
   IFRAME_DEFAULT_SANDBOX,
@@ -424,7 +425,14 @@ test("global file drop is routed by the host to Go import bridge", async () => {
     call: async (method: string, ...args: unknown[]) => {
       calls.push({ method, args });
       if (method === "HostBridge.GetActiveDocument") return payload;
-      if (method === "HostBridge.ImportDroppedFiles") return { node_ids: ["new"] };
+      if (method === "HostBridge.BeginDroppedFileUpload") {
+        return { upload_id: "drop_sess_1", filename: "drop.md", media_type: "text/markdown" };
+      }
+      if (method === "HostBridge.AppendDroppedFileChunk") {
+        return { upload_id: "drop_sess_1", bytes_received: 9 };
+      }
+      if (method === "HostBridge.FinishDroppedFileUpload") return { node_ids: ["new"], errors: [] };
+      if (method === "HostBridge.CancelDroppedFileUpload") return null;
       if (method === "HostBridge.SampleAssetSHA256") return "c".repeat(64);
       return null;
     },
@@ -451,13 +459,101 @@ test("global file drop is routed by the host to Go import bridge", async () => {
       await wait(60);
     });
     assert.equal(ev.defaultPrevented, true);
-    const importCall = calls.find(
-      (c) => c.method === "HostBridge.ImportDroppedFiles",
+    const beginCall = calls.find(
+      (c) => c.method === "HostBridge.BeginDroppedFileUpload",
     );
-    assert.ok(importCall, `expected HostBridge.ImportDroppedFiles, calls=${JSON.stringify(calls)}`);
-    const dropped = (importCall!.args[0] as Array<{ filename: string; data_base64: string }>)[0];
-    assert.equal(dropped.filename, "drop.md");
-    assert.ok(dropped.data_base64.length > 0);
+    const appendCall = calls.find(
+      (c) => c.method === "HostBridge.AppendDroppedFileChunk",
+    );
+    const finishCall = calls.find(
+      (c) => c.method === "HostBridge.FinishDroppedFileUpload",
+    );
+    assert.ok(beginCall, `expected BeginDroppedFileUpload, calls=${JSON.stringify(calls)}`);
+    assert.ok(appendCall, `expected AppendDroppedFileChunk, calls=${JSON.stringify(calls)}`);
+    assert.ok(finishCall, `expected FinishDroppedFileUpload, calls=${JSON.stringify(calls)}`);
+    assert.equal(calls.some((c) => c.method === "HostBridge.ImportDroppedFiles"), false);
+    assert.deepEqual(beginCall!.args[0], { filename: "drop.md", media_type: "text/markdown" });
+    const chunk = appendCall!.args[0] as { upload_id: string; data_base64: string };
+    assert.equal(chunk.upload_id, "drop_sess_1");
+    assert.ok(chunk.data_base64.length > 0);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+test("App wires host preferences into plugin host context and live updates", async () => {
+  const captured: { host: PluginHostContext | null } = { host: null };
+  const preferenceUpdates: Array<{ locale: string; themeMode: string }> = [];
+  registerDocumentPlugin({
+    id: "prefs-probe",
+    match: (node) => (node.doc_type ?? "") === "prefs-probe",
+    load: async () => ({
+      id: "prefs-probe",
+      match: (node) => (node.doc_type ?? "") === "prefs-probe",
+      capabilities: { editable: false, supportsConflictMerge: false, supportsAnchorJump: false },
+      async mount(_container, host) {
+        captured.host = host;
+        return {
+          async load() {},
+          probeDirty: () => ({ doc_id: "", dirty: false, edit_seq: 0, scroll_top: 0 }),
+          async flush() { return null; },
+          ackSaved() {},
+          getViewState: () => ({}),
+          applyHostPreferences(prefs) { preferenceUpdates.push(prefs); },
+          unmount() {},
+        };
+      },
+    }),
+  });
+  const probePayload = {
+    has_document: true,
+    tab_id: "tab-probe",
+    doc_id: "doc-probe",
+    title: "Probe",
+    doc_type: "prefs-probe",
+    view_mode: "view",
+    scroll_top: 0,
+    rev: 1,
+    content_hash: "sha256:probe",
+  };
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string) => {
+      if (method === "HostBridge.GetHostPreferences") {
+        return { locale: "en-US", theme_mode: "dark" };
+      }
+      if (method === "HostBridge.GetActiveDocument") return probePayload;
+      if (method === "HostBridge.SampleAssetSHA256") return "c".repeat(64);
+      return null;
+    },
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await wait(140);
+    assert.ok(captured.host, `expected probe plugin to mount, html=${container.innerHTML}`);
+    assert.equal(captured.host.locale, "en-US");
+    assert.equal(captured.host.themeMode, "dark");
+
+    await act(async () => {
+      win.dispatchEvent(
+        new win.CustomEvent("gota:host-preferences", {
+          detail: { locale: "zh-CN", theme_mode: "light" },
+        }) as never,
+      );
+      await wait(20);
+    });
+    assert.equal(captured.host.locale, "zh-CN");
+    assert.equal(captured.host.themeMode, "light");
+    assert.deepEqual(preferenceUpdates, [{ locale: "zh-CN", themeMode: "light" }]);
   } finally {
     await act(async () => {
       root.unmount();

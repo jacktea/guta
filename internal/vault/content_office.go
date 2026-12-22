@@ -180,9 +180,6 @@ func sectionsFromKDocBlockList(body map[string]any) ([]kdoc.ExtractedBlock, []kd
 // reuses DocFabric's pure-Go DOCX parser to recover section/paragraph text and
 // degrades gracefully into an extraction warning for encrypted/corrupt packages.
 func extractDOCXContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
-	if !isDocxFileNode(input.Node) {
-		return ExtractedContent{}, ErrExtractorNotApplicable
-	}
 	if ctx != nil && ctx.Err() != nil {
 		return ExtractedContent{}, ctx.Err()
 	}
@@ -365,9 +362,6 @@ func extractDrawingMLText(data []byte) (string, error) {
 // encoding/xml, degrading gracefully with warnings for encrypted/corrupt
 // packages or malformed slide parts.
 func extractPPTXContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
-	if !isPptxFileNode(input.Node) {
-		return ExtractedContent{}, ErrExtractorNotApplicable
-	}
 	if ctx != nil && ctx.Err() != nil {
 		return ExtractedContent{}, ctx.Err()
 	}

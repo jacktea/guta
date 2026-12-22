@@ -728,16 +728,19 @@ func (st *ShellState) T() UITexts {
 	return textsForLocale(st.Locale.Get())
 }
 
-// SetLocale updates the active UI language ("zh-CN" or "en-US").
+// SetLocale updates the active UI language ("zh-CN" or "en-US") and pushes
+// the change to the mounted Document Plugin host.
 func (st *ShellState) SetLocale(locale string) {
 	if locale == LocaleEN {
 		st.Locale.Set(LocaleEN)
-		return
+	} else {
+		st.Locale.Set(LocaleZH)
 	}
-	st.Locale.Set(LocaleZH)
+	st.notifyHostPreferencesChanged()
 }
 
-// SetThemeMode updates the active appearance mode ("system", "light", or "dark").
+// SetThemeMode updates the active appearance mode ("system", "light", or
+// "dark") and pushes the change to the mounted Document Plugin host.
 func (st *ShellState) SetThemeMode(mode string) {
 	switch mode {
 	case ThemeModeLight, ThemeModeDark:
@@ -745,4 +748,5 @@ func (st *ShellState) SetThemeMode(mode string) {
 	default:
 		st.ThemeMode.Set(ThemeModeSystem)
 	}
+	st.notifyHostPreferencesChanged()
 }

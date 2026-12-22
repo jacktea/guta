@@ -42,7 +42,7 @@ func (ct *coreTools) vaultListTree(ctx context.Context, args map[string]any) (an
 	}
 	out := make([]map[string]any, 0, len(nodes))
 	for i := range nodes {
-		meta := ct.nodeMetadata(&nodes[i])
+		meta := ct.nodeMetadata(ctx, &nodes[i])
 		anchors := []string{}
 		if nodes[i].Kind == vault.NodeKindDocument {
 			if list, aerr := ct.app.DocumentAnchors(ctx, nodes[i].ID); aerr == nil {

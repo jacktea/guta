@@ -43,6 +43,9 @@ interface DrawingConflictMerge {
     remote_preview_svg_asset_id?: string;
     local_preview_png_asset_id?: string;
     remote_preview_png_asset_id?: string;
+    local_preview_svg_available?: boolean;
+    remote_preview_svg_available?: boolean;
+    remote_preview_svg_error?: string;
     [key: string]: unknown;
   } | null;
   [key: string]: unknown;
@@ -243,11 +246,19 @@ async function mountDrawingPlugin(
     const remoteNode = merge.remote ?? null;
     const drawing = merge.drawing ?? {};
     const localSVG =
-      previewSrc(drawing.local_preview_svg_asset_id) ??
-      previewSrc(localNode?.preview_svg_asset_id);
+      drawing.local_preview_svg_available === false
+        ? null
+        : (previewSrc(drawing.local_preview_svg_asset_id) ??
+          previewSrc(localNode?.preview_svg_asset_id));
     const remoteSVG =
-      previewSrc(drawing.remote_preview_svg_asset_id) ??
-      previewSrc(remoteNode?.preview_svg_asset_id);
+      drawing.remote_preview_svg_available === false
+        ? null
+        : (previewSrc(drawing.remote_preview_svg_asset_id) ??
+          previewSrc(remoteNode?.preview_svg_asset_id));
+    const remoteSVGError =
+      typeof drawing.remote_preview_svg_error === "string"
+        ? drawing.remote_preview_svg_error.trim()
+        : "";
 
     const wrapper = doc.createElement("div");
     wrapper.className = "gota-drawing-conflict";
@@ -278,6 +289,7 @@ async function mountDrawingPlugin(
       src: string | null,
       node: DrawingConflictNode | null,
       testId: string,
+      missingNote = "无 SVG 预览快照",
     ) => {
       const panel = doc.createElement("section");
       panel.className = "gota-drawing-conflict-side";
@@ -307,7 +319,7 @@ async function mountDrawingPlugin(
         panel.appendChild(img);
       } else {
         const missing = doc.createElement("p");
-        missing.textContent = "无 SVG 预览快照";
+        missing.textContent = missingNote;
         missing.style.color = "var(--gota-muted, #707070)";
         panel.appendChild(missing);
       }
@@ -316,7 +328,13 @@ async function mountDrawingPlugin(
 
     compare.append(
       makeSide("本地 (Local)", localSVG, localNode, "drawing-conflict-local"),
-      makeSide("远端 (Remote)", remoteSVG, remoteNode, "drawing-conflict-remote"),
+      makeSide(
+        "远端 (Remote)",
+        remoteSVG,
+        remoteNode,
+        "drawing-conflict-remote",
+        remoteSVGError ? `远端 SVG 预览不可用：${remoteSVGError}` : "无 SVG 预览快照",
+      ),
     );
     wrapper.appendChild(compare);
 
@@ -436,7 +454,7 @@ async function mountDrawingPlugin(
     }
     el.modelElements = [];
     el.viewSchema = initialSchema;
-    el.config = buildDesignerConfig(host.themeMode);
+    el.config = buildDesignerConfig(host.themeMode, host.locale);
     el.addEventListener?.("schema-change", (event: Event) => {
       const detail = (event as CustomEvent<{ schema?: Record<string, unknown>; reason?: string }>).detail;
       if (detail?.reason !== "revert" && detail?.reason !== "schema-migration") {
@@ -507,6 +525,16 @@ async function mountDrawingPlugin(
         scrollTop: host.getScrollTop?.() ?? 0,
         mode: payload?.view_mode ?? "view",
       };
+    },
+    applyHostPreferences(): void {
+      if (!designer) return;
+      const themeMode = host.themeMode === "dark" ? "dark" : "light";
+      designer.config = buildDesignerConfig(themeMode, host.locale);
+      try {
+        designer.setTheme?.({ mode: themeMode });
+      } catch {
+        // Older designer builds may not expose setTheme.
+      }
     },
     scrollToAnchor() {
       return false;

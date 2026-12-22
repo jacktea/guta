@@ -1,12 +1,11 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"mime"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -40,6 +39,7 @@ type pluginHostState struct {
 	fetcher     AssetFetcher
 	fetchStatus map[string]*AssetFetchStatus
 	fetchCancel map[string]context.CancelFunc
+	uploads     map[string]*droppedFileUpload
 }
 
 // SetAssetFetcher installs the optional Lazy Asset Fetch implementation used by
@@ -337,83 +337,27 @@ func (b *HostBridge) ImportDroppedFiles(ctx context.Context, files []DroppedFile
 	}
 	var res ImportDroppedFilesResult
 	for _, file := range files {
-		name := strings.TrimSpace(filepath.Base(file.Filename))
-		if name == "" || name == "." || name == string(filepath.Separator) {
-			res.Errors = append(res.Errors, "invalid filename")
+		info, err := resolveDroppedFileInfo(file.Filename, file.MediaType)
+		if err != nil {
+			res.Errors = append(res.Errors, err.Error())
 			continue
 		}
 		encoded := strings.TrimSpace(file.DataBase64)
 		if encoded == "" {
-			res.Errors = append(res.Errors, name+": missing file data")
+			res.Errors = append(res.Errors, info.name+": missing file data")
 			continue
 		}
 		data, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
-			res.Errors = append(res.Errors, name+": invalid base64")
+			res.Errors = append(res.Errors, info.name+": invalid base64")
 			continue
 		}
-		mimeType := strings.TrimSpace(file.MediaType)
-		if mimeType == "" {
-			mimeType = mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
-		}
-		if mimeType == "" {
-			mimeType = "application/octet-stream"
-		}
-		docType := vault.DocTypeFile
-		lower := strings.ToLower(name)
-		switch {
-		case strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown"):
-			docType = vault.DocTypeMarkdown
-			if file.MediaType == "" {
-				mimeType = "text/markdown"
-			}
-		case strings.HasSuffix(lower, ".drawing.json"):
-			docType = vault.DocTypeDrawing
-			if file.MediaType == "" {
-				mimeType = "application/vnd.drawing-board.view+json"
-			}
-		}
-		title := strings.TrimSuffix(name, filepath.Ext(name))
-		if strings.HasSuffix(strings.ToLower(name), ".drawing.json") {
-			title = strings.TrimSuffix(name, ".drawing.json")
-		}
-		if title == "" {
-			title = name
-		}
-		if docType == vault.DocTypeDrawing {
-			node, err := v.CreateDrawingNode(ctx, vault.CreateDrawingNodeInput{
-				Title:      title,
-				Filename:   name,
-				SchemaData: data,
-			})
-			if err != nil {
-				res.Errors = append(res.Errors, name+": "+err.Error())
-				continue
-			}
-			res.NodeIDs = append(res.NodeIDs, node.ID)
-			continue
-		}
-		rec, err := v.StoreBlobAsset(ctx, name, mimeType, data)
+		nodeID, err := st.createDroppedNodeFromReader(ctx, v, info, bytes.NewReader(data))
 		if err != nil {
-			res.Errors = append(res.Errors, name+": "+err.Error())
+			res.Errors = append(res.Errors, info.name+": "+err.Error())
 			continue
 		}
-		node, err := st.app.CreateNode(ctx, vault.CreateNodeInput{
-			Kind:    vault.NodeKindDocument,
-			DocType: docType,
-			Title:   title,
-			Blob: &vault.NodeBlob{
-				AssetID:  rec.SHA256,
-				Filename: name,
-				MimeType: rec.MediaType,
-				ByteSize: rec.ByteSize,
-			},
-		})
-		if err != nil {
-			res.Errors = append(res.Errors, name+": "+err.Error())
-			continue
-		}
-		res.NodeIDs = append(res.NodeIDs, node.ID)
+		res.NodeIDs = append(res.NodeIDs, nodeID)
 	}
 	if len(res.NodeIDs) > 0 {
 		status := fmt.Sprintf("Imported %d dropped file(s)", len(res.NodeIDs))

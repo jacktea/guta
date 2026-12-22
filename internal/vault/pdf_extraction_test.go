@@ -496,7 +496,7 @@ func TestIndexQueueTimeoutProtectionAndConcurrencyLimit(t *testing.T) {
 		v := newTestVault(t, vault.WithExtractionTimeout(60*time.Millisecond))
 		if err := v.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(c context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
 			if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.MimeType != "application/pdf" {
-				return vault.ExtractedContent{}, vault.ErrExtractorNotApplicable
+				return vault.ExtractedContent{}, nil
 			}
 			<-c.Done()
 			if errors.Is(c.Err(), context.DeadlineExceeded) {
@@ -550,7 +550,7 @@ func TestIndexQueueTimeoutProtectionAndConcurrencyLimit(t *testing.T) {
 		var active, maxActive atomic.Int32
 		if err := v.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(c context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
 			if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.MimeType != "application/x-queue-test" {
-				return vault.ExtractedContent{}, vault.ErrExtractorNotApplicable
+				return vault.ExtractedContent{}, nil
 			}
 			cur := active.Add(1)
 			for {

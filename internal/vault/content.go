@@ -55,8 +55,7 @@ type ExtractedDocumentLink = kdoc.DocumentLinkRef
 type ExtractedDrawingRef = kdoc.DrawingRef
 
 // ContentExtractor extracts searchable shards, links, and asset references for
-// a node. Extractors registered for the same DocType are tried in order; return
-// ErrExtractorNotApplicable to defer to the next one.
+// a node. The registry holds one pluggable extractor per Document Type.
 type ContentExtractor interface {
 	Extract(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error)
 }
@@ -68,36 +67,29 @@ func (f ContentExtractorFunc) Extract(ctx context.Context, input ContentExtracti
 	return f(ctx, input)
 }
 
-// ContentExtractorRegistry maps Document Types to ordered pluggable extractors.
-// Registering an extractor prepends it so newer specialized extractors can
-// narrow matching with ErrExtractorNotApplicable.
-type ContentExtractorRegistry struct {
+// contentExtractorRegistry maps each Document Type to its active extractor.
+type contentExtractorRegistry struct {
 	mu         sync.RWMutex
-	extractors map[DocType][]ContentExtractor
+	extractors map[DocType]ContentExtractor
 }
 
-// NewContentExtractorRegistry returns an empty extractor registry.
-func NewContentExtractorRegistry() *ContentExtractorRegistry {
-	return &ContentExtractorRegistry{extractors: map[DocType][]ContentExtractor{}}
+func newContentExtractorRegistry() *contentExtractorRegistry {
+	return &contentExtractorRegistry{extractors: map[DocType]ContentExtractor{}}
 }
 
-// DefaultContentExtractorRegistry returns the built-in extractors for kdoc,
-// markdown, drawing, and a plain-text fallback for file nodes.
-func DefaultContentExtractorRegistry() *ContentExtractorRegistry {
-	r := NewContentExtractorRegistry()
+// defaultContentExtractorRegistry returns the built-in extractors for kdoc,
+// markdown, drawing, and format-dispatched file nodes.
+func defaultContentExtractorRegistry() *contentExtractorRegistry {
+	r := newContentExtractorRegistry()
 	_ = r.Register(DocTypeKDoc, ContentExtractorFunc(extractKDocContent))
 	_ = r.Register(DocTypeMarkdown, ContentExtractorFunc(extractMarkdownContent))
 	_ = r.Register(DocTypeDrawing, ContentExtractorFunc(extractDrawingContent))
-	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPlainFileContent))
-	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractDOCXContent))
-	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPPTXContent))
-	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPDFContent))
+	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractBuiltInFileContent))
 	return r
 }
 
-// Register adds an extractor for docType. The most recently registered
-// extractor is consulted first.
-func (r *ContentExtractorRegistry) Register(docType DocType, extractor ContentExtractor) error {
+// Register installs the extractor for docType, replacing any previous one.
+func (r *contentExtractorRegistry) Register(docType DocType, extractor ContentExtractor) error {
 	if r == nil {
 		return errors.New("vault: nil content extractor registry")
 	}
@@ -110,34 +102,42 @@ func (r *ContentExtractorRegistry) Register(docType DocType, extractor ContentEx
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.extractors == nil {
-		r.extractors = map[DocType][]ContentExtractor{}
+		r.extractors = map[DocType]ContentExtractor{}
 	}
-	r.extractors[docType] = append([]ContentExtractor{extractor}, r.extractors[docType]...)
+	r.extractors[docType] = extractor
 	return nil
 }
 
-// Extract runs the first applicable extractor for docType.
-func (r *ContentExtractorRegistry) Extract(ctx context.Context, docType DocType, input ContentExtractionInput) (ExtractedContent, error) {
+// Extract runs the registered extractor for docType, if any.
+func (r *contentExtractorRegistry) Extract(ctx context.Context, docType DocType, input ContentExtractionInput) (ExtractedContent, error) {
 	if r == nil {
 		return ExtractedContent{}, nil
 	}
 	r.mu.RLock()
-	list := append([]ContentExtractor(nil), r.extractors[docType]...)
+	extractor := r.extractors[docType]
 	r.mu.RUnlock()
-	for _, extractor := range list {
-		if ctx != nil && ctx.Err() != nil {
-			return ExtractedContent{}, ctx.Err()
-		}
-		result, err := extractor.Extract(ctx, input)
-		if errors.Is(err, ErrExtractorNotApplicable) {
-			continue
-		}
-		if err != nil {
-			return ExtractedContent{}, err
-		}
-		return result, nil
+	if extractor == nil {
+		return ExtractedContent{}, nil
 	}
-	return ExtractedContent{}, nil
+	if ctx != nil && ctx.Err() != nil {
+		return ExtractedContent{}, ctx.Err()
+	}
+	return extractor.Extract(ctx, input)
+}
+
+// extractBuiltInFileContent dispatches the built-in generic file extractors by
+// format (PDF, DOCX, PPTX) and falls back to plain-text extraction.
+func extractBuiltInFileContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
+	switch {
+	case isPDFFileNode(input.Node):
+		return extractPDFContent(ctx, input)
+	case isDocxFileNode(input.Node):
+		return extractDOCXContent(ctx, input)
+	case isPptxFileNode(input.Node):
+		return extractPPTXContent(ctx, input)
+	default:
+		return extractPlainFileContent(ctx, input)
+	}
 }
 
 func extractKDocContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
