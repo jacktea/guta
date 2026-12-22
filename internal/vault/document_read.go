@@ -83,6 +83,19 @@ func (v *Vault) DocumentBlocks(ctx context.Context, docID string) ([]DocumentBlo
 	return v.index.queryDocumentBlocks(ctx, docID)
 }
 
+// IndexedBlocks returns the currently indexed shards for a document without
+// waiting for pending asynchronous extraction work (non-blocking UI seam).
+func (v *Vault) IndexedBlocks(ctx context.Context, docID string) ([]DocumentBlock, error) {
+	if v == nil || v.index == nil {
+		return nil, fmt.Errorf("vault: index is unavailable")
+	}
+	docID = strings.TrimSpace(docID)
+	if !IsValidNodeID(docID) {
+		return nil, ErrInvalidID
+	}
+	return v.index.queryDocumentBlocks(ctx, docID)
+}
+
 // DocumentAnchors returns the ordered shard anchors for a document.
 func (v *Vault) DocumentAnchors(ctx context.Context, docID string) ([]string, error) {
 	blocks, err := v.DocumentBlocks(ctx, docID)

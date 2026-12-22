@@ -817,7 +817,7 @@ func (st *ShellState) BrowseImportFile() {
 		return
 	}
 	go func() {
-		path, err := st.FilePicker(textsForLocale(st.Locale.Peek()).ImportTitle, st.ImportFilePath.Peek(), []string{"md", "markdown", "docx", "dfpkg"})
+		path, err := st.FilePicker(textsForLocale(st.Locale.Peek()).ImportTitle, st.ImportFilePath.Peek(), []string{"md", "markdown", "docx", "pdf", "pptx", "txt", "json", "dfpkg"})
 		if err != nil {
 			st.setStatusError(err)
 			return
@@ -1316,6 +1316,10 @@ func mainWorkspaceView(st *ShellState) {
 				}
 				if hasVault && !hasTabs {
 					emptyTabView(st)
+					return
+				}
+				if st.FileCard != nil && st.FileCard.Get() != nil {
+					fileCardView(st)
 					return
 				}
 				if hasWebView {

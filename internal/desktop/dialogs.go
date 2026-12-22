@@ -524,6 +524,7 @@ func importDialogView(st *ShellState) {
 				ui.TextInput(st.ImportFilePath).Placeholder("/path/to/file.md").Style(s.Grow(1), s.MinWidth(0))
 				ui.Button(t.Browse).OnClick(st.BrowseImportFile)
 			})
+			ui.Toggle(st.ImportConvertToKDoc, t.ImportConvertOption)
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton(t.ImportBtn).OnClick(st.ImportFromInput)
 				ui.Button(t.Close).OnClick(func() { st.ImportDialogOpen.Set(false) })

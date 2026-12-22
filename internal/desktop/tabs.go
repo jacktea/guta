@@ -88,6 +88,34 @@ type tabRecord struct {
 	pendingFocusTitle bool
 }
 
+func tabMetadataForNode(v *vault.Vault, node *vault.Node) (docType, mimeType, filename, blobAssetID string, assetReady bool) {
+	if node == nil || node.Kind != vault.NodeKindDocument {
+		return "", "", "", "", true
+	}
+	docType = string(node.EffectiveDocType())
+	mimeType = vault.NodeMimeType(node)
+	if node.Blob != nil {
+		filename = node.Blob.Filename
+		blobAssetID = node.Blob.AssetID
+	}
+	if v != nil {
+		assetReady = v.NodeAssetReady(node)
+	} else {
+		assetReady = true
+	}
+	return docType, mimeType, filename, blobAssetID, assetReady
+}
+
+func applyTabNodeMetadata(rec *tabRecord, v *vault.Vault, node *vault.Node) {
+	if rec == nil || node == nil {
+		return
+	}
+	rec.Title = node.Title
+	rec.Rev = node.Rev
+	rec.ContentHash = node.ContentHash
+	rec.DocType, rec.MimeType, rec.Filename, rec.BlobAssetID, rec.AssetReady = tabMetadataForNode(v, node)
+}
+
 func tabIDForDoc(docID string) string {
 	return "tab_" + docID
 }
@@ -600,7 +628,6 @@ func (st *ShellState) openTabForNode(ctx context.Context, node *vault.Node, focu
 	}
 	docID := node.ID
 	v := st.app.ActiveVault()
-	meta := tabMetaForNode(v, node)
 
 	st.flushPendingDocTitle(ctx)
 
@@ -633,29 +660,15 @@ func (st *ShellState) openTabForNode(ctx context.Context, node *vault.Node, focu
 		rec = &tabRecord{
 			ID:                tabIDForDoc(docID),
 			DocID:             docID,
-			Title:             node.Title,
-			DocType:           meta.DocType,
-			MimeType:          meta.MimeType,
-			Filename:          meta.Filename,
-			BlobAssetID:       meta.BlobAssetID,
-			AssetReady:        meta.AssetReady,
 			Anchor:            anchor,
 			ViewMode:          TabViewView,
-			Rev:               node.Rev,
-			ContentHash:       node.ContentHash,
 			pendingFocusTitle: focusTitle,
 		}
+		applyTabNodeMetadata(rec, v, node)
 		st.tabs = append(st.tabs, rec)
 	} else {
-		rec.Title = node.Title
-		rec.DocType = meta.DocType
-		rec.MimeType = meta.MimeType
-		rec.Filename = meta.Filename
-		rec.BlobAssetID = meta.BlobAssetID
-		rec.AssetReady = meta.AssetReady
+		applyTabNodeMetadata(rec, v, node)
 		rec.Anchor = anchor
-		rec.Rev = node.Rev
-		rec.ContentHash = node.ContentHash
 		rec.Dirty = false
 		if focusTitle {
 			rec.pendingFocusTitle = true
@@ -1338,21 +1351,16 @@ func (st *ShellState) savePluginPayloadLocked(ctx context.Context, tab *tabRecor
 		if kind != "markdown_text" {
 			return nil, fmt.Errorf("desktop: unsupported markdown payload kind %q", kind)
 		}
-		filename := tab.Filename
-		if strings.TrimSpace(filename) == "" {
-			filename = "note.md"
+		expectedRev := tab.Rev
+		if expectedRev <= 0 {
+			if node, gerr := v.GetNode(ctx, tab.DocID); gerr == nil && node != nil {
+				expectedRev = node.Rev
+			}
 		}
-		rec, err := v.StoreBlobAsset(ctx, filename, "text/markdown", []byte(payload.MarkdownText))
-		if err != nil {
-			return nil, err
+		if expectedRev <= 0 {
+			return nil, fmt.Errorf("desktop: markdown document %s has no revision", tab.DocID)
 		}
-		blob := &vault.NodeBlob{
-			AssetID:  rec.SHA256,
-			Filename: filename,
-			MimeType: "text/markdown",
-			ByteSize: rec.ByteSize,
-		}
-		return v.UpdateBlobDocument(ctx, tab.DocID, vault.BlobDocumentUpdate{Blob: blob})
+		return v.UpdateMarkdownTextIfRev(ctx, tab.DocID, expectedRev, payload.MarkdownText)
 	case string(vault.DocTypeDrawing):
 		kind := payload.Kind
 		if kind == "" {
@@ -1484,14 +1492,7 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	}
 	st.tabMu.Lock()
 	if rec := st.findTabByIDLocked(tab.ID); rec != nil {
-		rec.Title = node.Title
-		rec.Rev = node.Rev
-		rec.ContentHash = node.ContentHash
-		rec.DocType = docType
-		rec.MimeType = meta.MimeType
-		rec.Filename = meta.Filename
-		rec.BlobAssetID = blobAssetID
-		rec.AssetReady = meta.AssetReady
+		applyTabNodeMetadata(rec, v, node)
 		if rec.pendingFocusTitle {
 			focusTitle = true
 			rec.pendingFocusTitle = false
@@ -1500,9 +1501,20 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		tab = &cp
 	}
 	st.tabMu.Unlock()
+	var fileCard *FileCardInfo
+	if node.EffectiveDocType() != vault.DocTypeKDoc {
+		fc := st.fileCardForNode(ctx, v, node)
+		fileCard = &fc
+	}
 	viewState := cloneViewState(tab.ViewState)
 	if len(viewState) > 0 {
 		viewState["scrollTop"] = tab.ScrollTop
+	}
+	var payload map[string]any
+	if docType == string(vault.DocTypeMarkdown) && node.Blob != nil && meta.AssetReady && v != nil {
+		if _, data, rerr := v.ReadAssetBytes(ctx, node.Blob.AssetID); rerr == nil {
+			payload = map[string]any{"markdown_text": string(data)}
+		}
 	}
 	return ActiveDocument{
 		HasDocument:        true,
@@ -1527,6 +1539,8 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		Rev:                tab.Rev,
 		ContentHash:        tab.ContentHash,
 		Kdoc:               node.Kdoc,
+		Payload:            payload,
+		FileCard:           fileCard,
 		FocusTitle:         focusTitle,
 	}, nil
 }
@@ -1539,18 +1553,25 @@ func (st *ShellState) applyActiveRuntime(ctx context.Context) error {
 	rt := st.editorRuntime
 	tab := st.activeTabCopyLocked()
 	st.tabMu.Unlock()
-	if rt == nil {
-		return nil
-	}
 	if tab == nil {
-		return rt.Clear(ctx)
+		st.publishFileCard(nil)
+		if rt != nil {
+			return rt.Clear(ctx)
+		}
+		return nil
 	}
 	doc, err := st.buildActiveDocument(ctx, tab)
 	if err != nil {
 		return err
 	}
-	if err := rt.ApplyDocument(ctx, doc); err != nil {
-		return err
+	st.publishFileCard(doc.FileCard)
+	if rt != nil {
+		if err := rt.ApplyDocument(ctx, doc); err != nil {
+			return err
+		}
+	}
+	if doc.FileCard != nil {
+		st.scheduleFileCardIndexRefresh(tab.DocID)
 	}
 	st.publishTabs()
 	return nil
@@ -1567,6 +1588,7 @@ func (st *ShellState) resetTabs(ctx context.Context) {
 	rt := st.editorRuntime
 	st.tabMu.Unlock()
 	st.syncDocTitleForTab("", "")
+	st.publishFileCard(nil)
 	st.publishTabs()
 	if rt != nil {
 		_ = rt.Clear(ctx)

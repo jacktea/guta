@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,6 +33,7 @@ func main() {
 	}
 
 	spikeVerify := flag.Bool("spike-verify", false, "run live macOS desktop technical spikes and exit")
+	spikeDrawingBoard := flag.Bool("spike-drawing-board", false, "run live macOS WKWebView @drawing-board/designer + DedicatedWorker spike and exit")
 	flag.Parse()
 
 	app := mygo.App
@@ -52,7 +54,7 @@ func main() {
 		return platform.SaveActiveVaultPath(root)
 	})
 	defer shellState.StopSync()
-	if !*spikeVerify {
+	if !*spikeVerify && !*spikeDrawingBoard {
 		if root, err := platform.LoadActiveVaultPath(); err == nil && root != "" {
 			if _, err := shellState.OpenVault(context.Background(), root); err != nil {
 				log.Printf("open persisted active vault %q: %v", root, err)
@@ -102,7 +104,7 @@ func main() {
 			Height:    780,
 			MinWidth:  720,
 			MinHeight: 480,
-			Hidden:    *spikeVerify,
+			Hidden:    *spikeVerify || *spikeDrawingBoard,
 			Content:   ui.View(desktop.ShellView(shellState)),
 		})
 
@@ -148,6 +150,9 @@ func main() {
 		wvURL := "/?asset=" + sampleAsset.SHA256
 		if *spikeVerify {
 			wvURL += "&spike=1"
+		}
+		if *spikeDrawingBoard {
+			wvURL = "/drawing-board-spike.html"
 		}
 		wv, err := win.NewWebView(mygo.WebViewOptions{
 			URL: wvURL,
@@ -201,7 +206,32 @@ func main() {
 			}()
 		})
 
-		if *spikeVerify {
+		if *spikeDrawingBoard {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+				defer cancel()
+				report, err := desktop.RunDrawingBoardSpike(ctx, wv.Page())
+				if report != nil {
+					if encoded, marshalErr := json.MarshalIndent(report, "", "  "); marshalErr == nil {
+						fmt.Printf("DRAWING_BOARD_SPIKE_RESULT:\n%s\n", encoded)
+					}
+					for _, worker := range report.Workers {
+						fmt.Printf("[SPIKE] worker %s url=%s mime=%q state=%s firstMessage=%.1fms\n", worker.Name, worker.URL, worker.ContentType, worker.State, worker.FirstMessageAtMs)
+					}
+					for _, engine := range report.Engines {
+						fmt.Printf("[SPIKE] engine %s status=%s resultEngine=%s duration=%.1fms\n", engine.Engine, engine.Status, engine.ResultEngineID, engine.DurationMs)
+					}
+					fmt.Printf("[SPIKE] timings moduleImport=%.1fms prepareSchema=%.1fms mount=%.1fms firstFrame=%.1fms toSvg=%.1fms svgToPngBlob=%.1fms total=%.1fms\n", report.ModuleImportMs, report.PrepareSchemaMs, report.MountMs, report.FirstFrameMs, report.ToSvgMs, report.PngMs, report.CompletedAt)
+				}
+				if err != nil {
+					log.Printf("DRAWING BOARD SPIKE FAILED: %v", err)
+					exitCode = 1
+				} else {
+					fmt.Printf("DRAWING BOARD WKWEBVIEW SPIKE PASSED: %d workers, svg=%d bytes, png=%d bytes\n", len(report.Workers), report.SvgLength, report.PngBytes)
+				}
+				app.Quit()
+			}()
+		} else if *spikeVerify {
 			go func() {
 				if err := runLiveSpikes(wv, shellState, sampleAsset.SHA256); err != nil {
 					log.Printf("SPIKE VERIFICATION FAILED: %v", err)

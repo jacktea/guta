@@ -59,6 +59,7 @@ type ActiveNodePayload struct {
 	Rev                int64                   `json:"rev"`
 	ContentHash        string                  `json:"content_hash"`
 	Kdoc               map[string]any          `json:"kdoc,omitempty"`
+	FileCard           *FileCardInfo           `json:"file_card,omitempty"`
 	Payload            map[string]any          `json:"payload,omitempty"`
 	FocusTitle         bool                    `json:"focus_title,omitempty"`
 	Replace            *ReplaceDocumentOptions `json:"replace,omitempty"`
@@ -323,6 +324,7 @@ type ConflictMergeState struct {
 	ConflictID           string            `json:"conflict_id"`
 	Decisions            map[string]string `json:"decisions"`
 	MergedKdoc           map[string]any    `json:"merged_kdoc,omitempty"`
+	MergedText           *string           `json:"merged_text,omitempty"`
 	MergedPDFAnnotations map[string]any    `json:"merged_pdf_annotations,omitempty"`
 	AnnotationChoices    map[string]string `json:"annotation_choices,omitempty"`
 	Error                string            `json:"error,omitempty"`
@@ -364,6 +366,7 @@ type ProposalMergeState struct {
 	ProposalID string            `json:"proposal_id"`
 	Decisions  map[string]string `json:"decisions"`
 	MergedKdoc map[string]any    `json:"merged_kdoc,omitempty"`
+	MergedText *string           `json:"merged_text,omitempty"`
 	Error      string            `json:"error,omitempty"`
 }
 

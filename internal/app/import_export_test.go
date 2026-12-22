@@ -131,7 +131,7 @@ func TestImportMarkdownDocxAndDFPKGOffline(t *testing.T) {
 	if err := os.WriteFile(mdPath, []byte(mdSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mdRes, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: mdPath})
+	mdRes, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: mdPath, PreserveFormat: boolPtrForImport(false)})
 	if err != nil {
 		t.Fatalf("ImportFile(md): %v", err)
 	}
@@ -182,7 +182,7 @@ func TestImportMarkdownDocxAndDFPKGOffline(t *testing.T) {
 	}
 
 	// Re-importing identical markdown dedupes the stored asset file.
-	mdRes2, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: mdPath})
+	mdRes2, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: mdPath, PreserveFormat: boolPtrForImport(false)})
 	if err != nil {
 		t.Fatalf("ImportFile(md second): %v", err)
 	}
@@ -229,7 +229,7 @@ func TestImportMarkdownDocxAndDFPKGOffline(t *testing.T) {
 	if err := os.WriteFile(docxPath, docxRes.Data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	docxImport, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: docxPath, ParentID: &folder.ID})
+	docxImport, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: docxPath, ParentID: &folder.ID, PreserveFormat: boolPtrForImport(false)})
 	if err != nil {
 		t.Fatalf("ImportFile(docx): %v", err)
 	}
@@ -463,7 +463,7 @@ func TestDocxImportEmbeddedImagesAndInvalidImport(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("not a docx"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: bad}); err == nil {
+	if _, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: bad, PreserveFormat: boolPtrForImport(false)}); err == nil {
 		t.Fatalf("corrupt docx import unexpectedly succeeded")
 	}
 	if _, err := os.Stat(filepath.Join(root, "docs")); err != nil {
@@ -477,7 +477,7 @@ func TestDocxImportEmbeddedImagesAndInvalidImport(t *testing.T) {
 	// Unsupported extension rejected.
 	txt := filepath.Join(tmp, "note.txt")
 	_ = os.WriteFile(txt, []byte("hi"), 0o644)
-	if _, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: txt}); !errors.Is(err, app.ErrUnsupportedImportFormat) {
+	if _, err := a.ImportFile(ctx, app.ImportFileRequest{FilePath: txt, PreserveFormat: boolPtrForImport(false)}); !errors.Is(err, app.ErrUnsupportedImportFormat) {
 		t.Fatalf("ImportFile(txt) err = %v, want ErrUnsupportedImportFormat", err)
 	}
 }

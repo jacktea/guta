@@ -675,10 +675,30 @@ export function App() {
       }
       if (files.length === 0) return;
       const ctx = hostContextRef.current;
-      if (!ctx?.importDroppedFiles) return;
-      void ctx.importDroppedFiles(files).catch(() => {
-        // Host bridge may be unavailable in standalone preview.
-      });
+      const inst = activeInstanceRef.current;
+      const importFiles = () => {
+        if (!ctx?.importDroppedFiles) return;
+        void ctx.importDroppedFiles(files).catch(() => {
+          // Host bridge may be unavailable in standalone preview.
+        });
+      };
+      if (inst?.handleHostDrop) {
+        try {
+          const handled = inst.handleHostDrop(files, dragEv);
+          if (handled && typeof (handled as Promise<boolean>).then === "function") {
+            void (handled as Promise<boolean>)
+              .then((ok) => {
+                if (!ok) importFiles();
+              })
+              .catch(() => importFiles());
+            return;
+          }
+          if (handled === true) return;
+        } catch {
+          // Fall through to host file intake.
+        }
+      }
+      importFiles();
     };
     window.addEventListener("dragover", onDragOver, true);
     window.addEventListener("drop", onDrop, true);

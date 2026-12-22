@@ -220,6 +220,7 @@ type UITexts struct {
 	ImportTitle         string
 	ImportDesc          string
 	ImportBtn           string
+	ImportConvertOption string
 	ExportTitle         string
 	ExportDesc          string
 	ExportOutLabel      string
@@ -234,6 +235,22 @@ type UITexts struct {
 	ConflictMergeTitle  string
 	ProposalReviewTitle string
 	AcceptProposal      string
+
+	// Generic file card + External Edit Copy
+	FileCardFileName        string
+	FileCardMimeType        string
+	FileCardSize            string
+	FileCardSHA256          string
+	FileCardDocType         string
+	FileCardExtractedText   string
+	FileCardNoExtractedText string
+	FileCardOpenBtn         string
+	FileCardWritebackBtn    string
+	FileCardReplaceBtn      string
+	FileCardExportBtn       string
+	FileCardConvertBtn      string
+	FileCardExternalChanged string
+	ExternalEditChangedFmt  string
 }
 
 var zhCNTexts = UITexts{
@@ -429,8 +446,9 @@ var zhCNTexts = UITexts{
 	EmptyTrash:          "清空回收站",
 	PurgeExpired:        "清理过期项",
 	ImportTitle:         "离线导入",
-	ImportDesc:          "导入 .docx、.md 或 .dfpkg 到当前选中节点（或仓库根目录）。",
+	ImportDesc:          "导入文件到当前选中节点（或仓库根目录）。默认保留原格式；勾选下方选项可转为 KDoc。",
 	ImportBtn:           "开始导入",
+	ImportConvertOption: "导入并转为 KDoc（仅 .md / .docx）",
 	ExportTitle:         "离线导出",
 	ExportDesc:          "将选中文档/文件夹（或当前标签页）导出到目标文件或目录。",
 	ExportOutLabel:      "输出路径",
@@ -445,6 +463,21 @@ var zhCNTexts = UITexts{
 	ConflictMergeTitle:  "冲突合并",
 	ProposalReviewTitle: "提案审阅",
 	AcceptProposal:      "接受提案",
+
+	FileCardFileName:        "文件名",
+	FileCardMimeType:        "类型",
+	FileCardSize:            "大小",
+	FileCardSHA256:          "SHA-256",
+	FileCardDocType:         "文档类型",
+	FileCardExtractedText:   "已抽取文本摘要",
+	FileCardNoExtractedText: "暂无已抽取文本（后台抽取中或该文件无可提取文本）。",
+	FileCardOpenBtn:         "用系统默认应用打开",
+	FileCardWritebackBtn:    "同步回写至知识库",
+	FileCardReplaceBtn:      "替换原文件",
+	FileCardExportBtn:       "导出原文件",
+	FileCardConvertBtn:      "转为 KDoc",
+	FileCardExternalChanged: "检测到外部编辑副本已保存，可一键同步回写至知识库：",
+	ExternalEditChangedFmt:  "检测到外部编辑：%s 已保存，可一键回写至知识库",
 }
 
 var enUSTexts = UITexts{
@@ -640,8 +673,9 @@ var enUSTexts = UITexts{
 	EmptyTrash:          "Empty Trash",
 	PurgeExpired:        "Purge Expired",
 	ImportTitle:         "Offline Import",
-	ImportDesc:          "Import .docx, .md, or .dfpkg into the selected node (or vault root).",
+	ImportDesc:          "Import files into the selected node (or vault root). Original format is preserved by default; enable the option below to convert to KDoc.",
 	ImportBtn:           "Import",
+	ImportConvertOption: "Import and convert to KDoc (.md / .docx only)",
 	ExportTitle:         "Offline Export",
 	ExportDesc:          "Export the selected document/folder (or active tab) to a file or directory.",
 	ExportOutLabel:      "Output path",
@@ -656,6 +690,21 @@ var enUSTexts = UITexts{
 	ConflictMergeTitle:  "Conflict Merge",
 	ProposalReviewTitle: "Proposal Review",
 	AcceptProposal:      "Accept Proposal",
+
+	FileCardFileName:        "Filename",
+	FileCardMimeType:        "MIME type",
+	FileCardSize:            "Size",
+	FileCardSHA256:          "SHA-256",
+	FileCardDocType:         "Document type",
+	FileCardExtractedText:   "Extracted text summary",
+	FileCardNoExtractedText: "No extracted text yet (background extraction pending or the file has no extractable text).",
+	FileCardOpenBtn:         "Open in system app",
+	FileCardWritebackBtn:    "Sync writeback to vault",
+	FileCardReplaceBtn:      "Replace original file",
+	FileCardExportBtn:       "Export original file",
+	FileCardConvertBtn:      "Convert to KDoc",
+	FileCardExternalChanged: "The external edit copy was saved. Sync it back to the vault:",
+	ExternalEditChangedFmt:  "External edit detected: %s was saved and can be written back to the vault",
 }
 
 func textsForLocale(locale string) UITexts {

@@ -55,7 +55,7 @@ Ticket 10：自研 PDF 插件集成与 Sidecar 批注同步。实现遵循
 cd frontend
 pnpm install --offline --frozen-lockfile
 pnpm typecheck
-pnpm test          # 41 passed
+pnpm test          # 47 passed
 pnpm build         # vite build + copy-pdfjs-assets.mjs
 
 # Go (worktree uses temporary go.work with absolute DocFabric path)
