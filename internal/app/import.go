@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
@@ -131,6 +132,83 @@ func (s *importState) storeDrawing(in vault.DrawingInput) (*vault.DrawingSnapsho
 		s.drawings = append(s.drawings, *snap)
 	}
 	return snap, nil
+}
+
+func (s *importState) storeBlobForImport(filename, mediaType string, data []byte) (*vault.AssetRecord, error) {
+	rec, err := s.v.StoreBlobAsset(s.ctx, filename, mediaType, data)
+	if err != nil {
+		return nil, err
+	}
+	if !s.assetSeen[rec.SHA256] {
+		s.assetSeen[rec.SHA256] = true
+		s.assets = append(s.assets, *rec)
+	}
+	return rec, nil
+}
+
+// embeddedDrawingsForBody content-addresses imported drawingBlock revisions
+// into assets/ and returns the host KDoc envelope embedded_drawings map. The
+// KDoc V1 AST itself is preserved verbatim.
+func (s *importState) embeddedDrawingsForBody(body map[string]any) (map[string]vault.EmbeddedDrawing, error) {
+	idx := kdoc.ExtractIndex(body)
+	if len(idx.DrawingRefs) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]vault.EmbeddedDrawing)
+	for _, ref := range idx.DrawingRefs {
+		data, err := s.v.GetDrawing(s.ctx, ref.DrawingID, ref.Version)
+		if err != nil {
+			continue
+		}
+		entry := vault.EmbeddedDrawing{
+			Title:    data.Snapshot.Title,
+			WidthPx:  data.Snapshot.WidthPx,
+			HeightPx: data.Snapshot.HeightPx,
+		}
+		if len(data.Schema) > 0 {
+			rec, rerr := s.storeBlobForImport(
+				fmt.Sprintf("%s-v%d.drawing.json", ref.DrawingID, ref.Version),
+				vault.DrawingMimeType,
+				data.Schema,
+			)
+			if rerr != nil {
+				return nil, rerr
+			}
+			entry.SchemaAssetID = rec.SHA256
+		}
+		if len(data.SVG) > 0 {
+			rec, rerr := s.storeBlobForImport(
+				fmt.Sprintf("%s-v%d.svg", ref.DrawingID, ref.Version),
+				"image/svg+xml",
+				data.SVG,
+			)
+			if rerr != nil {
+				return nil, rerr
+			}
+			entry.SVGAssetID = rec.SHA256
+			if entry.WidthPx <= 0 || entry.HeightPx <= 0 {
+				entry.WidthPx, entry.HeightPx = transfer.ExtractSVGDimensions(data.SVG)
+			}
+		}
+		if len(data.PNG) > 0 {
+			rec, rerr := s.storeBlobForImport(
+				fmt.Sprintf("%s-v%d.png", ref.DrawingID, ref.Version),
+				"image/png",
+				data.PNG,
+			)
+			if rerr != nil {
+				return nil, rerr
+			}
+			entry.PNGAssetID = rec.SHA256
+		}
+		if entry.SchemaAssetID != "" || entry.SVGAssetID != "" || entry.PNGAssetID != "" {
+			out[transfer.DrawingKey(ref.DrawingID, ref.Version)] = entry
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // ImportFile imports a local file into the active vault. By default
@@ -342,11 +420,12 @@ func (a *App) importPreservedFile(ctx context.Context, v *vault.Vault, filePath,
 }
 
 type convertedKDoc struct {
-	Body         map[string]any
-	Title        string
-	SourceSHA256 string
-	ByteSize     int64
-	State        *importState
+	Body             map[string]any
+	Title            string
+	SourceSHA256     string
+	ByteSize         int64
+	State            *importState
+	EmbeddedDrawings map[string]vault.EmbeddedDrawing
 }
 
 func buildMarkdownKDoc(ctx context.Context, v *vault.Vault, filePath, base string, raw []byte, titleOverride string) (*convertedKDoc, error) {
@@ -436,12 +515,17 @@ func buildMarkdownKDoc(ctx context.Context, v *vault.Vault, filePath, base strin
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
+	embedded, embErr := st.embeddedDrawingsForBody(body)
+	if embErr != nil {
+		return nil, embErr
+	}
 	return &convertedKDoc{
-		Body:         body,
-		Title:        title,
-		SourceSHA256: parsed.SourceSHA256,
-		ByteSize:     int64(parsed.ByteSize),
-		State:        st,
+		Body:             body,
+		Title:            title,
+		SourceSHA256:     parsed.SourceSHA256,
+		ByteSize:         int64(parsed.ByteSize),
+		State:            st,
+		EmbeddedDrawings: embedded,
 	}, nil
 }
 
@@ -487,12 +571,17 @@ func buildDocxKDoc(ctx context.Context, v *vault.Vault, base string, raw []byte,
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
+	embedded, embErr := st.embeddedDrawingsForBody(body)
+	if embErr != nil {
+		return nil, embErr
+	}
 	return &convertedKDoc{
-		Body:         body,
-		Title:        title,
-		SourceSHA256: parsed.SourceSHA256,
-		ByteSize:     int64(parsed.ByteSize),
-		State:        st,
+		Body:             body,
+		Title:            title,
+		SourceSHA256:     parsed.SourceSHA256,
+		ByteSize:         int64(parsed.ByteSize),
+		State:            st,
+		EmbeddedDrawings: embedded,
 	}, nil
 }
 
@@ -502,10 +591,11 @@ func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base
 		return nil, err
 	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
-		Title:    conv.Title,
-		ParentID: req.ParentID,
-		Kdoc:     conv.Body,
+		Kind:             vault.NodeKindDocument,
+		Title:            conv.Title,
+		ParentID:         req.ParentID,
+		Kdoc:             conv.Body,
+		EmbeddedDrawings: conv.EmbeddedDrawings,
 	})
 	if err != nil {
 		return nil, err
@@ -530,10 +620,11 @@ func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw [
 		return nil, err
 	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
-		Title:    conv.Title,
-		ParentID: req.ParentID,
-		Kdoc:     conv.Body,
+		Kind:             vault.NodeKindDocument,
+		Title:            conv.Title,
+		ParentID:         req.ParentID,
+		Kdoc:             conv.Body,
+		EmbeddedDrawings: conv.EmbeddedDrawings,
 	})
 	if err != nil {
 		return nil, err
@@ -861,6 +952,11 @@ func (a *App) importDFPKG(ctx context.Context, v *vault.Vault, base string, raw 
 		if p.kind == nativepkg.NodeKindDocument {
 			in.Kind = vault.NodeKindDocument
 			in.Kdoc = p.body
+			embedded, embErr := st.embeddedDrawingsForBody(p.body)
+			if embErr != nil {
+				return nil, embErr
+			}
+			in.EmbeddedDrawings = embedded
 		}
 		if _, err := v.CreateNode(ctx, in); err != nil {
 			return nil, err

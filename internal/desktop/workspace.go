@@ -71,6 +71,7 @@ type NodeInfo struct {
 	ContentHash    string   `json:"content_hash"`
 	MimeType       string   `json:"mime_type,omitempty"`
 	Filename       string   `json:"filename,omitempty"`
+	BlobAssetID    string   `json:"blob_asset_id,omitempty"`
 	ByteSize       int64    `json:"byte_size,omitempty"`
 	AssetReady     bool     `json:"asset_ready"`
 	Deleted        bool     `json:"deleted"`

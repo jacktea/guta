@@ -164,6 +164,7 @@ export interface EditorHostControllerOptions {
 
 export interface EditorHostController {
   probe(): DirtyProbe;
+  flush?(): Promise<DirtyProbe>;
   handleKdocChange(kdoc?: unknown): void;
   applyHostDocument(payload: HostDocumentPayload): boolean;
   refreshHostDocument(payload: HostDocumentPayload): boolean;

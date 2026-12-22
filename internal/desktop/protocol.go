@@ -691,6 +691,8 @@ func serveFontRequest(w http.ResponseWriter, r *http.Request, resolve FontResolv
 	http.ServeContent(w, r, fontID, stream.ModTime, stream.Reader)
 }
 
+var drawingVersionPattern = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+
 func serveDrawingRequest(w http.ResponseWriter, r *http.Request, resolve DrawingResolver) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -698,6 +700,10 @@ func serveDrawingRequest(w http.ResponseWriter, r *http.Request, resolve Drawing
 	}
 	if resolve == nil {
 		http.NotFound(w, r)
+		return
+	}
+	if strings.Contains(r.URL.EscapedPath(), "%") {
+		http.Error(w, "invalid drawing path", http.StatusBadRequest)
 		return
 	}
 	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/"), "/")
@@ -709,6 +715,10 @@ func serveDrawingRequest(w http.ResponseWriter, r *http.Request, resolve Drawing
 	drawingID, err := url.PathUnescape(parts[0])
 	if err != nil || !vault.IsValidDrawingID(drawingID) {
 		http.Error(w, "invalid drawing id", http.StatusBadRequest)
+		return
+	}
+	if !drawingVersionPattern.MatchString(parts[1]) {
+		http.Error(w, "invalid drawing version", http.StatusBadRequest)
 		return
 	}
 	version, err := strconv.ParseInt(parts[1], 10, 64)

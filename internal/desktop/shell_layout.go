@@ -373,6 +373,10 @@ func (st *ShellState) defaultUntitledFolderTitle() string {
 	return textsForLocale(st.Locale.Peek()).UntitledFolder
 }
 
+func (st *ShellState) defaultUntitledDrawingTitle() string {
+	return textsForLocale(st.Locale.Peek()).UntitledDrawing
+}
+
 // targetParentForCreate resolves the parent node ID for creating a new note or
 // folder relative to the currently selected tree node (Obsidian behavior:
 // inside a folder/parent doc, or as a sibling of a leaf doc).
@@ -862,6 +866,7 @@ func activityRibbonView(st *ShellState) {
 			iconButton(ic.search, t.Search, iconBtnBase, 16, st.OpenPalette)
 			iconButton(ic.filePlus, t.NewNote, iconBtnBase, 16, st.CreateUntitledDocumentFromUI)
 			iconButton(ic.folderPlus, t.NewFolder, iconBtnBase, 16, st.CreateUntitledFolderFromUI)
+			iconButton(ic.drawing, t.NewDrawing, iconBtnBase, 16, st.CreateUntitledDrawingFromUI)
 
 			ui.Divider().Style(s.Margin(4, 2))
 
@@ -926,6 +931,7 @@ func fileExplorerView(st *ShellState) {
 				ui.Spacer()
 				iconButton(ic.filePlus, t.NewNote, smallIconBtnSt, 14, st.CreateUntitledDocumentFromUI)
 				iconButton(ic.folderPlus, t.NewFolder, smallIconBtnSt, 14, st.CreateUntitledFolderFromUI)
+				iconButton(ic.drawing, t.NewDrawing, smallIconBtnSt, 14, st.CreateUntitledDrawingFromUI)
 				iconButton(ic.chevronsUpDown, t.CollapseExpandAll, smallIconBtnSt, 14, st.ToggleAllFolders)
 			})
 		})
@@ -971,6 +977,7 @@ func fileExplorerView(st *ShellState) {
 							ui.Row().Style(s.Gap(4)).Children(func() {
 								ui.Button("+ " + t.NewNote).Style(compactChipSt).OnClick(st.CreateUntitledDocumentFromUI)
 								ui.Button("+ " + t.NewFolder).Style(compactChipSt).OnClick(st.CreateUntitledFolderFromUI)
+								ui.Button("+ " + t.NewDrawing).Style(compactChipSt).OnClick(st.CreateUntitledDrawingFromUI)
 							})
 						})
 						return
@@ -1029,6 +1036,13 @@ func fileExplorerView(st *ShellState) {
 										st.SelectNode(it.ID)
 										parentID := st.targetParentForCreate(it.ID)
 										_, _ = st.CreateUntitledFolder(context.Background(), parentID)
+									})
+									m.Item(ct.CtxNewDrawingHere).OnClick(func() {
+										st.SelectNode(it.ID)
+										parentID := st.targetParentForCreate(it.ID)
+										st.dispatchTabAction(func() {
+											_, _ = st.CreateUntitledDrawing(context.Background(), parentID)
+										})
 									})
 									m.Separator()
 									m.Item(ct.CtxRename).OnClick(func() {

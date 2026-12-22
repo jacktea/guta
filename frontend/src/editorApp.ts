@@ -438,6 +438,40 @@ export function App() {
           dirty_payload: null,
         };
       },
+      async flush(): Promise<DirtyProbe> {
+        const inst = activeInstanceRef.current;
+        const payload = activePayloadRef.current;
+        if (!inst) {
+          return api.probe();
+        }
+        const dirty = inst.probeDirty();
+        const probe: DirtyProbe = {
+          doc_id: dirty.doc_id || payload?.doc_id || "",
+          doc_type: dirty.doc_type || payload?.doc_type || "kdoc",
+          dirty: dirty.dirty,
+          edit_seq: dirty.edit_seq,
+          scroll_top: dirty.scroll_top,
+          page: dirty.page,
+          zoom: dirty.zoom,
+          view_state: dirty.view_state,
+          rev: dirty.rev ?? payload?.rev ?? 0,
+          kdoc:
+            (dirty.kdoc as Record<string, unknown> | null | undefined) ??
+            payload?.kdoc ??
+            null,
+          dirty_payload: dirty.dirty_payload ?? null,
+        };
+        if (!probe.dirty) return probe;
+        try {
+          const flushed = await inst.flush();
+          if (flushed) {
+            return { ...probe, dirty: true, dirty_payload: flushed };
+          }
+        } catch (err) {
+          throw err instanceof Error ? err : new Error(String(err));
+        }
+        return probe;
+      },
       handleKdocChange(kdoc?: unknown): void {
         activeInstanceRef.current?.handleKdocChange?.(kdoc);
       },
