@@ -505,6 +505,7 @@ func (v *Vault) processExternalPath(ctx context.Context, path string) (*External
 		v.mu.Unlock()
 		return nil, &ExternalWarning{Path: path, NodeID: id, Message: "invalid document: " + err.Error(), Time: now}, false
 	}
+	v.attachAssetReader(normalized)
 	canonical, err := CanonicalEnvelopeJSON(normalized)
 	if err != nil {
 		v.mu.Unlock()

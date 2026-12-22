@@ -1,12 +1,13 @@
 package vault
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -61,7 +62,9 @@ func (v *Vault) WriteRemoteNode(ctx context.Context, node *Node, etag string, re
 	if err := v.syncState.Upsert(ctx, rec); err != nil {
 		return err
 	}
-	return v.syncNodeIndexLocked(ctx, node)
+	indexed := *node
+	v.attachAssetReader(&indexed)
+	return v.syncNodeIndexLocked(ctx, &indexed)
 }
 
 // MarkNodeSynced refreshes the sync watermark for a local node and clears
@@ -122,58 +125,28 @@ func (v *Vault) RemoveLocalNode(ctx context.Context, id string) error {
 	return v.syncState.Delete(ctx, id)
 }
 
-// ImportAsset stores remote asset bytes content-addressed with a known
-// extension. SHA-256 of data is verified against the asset ID.
+// ImportAsset stores remote asset bytes content-addressed with any safe
+// extension (^[a-z0-9]{1,12}$).
 func (v *Vault) ImportAsset(ctx context.Context, ext string, data []byte) (*AssetRecord, error) {
-	ext = strings.ToLower(strings.TrimSpace(string(ext)))
-	mediaType, ok := assetExtensionMediaTypes[ext]
+	return v.ImportAssetFromReader(ctx, ext, bytes.NewReader(data))
+}
+
+// ImportAssetFromReader streams remote asset bytes from r into a temp file
+// while computing SHA-256, then atomically renames into assets/ with any safe
+// extension (^[a-z0-9]{1,12}$).
+func (v *Vault) ImportAssetFromReader(ctx context.Context, ext string, r io.Reader) (*AssetRecord, error) {
+	safeExt, ok := normalizeAssetExtension(ext)
 	if !ok {
 		return nil, fmt.Errorf("%w: unsupported asset extension %q", ErrInvalidAsset, ext)
 	}
-	if len(data) == 0 {
-		return nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
-	}
-	if len(data) > MaxAssetBytes {
-		return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, len(data), MaxAssetBytes)
-	}
-	sha := SumSHA256Hex(data)
-	relPath := filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], sha+"."+ext))
-
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	target := filepath.Join(v.AssetsDir(), sha[:2], sha+"."+ext)
-	deduped := false
-	if _, err := os.Stat(target); err == nil {
-		deduped = true
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("vault: stat asset %s: %w", sha, err)
-	} else {
-		sealed, err := v.encryptBlob(data)
-		if err != nil {
-			return nil, fmt.Errorf("vault: encrypt asset %s: %w", sha, err)
+	return v.storeAssetFromReader(ctx, r, func(sniff []byte) (string, string, error) {
+		mediaType := inferMediaTypeForExtension(safeExt)
+		if mediaType == "" && len(sniff) > 0 {
+			mediaType = normalizeMediaType(http.DetectContentType(sniff))
 		}
-		if err := writeFileAtomic(v.tempDir(), target, sealed); err != nil {
-			return nil, fmt.Errorf("vault: write asset %s: %w", sha, err)
+		if mediaType == "" {
+			mediaType = "application/octet-stream"
 		}
-	}
-	now := v.now()
-	rec := AssetRecord{
-		SHA256:    sha,
-		Extension: ext,
-		MediaType: mediaType,
-		ByteSize:  int64(len(data)),
-		RelPath:   relPath,
-		CreatedAt: now,
-		Deduped:   deduped,
-	}
-	if existing, found, err := v.index.GetAsset(ctx, sha); err != nil {
-		return nil, err
-	} else if found {
-		rec.Deduped = true
-		rec.CreatedAt = existing.CreatedAt
-	}
-	if err := v.upsertAssetRecordLocked(ctx, rec); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+		return safeExt, mediaType, nil
+	})
 }

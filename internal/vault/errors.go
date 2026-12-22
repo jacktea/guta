@@ -25,6 +25,8 @@ var (
 	ErrCycle = errors.New("vault: move would create a cycle")
 	// ErrInvalidKind indicates a node kind other than folder/document.
 	ErrInvalidKind = errors.New("vault: invalid node kind")
+	// ErrInvalidDocType indicates a document type other than kdoc/markdown/drawing/file.
+	ErrInvalidDocType = errors.New("vault: invalid document type")
 	// ErrInvalidTitle indicates an empty or whitespace-only title.
 	ErrInvalidTitle = errors.New("vault: title must not be empty")
 	// ErrInvalidID indicates a malformed node ID.

@@ -125,6 +125,7 @@ func (v *Vault) readNodeFileLocked(id string) (*Node, error) {
 	if node.Tags == nil {
 		node.Tags = []string{}
 	}
+	v.attachAssetReader(&node)
 	return &node, nil
 }
 

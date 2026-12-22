@@ -26,8 +26,10 @@ const (
 	// SyncStateDBFilename is the local SQLite sync state database under .vault.
 	SyncStateDBFilename = "sync_state.db"
 
+	// MinSupportedSchemaVersion is the oldest vault metadata schema version opened without migration.
+	MinSupportedSchemaVersion = 1
 	// CurrentSchemaVersion is the current vault metadata schema version.
-	CurrentSchemaVersion = 1
+	CurrentSchemaVersion = 2
 	// KDocSchemaVersion is the supported KDoc AST schema version.
 	KDocSchemaVersion = 1
 	// DefaultTrashRetention is the soft-delete retention period before physical purge.
@@ -49,11 +51,21 @@ type Options struct {
 	Clock               func() time.Time
 	TrashRetention      time.Duration
 	AssetGCSafetyWindow time.Duration
+	MaxAssetBytes       int64
 	Cipher              BlobCipher
 }
 
 // Option mutates Vault options.
 type Option func(*Options)
+
+// WithMaxAssetBytes overrides the per-asset size limit (default 256MB).
+func WithMaxAssetBytes(limit int64) Option {
+	return func(o *Options) {
+		if limit > 0 {
+			o.MaxAssetBytes = limit
+		}
+	}
+}
 
 // WithClock injects a deterministic clock for timestamps and retention checks.
 func WithClock(clock func() time.Time) Option {
@@ -88,6 +100,7 @@ func resolveOptions(opts []Option) Options {
 		Clock:               time.Now,
 		TrashRetention:      DefaultTrashRetention,
 		AssetGCSafetyWindow: DefaultAssetGCSafetyWindow,
+		MaxAssetBytes:       DefaultMaxAssetBytes,
 		Cipher:              NoopCipher{},
 	}
 	for _, opt := range opts {
@@ -103,6 +116,9 @@ func resolveOptions(opts []Option) Options {
 	}
 	if o.AssetGCSafetyWindow <= 0 {
 		o.AssetGCSafetyWindow = DefaultAssetGCSafetyWindow
+	}
+	if o.MaxAssetBytes <= 0 {
+		o.MaxAssetBytes = DefaultMaxAssetBytes
 	}
 	if o.Cipher == nil {
 		o.Cipher = NoopCipher{}
@@ -223,7 +239,7 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 	if strings.TrimSpace(meta.VaultID) == "" {
 		return nil, fmt.Errorf("%w: vault.json missing vault_id", ErrNotVault)
 	}
-	if meta.SchemaVersion != CurrentSchemaVersion || meta.KDocSchemaVersion != KDocSchemaVersion {
+	if meta.SchemaVersion < MinSupportedSchemaVersion || meta.SchemaVersion > CurrentSchemaVersion || meta.KDocSchemaVersion != KDocSchemaVersion {
 		return nil, fmt.Errorf("%w: vault schema %d / kdoc %d", ErrUnsupportedSchema, meta.SchemaVersion, meta.KDocSchemaVersion)
 	}
 	return openVaultAt(ctx, absRoot, meta, resolved)
@@ -241,7 +257,8 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 	if err := v.ensureLayout(); err != nil {
 		return nil, err
 	}
-	index, err := OpenIndexDB(ctx, filepath.Join(v.RuntimeDir(), IndexDBFilename))
+	indexPath := filepath.Join(v.RuntimeDir(), IndexDBFilename)
+	index, err := openIndexDBWithRecovery(ctx, indexPath)
 	if err != nil {
 		return nil, err
 	}
@@ -255,12 +272,45 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 	v.mu.Lock()
 	err = v.reconcileIndexLocked(ctx)
 	v.mu.Unlock()
+	if err != nil && ctx.Err() == nil {
+		// Rebuild a corrupt index database cleanly once.
+		_ = index.Close()
+		removeSQLiteFiles(indexPath)
+		reopened, rerr := OpenIndexDB(ctx, indexPath)
+		if rerr != nil {
+			_ = syncState.Close()
+			return nil, rerr
+		}
+		v.index = reopened
+		v.mu.Lock()
+		err = v.reconcileIndexLocked(ctx)
+		v.mu.Unlock()
+	}
 	if err != nil {
 		_ = syncState.Close()
-		_ = index.Close()
+		_ = v.index.Close()
 		return nil, err
 	}
 	return v, nil
+}
+
+func openIndexDBWithRecovery(ctx context.Context, indexPath string) (*IndexDB, error) {
+	index, err := OpenIndexDB(ctx, indexPath)
+	if err == nil || ctx.Err() != nil {
+		return index, err
+	}
+	info, serr := os.Stat(indexPath)
+	if serr != nil || info.IsDir() {
+		return nil, err
+	}
+	removeSQLiteFiles(indexPath)
+	return OpenIndexDB(ctx, indexPath)
+}
+
+func removeSQLiteFiles(dbPath string) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(dbPath + suffix)
+	}
 }
 
 func (v *Vault) ensureLayout() error {
@@ -360,6 +410,14 @@ func (v *Vault) SetAssetGCSafetyWindow(window time.Duration) {
 	v.assetGCMu.Lock()
 	v.assetGCSafetyWindow = window
 	v.assetGCMu.Unlock()
+}
+
+// MaxAssetBytes returns the configured per-asset byte limit.
+func (v *Vault) MaxAssetBytes() int64 {
+	if v == nil || v.opts.MaxAssetBytes <= 0 {
+		return DefaultMaxAssetBytes
+	}
+	return v.opts.MaxAssetBytes
 }
 
 // Cipher returns the vault's BlobCipher (NoopCipher by default).

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // CanonicalJSON renders v as deterministic compact JSON:
@@ -57,6 +58,15 @@ func ContentHash(kdoc map[string]any) (string, error) {
 		return "", err
 	}
 	return "sha256:" + SumSHA256Hex(canonical), nil
+}
+
+// BlobContentHash returns "sha256:<lowercase-hex>" for a content-addressed blob asset ID.
+func BlobContentHash(assetID string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(assetID))
+	if trimmed == "" {
+		return ""
+	}
+	return "sha256:" + trimmed
 }
 
 // FileSHA256 returns lowercase hex SHA-256 over canonical whole-envelope JSON.

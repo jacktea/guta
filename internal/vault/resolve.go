@@ -3,12 +3,14 @@ package vault
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
 
 // ResolvedNodeInput carries the merged outer metadata and body persisted when
-// resolving a sync conflict. Kdoc nil keeps the current body for documents.
+// resolving a sync conflict. Kdoc nil keeps the current body for KDoc documents;
+// Blob nil keeps the current blob for non-KDoc documents.
 type ResolvedNodeInput struct {
 	Title          string
 	ParentID       *string
@@ -17,6 +19,7 @@ type ResolvedNodeInput struct {
 	DeletedAt      *time.Time
 	DeletedBatchID *string
 	Kdoc           map[string]any
+	Blob           *NodeBlob
 }
 
 // ApplyResolvedNode atomically persists a merged node envelope with rev
@@ -56,32 +59,55 @@ func (v *Vault) ApplyResolvedNode(ctx context.Context, id string, in ResolvedNod
 
 	switch node.Kind {
 	case NodeKindFolder:
-		if in.Kdoc != nil {
+		if in.Kdoc != nil || in.Blob != nil {
 			return nil, ErrFolderHasContent
 		}
 		node.Kdoc = nil
 		node.ContentHash = ""
 	case NodeKindDocument:
-		doc := in.Kdoc
-		if doc == nil {
-			doc = node.Kdoc
+		switch node.EffectiveDocType() {
+		case DocTypeKDoc:
+			if in.Blob != nil {
+				return nil, fmt.Errorf("%w: kdoc document %s cannot have blob", ErrInvalidDocument, node.ID)
+			}
+			doc := in.Kdoc
+			if doc == nil {
+				doc = node.Kdoc
+			}
+			if doc == nil {
+				doc = EmptyDocument()
+			}
+			normalized, nerr := NormalizeKDoc(doc)
+			if nerr != nil {
+				return nil, nerr
+			}
+			if verr := ValidateKDoc(normalized); verr != nil {
+				return nil, verr
+			}
+			hash, herr := ContentHash(normalized)
+			if herr != nil {
+				return nil, herr
+			}
+			node.Kdoc = normalized
+			node.ContentHash = hash
+		case DocTypeMarkdown, DocTypeDrawing, DocTypeFile:
+			if in.Kdoc != nil {
+				return nil, fmt.Errorf("%w: %s document %s must have null kdoc", ErrInvalidDocument, node.EffectiveDocType(), node.ID)
+			}
+			blob := in.Blob
+			if blob == nil {
+				blob = node.Blob
+			}
+			normalizedBlob, berr := cloneAndNormalizeBlob(blob, false)
+			if berr != nil {
+				return nil, berr
+			}
+			node.Kdoc = nil
+			node.Blob = normalizedBlob
+			node.ContentHash = BlobContentHash(normalizedBlob.AssetID)
+		default:
+			return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
 		}
-		if doc == nil {
-			doc = EmptyDocument()
-		}
-		normalized, nerr := NormalizeKDoc(doc)
-		if nerr != nil {
-			return nil, nerr
-		}
-		if verr := ValidateKDoc(normalized); verr != nil {
-			return nil, verr
-		}
-		hash, herr := ContentHash(normalized)
-		if herr != nil {
-			return nil, herr
-		}
-		node.Kdoc = normalized
-		node.ContentHash = hash
 	default:
 		return nil, ErrInvalidKind
 	}

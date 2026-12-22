@@ -1,24 +1,32 @@
 package vault
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/jacktea/DocFabric/pkg/transfer"
 )
 
-// MaxAssetBytes bounds a single stored image asset. The editor upload adapter
-// enforces a smaller client-side limit; the vault is the authoritative guard.
-const MaxAssetBytes = 16 << 20
+// DefaultMaxAssetBytes is the default per-asset byte limit (256 MiB).
+const DefaultMaxAssetBytes = 256 << 20
+
+// MaxAssetBytes is kept as an untyped constant alias for callers that compare
+// against either int or int64.
+const MaxAssetBytes = DefaultMaxAssetBytes
 
 var assetSHA256Pattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
@@ -41,8 +49,46 @@ type AssetFile struct {
 	Record AssetRecord
 	File   *os.File
 	// Data holds decrypted bytes when a non-Noop BlobCipher is configured.
-	Data    []byte
-	ModTime time.Time
+	Data       []byte
+	ModTime    time.Time
+	dataReader *bytes.Reader
+}
+
+var _ io.ReadSeekCloser = (*AssetFile)(nil)
+
+func (f *AssetFile) ensureDataReader() *bytes.Reader {
+	if f.dataReader == nil {
+		f.dataReader = bytes.NewReader(f.Data)
+	}
+	return f.dataReader
+}
+
+// Read streams decrypted asset bytes from either the open file or in-memory Data.
+func (f *AssetFile) Read(p []byte) (int, error) {
+	if f == nil {
+		return 0, errors.New("vault: nil asset file")
+	}
+	if f.Data != nil {
+		return f.ensureDataReader().Read(p)
+	}
+	if f.File == nil {
+		return 0, errors.New("vault: asset file has no data")
+	}
+	return f.File.Read(p)
+}
+
+// Seek repositions the stream offset within either the open file or in-memory Data.
+func (f *AssetFile) Seek(offset int64, whence int) (int64, error) {
+	if f == nil {
+		return 0, errors.New("vault: nil asset file")
+	}
+	if f.Data != nil {
+		return f.ensureDataReader().Seek(offset, whence)
+	}
+	if f.File == nil {
+		return 0, errors.New("vault: asset file has no data")
+	}
+	return f.File.Seek(offset, whence)
 }
 
 // Close releases the underlying file handle.
@@ -80,12 +126,226 @@ var assetMediaTypeExtensions = map[string]string{
 }
 
 var assetExtensionMediaTypes = map[string]string{
-	"png":  "image/png",
-	"jpg":  "image/jpeg",
-	"jpeg": "image/jpeg",
-	"webp": "image/webp",
-	"gif":  "image/gif",
-	"svg":  "image/svg+xml",
+	"png":      "image/png",
+	"jpg":      "image/jpeg",
+	"jpeg":     "image/jpeg",
+	"webp":     "image/webp",
+	"gif":      "image/gif",
+	"svg":      "image/svg+xml",
+	"bmp":      "image/bmp",
+	"ico":      "image/x-icon",
+	"avif":     "image/avif",
+	"pdf":      "application/pdf",
+	"docx":     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	"pptx":     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	"xlsx":     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	"md":       "text/markdown",
+	"markdown": "text/markdown",
+	"txt":      "text/plain",
+	"json":     "application/json",
+	"csv":      "text/csv",
+	"xml":      "application/xml",
+	"html":     "text/html",
+	"htm":      "text/html",
+	"yaml":     "application/yaml",
+	"yml":      "application/yaml",
+	"zip":      "application/zip",
+	"dfpkg":    "application/zip",
+	"bin":      "application/octet-stream",
+}
+
+var mediaTypePreferredExtension = map[string]string{
+	"image/png":                                                                   "png",
+	"image/jpeg":                                                                  "jpg",
+	"image/webp":                                                                  "webp",
+	"image/gif":                                                                   "gif",
+	"image/svg+xml":                                                               "svg",
+	"image/bmp":                                                                   "bmp",
+	"image/x-icon":                                                                "ico",
+	"image/avif":                                                                  "avif",
+	"application/pdf":                                                             "pdf",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":     "docx",
+	"application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":           "xlsx",
+	"text/markdown":                                                               "md",
+	"text/plain":                                                                  "txt",
+	"application/json":                                                            "json",
+	"application/vnd.drawing-board.view+json":                                     "json",
+	"text/csv":                                                                    "csv",
+	"application/xml":                                                             "xml",
+	"text/html":                                                                   "html",
+	"application/yaml":                                                            "yaml",
+	"application/zip":                                                             "zip",
+	"application/octet-stream":                                                    "bin",
+}
+
+var safeAssetExtensionPattern = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
+
+func normalizeAssetExtension(raw string) (string, bool) {
+	ext := strings.ToLower(strings.TrimSpace(raw))
+	ext = strings.TrimPrefix(ext, ".")
+	if !safeAssetExtensionPattern.MatchString(ext) {
+		return "", false
+	}
+	return ext, true
+}
+
+func normalizeMediaType(raw string) string {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	if idx := strings.IndexByte(raw, ';'); idx >= 0 {
+		raw = strings.TrimSpace(raw[:idx])
+	}
+	if raw == "" {
+		return ""
+	}
+	slash := strings.IndexByte(raw, '/')
+	if slash <= 0 || slash == len(raw)-1 || strings.IndexByte(raw[slash+1:], '/') >= 0 {
+		return ""
+	}
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '+' || c == '-') {
+			return ""
+		}
+	}
+	return raw
+}
+
+func inferMediaTypeForExtension(ext string) string {
+	ext = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ext), "."))
+	if mt, ok := assetExtensionMediaTypes[ext]; ok {
+		return mt
+	}
+	if ext != "" {
+		if mt := normalizeMediaType(mime.TypeByExtension("." + ext)); mt != "" {
+			return mt
+		}
+	}
+	return ""
+}
+
+func inferAssetMediaTypeOnDisk(ext, fullPath string, cipher BlobCipher) string {
+	if mt := inferMediaTypeForExtension(ext); mt != "" {
+		return mt
+	}
+	if _, isNoop := cipher.(NoopCipher); isNoop {
+		if f, err := os.Open(fullPath); err == nil {
+			var sniff [512]byte
+			n, _ := io.ReadFull(f, sniff[:])
+			_ = f.Close()
+			if n > 0 {
+				if mt := normalizeMediaType(http.DetectContentType(sniff[:n])); mt != "" {
+					return mt
+				}
+			}
+		}
+	}
+	return "application/octet-stream"
+}
+
+func resolveBlobAssetMeta(filename, mediaTypeHint string, sniff []byte) (ext, mediaType string) {
+	fileExt, hasFileExt := normalizeAssetExtension(filepath.Ext(filename))
+	mediaType = normalizeMediaType(mediaTypeHint)
+	if mediaType == "" && hasFileExt {
+		mediaType = inferMediaTypeForExtension(fileExt)
+	}
+	if mediaType == "" && len(sniff) > 0 {
+		mediaType = normalizeMediaType(http.DetectContentType(sniff))
+	}
+	if mediaType == "" {
+		mediaType = "application/octet-stream"
+	}
+	if hasFileExt {
+		return fileExt, mediaType
+	}
+	if preferred, ok := mediaTypePreferredExtension[mediaType]; ok {
+		return preferred, mediaType
+	}
+	if idx := strings.IndexByte(mediaType, '/'); idx >= 0 {
+		sub := strings.ToLower(mediaType[idx+1:])
+		if plus := strings.IndexByte(sub, '+'); plus >= 0 {
+			sub = sub[:plus]
+		}
+		if safeExt, ok := normalizeAssetExtension(sub); ok {
+			return safeExt, mediaType
+		}
+	}
+	return "bin", mediaType
+}
+
+// attachAssetReader binds a lock-free reader to node so ReferencedAssetIDs can
+// inspect native Markdown blobs without acquiring v.mu or querying index.db.
+func (v *Vault) attachAssetReader(node *Node) {
+	if v == nil || node == nil {
+		return
+	}
+	assetsDir := v.AssetsDir()
+	cipher := v.Cipher()
+	maxBytes := v.MaxAssetBytes()
+	node.assetReader = func(assetID string) ([]byte, error) {
+		return readAssetBytesDirect(assetsDir, cipher, maxBytes, assetID)
+	}
+}
+
+func readAssetBytesDirect(assetsDir string, cipher BlobCipher, maxBytes int64, assetID string) ([]byte, error) {
+	sha, err := NormalizeAssetSHA256(assetID)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(assetsDir, sha[:2])
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("vault: read asset dir %s: %w", sha[:2], err)
+	}
+	prefix := sha + "."
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		ext := strings.ToLower(strings.TrimPrefix(name, prefix))
+		if !safeAssetExtensionPattern.MatchString(ext) {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(f, maxBytes+1))
+		_ = f.Close()
+		if rerr != nil {
+			return nil, rerr
+		}
+		if int64(len(raw)) > maxBytes {
+			return nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, maxBytes)
+		}
+		if _, isNoop := cipher.(NoopCipher); !isNoop {
+			return cipher.Decrypt(raw)
+		}
+		return raw, nil
+	}
+	return nil, ErrNotFound
+}
+
+// NodeReferencedAssetIDs returns node.ReferencedAssetIDs() with the vault's
+// lock-free asset reader attached to a shallow copy when node was unmarshaled
+// externally (for example, a remote WebDAV envelope).
+func (v *Vault) NodeReferencedAssetIDs(ctx context.Context, node *Node) []string {
+	_ = ctx
+	if node == nil {
+		return nil
+	}
+	cp := *node
+	if cp.assetReader == nil && v != nil {
+		v.attachAssetReader(&cp)
+	}
+	return cp.ReferencedAssetIDs()
 }
 
 // NormalizeAssetSHA256 validates a canonical asset digest and lowercases it.
@@ -105,8 +365,8 @@ func (v *Vault) StoreAsset(ctx context.Context, filename, mediaTypeHint string, 
 	if len(data) == 0 {
 		return nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
 	}
-	if len(data) > MaxAssetBytes {
-		return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, len(data), MaxAssetBytes)
+	if maxBytes := v.MaxAssetBytes(); int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, len(data), maxBytes)
 	}
 	mediaType, ok := transfer.SniffImportImageMediaType(data, filename)
 	if !ok || !transfer.SupportedImportImageMediaTypes[mediaType] {
@@ -209,18 +469,18 @@ func (v *Vault) lookupAssetRecordLocked(ctx context.Context, sha string) (AssetR
 		if !strings.HasPrefix(name, sha+".") {
 			continue
 		}
-		ext := strings.TrimPrefix(name, sha+".")
-		mediaType, ok := assetExtensionMediaTypes[strings.ToLower(ext)]
-		if !ok {
+		ext := strings.ToLower(strings.TrimPrefix(name, sha+"."))
+		if !safeAssetExtensionPattern.MatchString(ext) {
 			continue
 		}
 		info, err := entry.Info()
 		if err != nil {
 			return AssetRecord{}, fmt.Errorf("vault: stat asset %s: %w", sha, err)
 		}
+		mediaType := inferAssetMediaTypeOnDisk(ext, filepath.Join(dir, name), v.Cipher())
 		rec = AssetRecord{
 			SHA256:    sha,
-			Extension: strings.ToLower(ext),
+			Extension: ext,
 			MediaType: mediaType,
 			ByteSize:  info.Size(),
 			RelPath:   filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], name)),
@@ -232,6 +492,81 @@ func (v *Vault) lookupAssetRecordLocked(ctx context.Context, sha string) (AssetR
 		return rec, nil
 	}
 	return AssetRecord{}, ErrNotFound
+}
+
+// reconcileAssetsLocked refreshes index.db's assets table against disk while
+// preserving existing rows whose RelPath still matches (so custom MIME types
+// and CreatedAt timestamps survive healthy reopens). The caller must hold v.mu.
+func (v *Vault) reconcileAssetsLocked(ctx context.Context) error {
+	existing, err := v.index.ListAssets(ctx)
+	if err != nil {
+		return err
+	}
+	existingBySHA := make(map[string]AssetRecord, len(existing))
+	for _, rec := range existing {
+		existingBySHA[rec.SHA256] = rec
+	}
+
+	seen := make(map[string]bool, len(existing))
+	var toUpsert []AssetRecord
+	walkErr := filepath.WalkDir(v.AssetsDir(), func(path string, d os.DirEntry, werr error) error {
+		if werr != nil {
+			if errors.Is(werr, os.ErrNotExist) {
+				return nil
+			}
+			return werr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		sha, ok := assetSHAFromFilename(name)
+		if !ok {
+			return nil
+		}
+		if filepath.Base(filepath.Dir(path)) != sha[:2] {
+			return nil
+		}
+		ext := strings.ToLower(strings.TrimPrefix(name, sha+"."))
+		if !safeAssetExtensionPattern.MatchString(ext) {
+			return nil
+		}
+		relPath := filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], name))
+		seen[sha] = true
+		if prev, found := existingBySHA[sha]; found && prev.RelPath == relPath {
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			return ierr
+		}
+		toUpsert = append(toUpsert, AssetRecord{
+			SHA256:    sha,
+			Extension: ext,
+			MediaType: inferAssetMediaTypeOnDisk(ext, path, v.Cipher()),
+			ByteSize:  info.Size(),
+			RelPath:   relPath,
+			CreatedAt: info.ModTime().UTC(),
+		})
+		return nil
+	})
+	if walkErr != nil {
+		return fmt.Errorf("vault: reconcile assets: %w", walkErr)
+	}
+	sort.Slice(toUpsert, func(i, j int) bool { return toUpsert[i].SHA256 < toUpsert[j].SHA256 })
+	for _, rec := range toUpsert {
+		if err := v.index.UpsertAsset(ctx, rec); err != nil {
+			return err
+		}
+	}
+	for sha := range existingBySHA {
+		if !seen[sha] {
+			if err := v.index.DeleteAsset(ctx, sha); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // OpenAsset opens a stored asset for streaming (used by the mygo:// protocol).
@@ -357,40 +692,232 @@ FROM assets ORDER BY sha256`)
 	return out, nil
 }
 
-// importedAssetExtensions maps non-image attachment MIME types accepted during
-// document import (dfpkg attachments) to safe on-disk extensions.
-var importedAssetExtensions = map[string]string{
-	"application/pdf":          "pdf",
-	"text/plain":               "txt",
-	"application/json":         "json",
-	"application/zip":          "zip",
-	"application/octet-stream": "bin",
+// StoreBlobAsset content-addresses arbitrary asset bytes with any safe
+// extension (^[a-z0-9]{1,12}$) and normalized MIME type.
+func (v *Vault) StoreBlobAsset(ctx context.Context, filename, mediaTypeHint string, data []byte) (*AssetRecord, error) {
+	return v.StoreBlobAssetFromReader(ctx, filename, mediaTypeHint, bytes.NewReader(data))
 }
 
-var safeImportExtensionPattern = regexp.MustCompile(`^[a-z0-9]{1,8}$`)
+// StoreBlobAssetFromReader streams arbitrary asset bytes from r into a temp
+// file while computing SHA-256, then atomically renames into assets/ and
+// records metadata in index.db. For NoopCipher this runs in O(1) heap memory.
+func (v *Vault) StoreBlobAssetFromReader(ctx context.Context, filename, mediaTypeHint string, r io.Reader) (*AssetRecord, error) {
+	return v.storeAssetFromReader(ctx, r, func(sniff []byte) (string, string, error) {
+		ext, mediaType := resolveBlobAssetMeta(filename, mediaTypeHint, sniff)
+		return ext, mediaType, nil
+	})
+}
+
+const streamChunkSize = 32 * 1024
+
+func (v *Vault) storeAssetFromReader(
+	ctx context.Context,
+	r io.Reader,
+	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
+) (*AssetRecord, error) {
+	if r == nil {
+		return nil, fmt.Errorf("%w: nil reader", ErrInvalidAsset)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	maxBytes := v.MaxAssetBytes()
+	if _, isNoop := v.Cipher().(NoopCipher); isNoop {
+		return v.storeAssetStreamingNoop(ctx, r, maxBytes, resolveMeta)
+	}
+	// Future chunked streaming BlobCipher seam: currently non-Noop ciphers
+	// encrypt whole blobs in memory before atomic write.
+	return v.storeAssetStreamingCipher(ctx, r, maxBytes, resolveMeta)
+}
+
+func (v *Vault) storeAssetStreamingNoop(
+	ctx context.Context,
+	r io.Reader,
+	maxBytes int64,
+	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
+) (*AssetRecord, error) {
+	tmpDir := v.tempDir()
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return nil, fmt.Errorf("vault: create tmp dir: %w", err)
+	}
+	tmp, err := os.CreateTemp(tmpDir, "asset-*.tmp")
+	if err != nil {
+		return nil, fmt.Errorf("vault: create asset temp file: %w", err)
+	}
+	tmpName := tmp.Name()
+	renamed := false
+	closed := false
+	defer func() {
+		if !closed {
+			_ = tmp.Close()
+		}
+		if !renamed {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	hasher := sha256.New()
+	var sniff [512]byte
+	sniffLen := 0
+	buf := make([]byte, streamChunkSize)
+	var total int64
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			total += int64(n)
+			if total > maxBytes {
+				return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, total, maxBytes)
+			}
+			if sniffLen < len(sniff) {
+				copied := copy(sniff[sniffLen:], chunk)
+				sniffLen += copied
+			}
+			if _, werr := hasher.Write(chunk); werr != nil {
+				return nil, werr
+			}
+			if _, werr := tmp.Write(chunk); werr != nil {
+				return nil, fmt.Errorf("vault: write asset temp file: %w", werr)
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			return nil, rerr
+		}
+	}
+	if total == 0 {
+		return nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
+	}
+	if err := tmp.Sync(); err != nil {
+		return nil, fmt.Errorf("vault: sync asset temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		closed = true
+		return nil, fmt.Errorf("vault: close asset temp file: %w", err)
+	}
+	closed = true
+
+	ext, mediaType, err := resolveMeta(sniff[:sniffLen])
+	if err != nil {
+		return nil, err
+	}
+	sha := hex.EncodeToString(hasher.Sum(nil))
+	relPath := filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], sha+"."+ext))
+	target := filepath.Join(v.AssetsDir(), sha[:2], sha+"."+ext)
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+
+	deduped := false
+	if _, err := os.Stat(target); err == nil {
+		deduped = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("vault: stat asset %s: %w", sha, err)
+	} else {
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return nil, fmt.Errorf("vault: create asset dir %s: %w", sha[:2], err)
+		}
+		if err := os.Rename(tmpName, target); err != nil {
+			return nil, fmt.Errorf("vault: rename asset %s: %w", sha, err)
+		}
+		renamed = true
+	}
+	return v.recordAssetLocked(ctx, sha, ext, mediaType, total, relPath, deduped)
+}
+
+func (v *Vault) storeAssetStreamingCipher(
+	ctx context.Context,
+	r io.Reader,
+	maxBytes int64,
+	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
+) (*AssetRecord, error) {
+	var data bytes.Buffer
+	buf := make([]byte, streamChunkSize)
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			total += int64(n)
+			if total > maxBytes {
+				return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, total, maxBytes)
+			}
+			_, _ = data.Write(buf[:n])
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			return nil, rerr
+		}
+	}
+	if total == 0 {
+		return nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
+	}
+	raw := data.Bytes()
+	sniff := raw
+	if len(sniff) > 512 {
+		sniff = sniff[:512]
+	}
+	ext, mediaType, err := resolveMeta(sniff)
+	if err != nil {
+		return nil, err
+	}
+	return v.commitAssetBytes(ctx, ext, mediaType, raw)
+}
+
+func (v *Vault) recordAssetLocked(ctx context.Context, sha, ext, mediaType string, byteSize int64, relPath string, deduped bool) (*AssetRecord, error) {
+	now := v.now().UTC()
+	rec := AssetRecord{
+		SHA256:    sha,
+		Extension: ext,
+		MediaType: mediaType,
+		ByteSize:  byteSize,
+		RelPath:   relPath,
+		CreatedAt: now,
+		Deduped:   deduped,
+	}
+	if existing, found, err := v.index.GetAsset(ctx, sha); err != nil {
+		return nil, err
+	} else if found {
+		rec.Deduped = true
+		rec.CreatedAt = existing.CreatedAt
+	}
+	if err := v.upsertAssetRecordLocked(ctx, rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
 
 // StoreImportedAsset content-addresses any imported asset. Supported images use
-// the strict image validation path of StoreAsset; non-image attachments from
-// .dfpkg packages are accepted with a safe extension and declared/detected MIME
-// type. The returned SHA256 is the pure assetId stored in KDoc attrs.
+// the strict image validation path of StoreAsset; non-image assets delegate to
+// StoreBlobAsset. The returned SHA256 is the pure assetId stored in KDoc attrs
+// or NodeBlob.
 func (v *Vault) StoreImportedAsset(ctx context.Context, filename, mediaTypeHint string, data []byte) (*AssetRecord, error) {
 	if len(data) == 0 {
 		return nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
 	}
-	if len(data) > MaxAssetBytes {
-		return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, len(data), MaxAssetBytes)
+	if maxBytes := v.MaxAssetBytes(); int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, len(data), maxBytes)
 	}
 	if mediaType, ok := transfer.SniffImportImageMediaType(data, filename); ok && transfer.SupportedImportImageMediaTypes[mediaType] {
 		return v.StoreAsset(ctx, filename, mediaTypeHint, data)
 	}
-	mediaType := normalizeImportMediaType(mediaTypeHint)
-	if mediaType == "" {
-		mediaType = normalizeImportMediaType(http.DetectContentType(data))
-	}
-	if mediaType == "" {
-		mediaType = "application/octet-stream"
-	}
-	ext := importExtensionFor(filename, mediaType)
+	return v.StoreBlobAsset(ctx, filename, mediaTypeHint, data)
+}
+
+func (v *Vault) commitAssetBytes(ctx context.Context, ext, mediaType string, data []byte) (*AssetRecord, error) {
 	sha := SumSHA256Hex(data)
 	relPath := filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], sha+"."+ext))
 	target := filepath.Join(v.AssetsDir(), sha[:2], sha+"."+ext)
@@ -412,62 +939,7 @@ func (v *Vault) StoreImportedAsset(ctx context.Context, filename, mediaTypeHint 
 			return nil, fmt.Errorf("vault: write asset %s: %w", sha, err)
 		}
 	}
-	now := v.now().UTC()
-	rec := AssetRecord{
-		SHA256:    sha,
-		Extension: ext,
-		MediaType: mediaType,
-		ByteSize:  int64(len(data)),
-		RelPath:   relPath,
-		CreatedAt: now,
-		Deduped:   deduped,
-	}
-	if existing, found, err := v.index.GetAsset(ctx, sha); err != nil {
-		return nil, err
-	} else if found {
-		rec.Deduped = true
-		rec.CreatedAt = existing.CreatedAt
-	}
-	if err := v.upsertAssetRecordLocked(ctx, rec); err != nil {
-		return nil, err
-	}
-	return &rec, nil
-}
-
-func normalizeImportMediaType(raw string) string {
-	raw = strings.ToLower(strings.TrimSpace(raw))
-	if idx := strings.IndexByte(raw, ';'); idx >= 0 {
-		raw = strings.TrimSpace(raw[:idx])
-	}
-	if raw == "" {
-		return ""
-	}
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '+' || c == '-') {
-			return ""
-		}
-	}
-	return raw
-}
-
-func importExtensionFor(filename, mediaType string) string {
-	if ext, ok := importedAssetExtensions[mediaType]; ok {
-		return ext
-	}
-	if rawExt := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), ".")); safeImportExtensionPattern.MatchString(rawExt) {
-		return rawExt
-	}
-	if idx := strings.IndexByte(mediaType, '/'); idx >= 0 {
-		sub := strings.ToLower(mediaType[idx+1:])
-		if plus := strings.IndexByte(sub, '+'); plus >= 0 {
-			sub = sub[:plus]
-		}
-		if safeImportExtensionPattern.MatchString(sub) {
-			return sub
-		}
-	}
-	return "bin"
+	return v.recordAssetLocked(ctx, sha, ext, mediaType, int64(len(data)), relPath, deduped)
 }
 
 // ReadAssetBytes reads a stored asset's index record and full payload.
@@ -481,8 +953,8 @@ func (v *Vault) ReadAssetBytes(ctx context.Context, assetID string) (*AssetRecor
 	if err != nil {
 		return nil, nil, fmt.Errorf("vault: read asset %s: %w", assetID, err)
 	}
-	if len(data) > MaxAssetBytes {
-		return nil, nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, MaxAssetBytes)
+	if maxBytes := v.MaxAssetBytes(); int64(len(data)) > maxBytes {
+		return nil, nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, maxBytes)
 	}
 	rec := af.Record
 	return &rec, data, nil

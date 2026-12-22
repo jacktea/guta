@@ -164,6 +164,9 @@ func (v *Vault) UpdateDocumentIfRev(ctx context.Context, id string, expectedRev 
 	if node.Kind != NodeKindDocument {
 		return nil, ErrNotDocument
 	}
+	if node.EffectiveDocType() != DocTypeKDoc {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
+	}
 	if kdoc == nil {
 		kdoc = EmptyDocument()
 	}
@@ -178,6 +181,7 @@ func (v *Vault) UpdateDocumentIfRev(ctx context.Context, id string, expectedRev 
 	if err != nil {
 		return nil, err
 	}
+	node.DocType = DocTypeKDoc
 	node.Kdoc = normalized
 	node.ContentHash = hash
 	bumpNode(node, v.now())

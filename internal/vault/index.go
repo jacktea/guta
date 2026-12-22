@@ -63,13 +63,15 @@ func buildDocumentIndex(node *Node) documentIndex {
 		UpdatedAt:   node.UpdatedAt,
 		Tags:        normalizeTags(node.Tags),
 	}
-	if node.Kind == NodeKindDocument && node.Kdoc != nil {
-		extracted := kdoc.ExtractIndex(node.Kdoc)
-		out.Blocks = extracted.Blocks
-		out.Headings = extracted.Headings
-		out.DocLinks = extracted.DocLinks
-		out.AssetIDs = extracted.AssetIDs
-		out.DrawingRefs = extracted.DrawingRefs
+	if node.Kind == NodeKindDocument {
+		if node.Kdoc != nil {
+			extracted := kdoc.ExtractIndex(node.Kdoc)
+			out.Blocks = extracted.Blocks
+			out.Headings = extracted.Headings
+			out.DocLinks = extracted.DocLinks
+			out.DrawingRefs = extracted.DrawingRefs
+		}
+		out.AssetIDs = node.ReferencedAssetIDs()
 	}
 	return out
 }
@@ -286,31 +288,8 @@ func normalizeNodeForIndex(node *Node, bumpFrom int64, bump bool, now time.Time)
 	cp := *node
 	cp.Title = title
 	cp.Tags = normalizeTags(node.Tags)
-	switch node.Kind {
-	case NodeKindFolder:
-		if node.Kdoc != nil {
-			return nil, ErrFolderHasContent
-		}
-		cp.ContentHash = ""
-	case NodeKindDocument:
-		if node.Kdoc == nil {
-			return nil, fmt.Errorf("%w: document %s missing kdoc", ErrInvalidDocument, node.ID)
-		}
-		normalized, err := NormalizeKDoc(node.Kdoc)
-		if err != nil {
-			return nil, err
-		}
-		if err := ValidateKDoc(normalized); err != nil {
-			return nil, err
-		}
-		hash, err := ContentHash(normalized)
-		if err != nil {
-			return nil, err
-		}
-		cp.Kdoc = normalized
-		cp.ContentHash = hash
-	default:
-		return nil, ErrInvalidKind
+	if err := normalizeNodePayload(&cp); err != nil {
+		return nil, err
 	}
 	if bump {
 		if cp.Rev <= bumpFrom {
@@ -363,8 +342,12 @@ func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
+		plaintext, err := v.decryptBlob(raw)
+		if err != nil {
+			continue
+		}
 		var node Node
-		if err := json.Unmarshal(raw, &node); err != nil {
+		if err := json.Unmarshal(plaintext, &node); err != nil {
 			continue
 		}
 		if node.ID != id {
@@ -377,9 +360,13 @@ func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
 		if normalized.IsDeleted() {
 			continue
 		}
+		v.attachAssetReader(normalized)
 		docs = append(docs, buildDocumentIndex(normalized))
 	}
-	return v.index.rebuildIndex(ctx, docs)
+	if err := v.index.rebuildIndex(ctx, docs); err != nil {
+		return err
+	}
+	return v.reconcileAssetsLocked(ctx)
 }
 
 func (s *IndexDB) indexedRev(ctx context.Context, docID string) (int64, error) {

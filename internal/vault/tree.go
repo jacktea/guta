@@ -11,17 +11,27 @@ import (
 )
 
 // CreateNodeInput describes a new folder or document node.
-// For NodeKindDocument, a nil Kdoc creates a minimal valid empty KDoc V1 document.
+// For NodeKindDocument with DocType == "" or DocTypeKDoc, a nil Kdoc creates
+// a minimal valid empty KDoc V1 document. Non-KDoc document types require Blob
+// and must leave Kdoc nil.
 type CreateNodeInput struct {
 	// ID optionally supplies a pre-allocated node ID (used by multi-node
 	// imports that must remap cross-document links before writing files).
-	ID        string
-	Kind      NodeKind
-	Title     string
-	ParentID  *string
-	SortOrder *int64
-	Tags      []string
-	Kdoc      map[string]any
+	ID                 string
+	Kind               NodeKind
+	DocType            DocType
+	Title              string
+	ParentID           *string
+	SortOrder          *int64
+	Tags               []string
+	Kdoc               map[string]any
+	Blob               *NodeBlob
+	PreviewSVGAssetID  string
+	PreviewPNGAssetID  string
+	WidthPx            int
+	HeightPx           int
+	AnnotationsAssetID string
+	EmbeddedDrawings   map[string]EmbeddedDrawing
 }
 
 // ListFilter selects nodes for ListNodes.
@@ -66,46 +76,6 @@ func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, erro
 		parentID = &parentCopy
 	}
 
-	var (
-		kdoc        map[string]any
-		contentHash string
-	)
-	switch in.Kind {
-	case NodeKindFolder:
-		if in.Kdoc != nil {
-			return nil, ErrFolderHasContent
-		}
-	case NodeKindDocument:
-		doc := in.Kdoc
-		if doc == nil {
-			doc = EmptyDocument()
-		}
-		normalized, err := NormalizeKDoc(doc)
-		if err != nil {
-			return nil, err
-		}
-		if err := ValidateKDoc(normalized); err != nil {
-			return nil, err
-		}
-		hash, err := ContentHash(normalized)
-		if err != nil {
-			return nil, err
-		}
-		kdoc = normalized
-		contentHash = hash
-	}
-
-	sortOrder := int64(0)
-	if in.SortOrder != nil {
-		sortOrder = *in.SortOrder
-	} else {
-		next, err := v.nextSortOrderLocked(parentID)
-		if err != nil {
-			return nil, err
-		}
-		sortOrder = next
-	}
-
 	id := strings.TrimSpace(in.ID)
 	if id != "" {
 		if !IsValidNodeID(id) {
@@ -124,22 +94,56 @@ func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, erro
 		}
 	}
 
+	docType := in.DocType
+	kdoc := in.Kdoc
+	if in.Kind == NodeKindDocument {
+		if docType == "" {
+			docType = DocTypeKDoc
+		}
+		if docType == DocTypeKDoc && kdoc == nil {
+			kdoc = EmptyDocument()
+		}
+	}
+
 	tags := make([]string, 0, len(in.Tags))
 	tags = append(tags, in.Tags...)
 
 	node := &Node{
-		ID:          id,
-		Kind:        in.Kind,
-		Title:       title,
-		ParentID:    parentID,
-		SortOrder:   sortOrder,
-		Tags:        tags,
-		Rev:         1,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		ContentHash: contentHash,
-		Kdoc:        kdoc,
+		ID:                 id,
+		Kind:               in.Kind,
+		DocType:            docType,
+		Title:              title,
+		ParentID:           parentID,
+		SortOrder:          0,
+		Tags:               tags,
+		Rev:                1,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		Kdoc:               kdoc,
+		Blob:               in.Blob,
+		PreviewSVGAssetID:  in.PreviewSVGAssetID,
+		PreviewPNGAssetID:  in.PreviewPNGAssetID,
+		WidthPx:            in.WidthPx,
+		HeightPx:           in.HeightPx,
+		AnnotationsAssetID: in.AnnotationsAssetID,
+		EmbeddedDrawings:   in.EmbeddedDrawings,
 	}
+	if err := normalizeNodePayload(node); err != nil {
+		return nil, err
+	}
+
+	sortOrder := int64(0)
+	if in.SortOrder != nil {
+		sortOrder = *in.SortOrder
+	} else {
+		next, err := v.nextSortOrderLocked(parentID)
+		if err != nil {
+			return nil, err
+		}
+		sortOrder = next
+	}
+	node.SortOrder = sortOrder
+	v.attachAssetReader(node)
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}
@@ -256,32 +260,7 @@ func ValidateNodeInvariants(node *Node) error {
 	if !IsValidNodeID(node.ID) {
 		return fmt.Errorf("%w: %q", ErrInvalidID, node.ID)
 	}
-	switch node.Kind {
-	case NodeKindFolder:
-		if node.Kdoc != nil {
-			return ErrFolderHasContent
-		}
-		if node.ContentHash != "" {
-			return fmt.Errorf("vault: folder %s must have empty content_hash", node.ID)
-		}
-	case NodeKindDocument:
-		if node.Kdoc == nil {
-			return fmt.Errorf("%w: document %s missing kdoc", ErrInvalidDocument, node.ID)
-		}
-		if err := ValidateKDoc(node.Kdoc); err != nil {
-			return err
-		}
-		hash, err := ContentHash(node.Kdoc)
-		if err != nil {
-			return err
-		}
-		if node.ContentHash != hash {
-			return fmt.Errorf("vault: document %s content_hash %q does not match kdoc", node.ID, node.ContentHash)
-		}
-	default:
-		return ErrInvalidKind
-	}
-	return nil
+	return validateNodePayload(node)
 }
 
 func (v *Vault) loadActiveNodeLocked(id string) (*Node, error) {
@@ -437,6 +416,9 @@ func (v *Vault) UpdateDocument(ctx context.Context, id string, kdoc map[string]a
 	if node.Kind != NodeKindDocument {
 		return nil, ErrNotDocument
 	}
+	if node.EffectiveDocType() != DocTypeKDoc {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
+	}
 	if kdoc == nil {
 		kdoc = EmptyDocument()
 	}
@@ -451,6 +433,7 @@ func (v *Vault) UpdateDocument(ctx context.Context, id string, kdoc map[string]a
 	if err != nil {
 		return nil, err
 	}
+	node.DocType = DocTypeKDoc
 	node.Kdoc = normalized
 	node.ContentHash = hash
 	bumpNode(node, v.now())
