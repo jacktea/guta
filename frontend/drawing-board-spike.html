@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gota Drawing Board WKWebView Spike</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: #ffffff;
+      }
+      #spike-root {
+        width: 1200px;
+        height: 780px;
+      }
+      drawing-board-designer {
+        display: block;
+        width: 1200px;
+        height: 780px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="spike-root"></div>
+    <script type="module" src="/src/spike/drawingBoardSpike.ts"></script>
+  </body>
+</html>
