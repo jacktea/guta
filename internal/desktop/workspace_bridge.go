@@ -49,6 +49,7 @@ func nodeInfoFromNode(n *vault.Node) NodeInfo {
 	}
 	if n.Blob != nil {
 		info.Filename = n.Blob.Filename
+		info.BlobAssetID = n.Blob.AssetID
 	}
 	if n.DeletedAt != nil {
 		info.DeletedAt = n.DeletedAt.UTC().Format(time.RFC3339Nano)

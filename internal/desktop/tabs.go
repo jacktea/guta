@@ -1052,6 +1052,16 @@ func payloadHasContent(p *PluginFlushPayload) bool {
 		len(p.DrawingBundle) > 0 || len(p.PDFAnnotations) > 0
 }
 
+func probeRuntimeBuffer(ctx context.Context, rt PluginRuntime) (EditorBuffer, error) {
+	if rt == nil {
+		return EditorBuffer{}, errors.New("desktop: editor runtime unavailable")
+	}
+	if fr, ok := rt.(PluginFlushRuntime); ok {
+		return fr.Flush(ctx)
+	}
+	return rt.Probe(ctx)
+}
+
 // ProbeDirtyBuffer reads the live WebView plugin dirty buffer without clearing
 // it. If the runtime is unavailable and a tab may be dirty, it returns an error
 // instead of reporting clean.
@@ -1214,7 +1224,7 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 		return res, nil
 	}
 
-	buf, err := rt.Probe(ctx)
+	buf, err := probeRuntimeBuffer(ctx, rt)
 	if err != nil {
 		st.setStatusError(err)
 		return res, err
@@ -1328,6 +1338,37 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 	return res, nil
 }
 
+func drawingSchemaBytesFromBundle(bundle map[string]any) ([]byte, error) {
+	if raw, ok := bundle["schema_json"].(string); ok && strings.TrimSpace(raw) != "" {
+		return []byte(raw), nil
+	}
+	if schema, ok := bundle["view_schema"]; ok && schema != nil {
+		data, err := json.Marshal(schema)
+		if err != nil {
+			return nil, fmt.Errorf("desktop: encode drawing view_schema: %w", err)
+		}
+		return data, nil
+	}
+	return nil, errors.New("desktop: drawing bundle missing schema_json/view_schema")
+}
+
+func intFromBundle(bundle map[string]any, key string) int {
+	switch v := bundle[key].(type) {
+	case float64:
+		return int(v)
+	case float32:
+		return int(v)
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	}
+	return 0
+}
+
 // savePluginPayloadLocked persists structured dirty payloads for non-KDoc
 // Document Types through the active vault. KDoc keeps using UpdateDocument.
 func (st *ShellState) savePluginPayloadLocked(ctx context.Context, tab *tabRecord, _ EditorBuffer, payload *PluginFlushPayload) (*vault.Node, error) {
@@ -1369,48 +1410,43 @@ func (st *ShellState) savePluginPayloadLocked(ctx context.Context, tab *tabRecor
 		if kind != "drawing_bundle" {
 			return nil, fmt.Errorf("desktop: unsupported drawing payload kind %q", kind)
 		}
-		rawSource := any(payload.DrawingBundle)
-		if schema, ok := payload.DrawingBundle["view_schema"]; ok {
-			rawSource = schema
+		bundle := payload.DrawingBundle
+		if len(bundle) == 0 {
+			return nil, errors.New("desktop: drawing bundle is empty")
 		}
-		data, err := json.Marshal(rawSource)
-		if err != nil {
-			return nil, fmt.Errorf("desktop: encode drawing bundle: %w", err)
-		}
-		filename := tab.Filename
-		if strings.TrimSpace(filename) == "" {
-			filename = "drawing.drawing.json"
-		}
-		rec, err := v.StoreBlobAsset(ctx, filename, "application/vnd.drawing-board.view+json", data)
+		schemaData, err := drawingSchemaBytesFromBundle(bundle)
 		if err != nil {
 			return nil, err
 		}
-		update := vault.BlobDocumentUpdate{
-			Blob: &vault.NodeBlob{
-				AssetID:  rec.SHA256,
-				Filename: filename,
-				MimeType: "application/vnd.drawing-board.view+json",
-				ByteSize: rec.ByteSize,
-			},
+		var svgData []byte
+		if svg, ok := bundle["preview_svg"].(string); ok && strings.TrimSpace(svg) != "" {
+			svgData = []byte(svg)
 		}
-		if svg, ok := payload.DrawingBundle["preview_svg"].(string); ok && svg != "" {
-			svgRec, err := v.StoreBlobAsset(ctx, "preview.svg", "image/svg+xml", []byte(svg))
-			if err != nil {
-				return nil, err
+		var pngData []byte
+		if rawPNG, ok := bundle["preview_png_base64"].(string); ok && strings.TrimSpace(rawPNG) != "" {
+			decoded, derr := base64.StdEncoding.DecodeString(strings.TrimSpace(rawPNG))
+			if derr != nil {
+				return nil, fmt.Errorf("desktop: decode drawing preview_png_base64: %w", derr)
 			}
-			update.PreviewSVGAssetID = svgRec.SHA256
+			pngData = decoded
 		}
-		if png, ok := payload.DrawingBundle["preview_png_base64"].(string); ok && png != "" {
-			raw, err := base64.StdEncoding.DecodeString(png)
-			if err == nil {
-				pngRec, err := v.StoreBlobAsset(ctx, "preview.png", "image/png", raw)
-				if err != nil {
-					return nil, err
-				}
-				update.PreviewPNGAssetID = pngRec.SHA256
-			}
+		width := intFromBundle(bundle, "width_px")
+		height := intFromBundle(bundle, "height_px")
+		title := ""
+		if rawTitle, ok := bundle["title"].(string); ok {
+			title = strings.TrimSpace(rawTitle)
 		}
-		return v.UpdateBlobDocument(ctx, tab.DocID, update)
+		if title == "" {
+			title = tab.Title
+		}
+		return st.app.SaveDrawingDocument(ctx, tab.DocID, vault.DrawingBundle{
+			SchemaData: schemaData,
+			SVGData:    svgData,
+			PNGData:    pngData,
+			Title:      title,
+			WidthPx:    width,
+			HeightPx:   height,
+		})
 	case string(vault.DocTypeFile):
 		kind := payload.Kind
 		if kind == "" {

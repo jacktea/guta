@@ -1,0 +1,201 @@
+import { blobToBase64 } from "../editorHost.ts";
+
+export interface DrawingPreparedSchemaOk {
+  ok: true;
+  schema: Record<string, unknown>;
+}
+export interface DrawingPreparedSchemaErr {
+  ok: false;
+  error: { message?: string; code?: string; [key: string]: unknown };
+}
+export type DrawingPreparedSchemaResult =
+  | DrawingPreparedSchemaOk
+  | DrawingPreparedSchemaErr;
+
+export interface DrawingDesignerModuleLike {
+  defineDrawingBoardDesigner?: () => void;
+  createEmptyViewSchema: () => Record<string, unknown>;
+  prepareViewSchema: (
+    raw: Record<string, unknown>,
+  ) => DrawingPreparedSchemaResult;
+  svgToPngBlob: (
+    svg: string,
+    options?: { scale?: number; backgroundColor?: string },
+  ) => Promise<Blob | null>;
+}
+
+export interface DrawingDesignerElementLike {
+  viewSchema?: Record<string, unknown> | null;
+  modelElements?: unknown[];
+  config?: unknown;
+  style?: CSSStyleDeclaration;
+  shadowRoot?: ShadowRoot | null;
+  updateComplete?: Promise<unknown>;
+  addEventListener?: (
+    type: string,
+    listener: (event: Event) => void,
+  ) => void;
+  removeEventListener?: (
+    type: string,
+    listener: (event: Event) => void,
+  ) => void;
+  toSvg?: (options?: { preserveDimensions?: boolean }) => Promise<string>;
+  setTheme?: (theme: { mode: string }) => void;
+  hasUnsavedChanges?: boolean;
+  remove?: () => void;
+}
+
+export interface DrawingBundle {
+  [key: string]: unknown;
+  schema_json: string;
+  view_schema: Record<string, unknown>;
+  preview_svg: string;
+  preview_png_base64?: string;
+  width_px: number;
+  height_px: number;
+  title?: string;
+}
+
+export interface DrawingBundleFlushPayload {
+  kind: "drawing_bundle";
+  drawing_bundle: DrawingBundle;
+}
+
+const MAX_DIMENSION_PX = 16384;
+const DEFAULT_WIDTH_PX = 800;
+const DEFAULT_HEIGHT_PX = 600;
+
+/** Clamp PNG export scale so large canvases stay within the server byte cap. */
+export function computePngExportScale(
+  widthPx: number,
+  heightPx: number,
+): number {
+  const maxDim = Math.max(widthPx, heightPx, 1);
+  return Math.min(2, 2400 / maxDim);
+}
+
+/** Parse SVG viewBox/width/height into clamped pixel dimensions. */
+export function parseSvgDimensions(svgText: string): {
+  widthPx: number;
+  heightPx: number;
+} {
+  const clampDim = (val: number, fallback: number): number => {
+    if (!Number.isFinite(val) || val <= 0) return fallback;
+    return Math.min(MAX_DIMENSION_PX, Math.max(1, Math.round(val)));
+  };
+  const viewBoxMatch =
+    /<svg\b[^>]*\bviewBox\s*=\s*["']\s*([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)\s*["']/i.exec(
+      svgText,
+    );
+  if (viewBoxMatch) {
+    const w = Number.parseFloat(viewBoxMatch[3]);
+    const h = Number.parseFloat(viewBoxMatch[4]);
+    if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+      return {
+        widthPx: clampDim(w, DEFAULT_WIDTH_PX),
+        heightPx: clampDim(h, DEFAULT_HEIGHT_PX),
+      };
+    }
+  }
+  const widthMatch = /<svg\b[^>]*\bwidth\s*=\s*["']\s*([\d.]+)/i.exec(svgText);
+  const heightMatch = /<svg\b[^>]*\bheight\s*=\s*["']\s*([\d.]+)/i.exec(
+    svgText,
+  );
+  const w = widthMatch ? Number.parseFloat(widthMatch[1]) : NaN;
+  const h = heightMatch ? Number.parseFloat(heightMatch[1]) : NaN;
+  return {
+    widthPx: clampDim(w, DEFAULT_WIDTH_PX),
+    heightPx: clampDim(h, DEFAULT_HEIGHT_PX),
+  };
+}
+
+/** Controlled designer configuration shared by standalone and modal editors. */
+export function buildDesignerConfig(themeMode: "light" | "dark" | string) {
+  return {
+    initialViewport: { fit: "content" as const, maxScale: 1 },
+    theme: { mode: themeMode === "dark" ? "dark" : "light" },
+    features: {
+      saveCommand: false,
+      modeSwitch: false,
+      themeToggle: false,
+      decorationPalette: true,
+      inspector: true,
+      contextualToolbar: true,
+      undoRedo: true,
+      svgExport: false,
+      pngExport: false,
+      schemaExport: false,
+      sourceEditor: true,
+      svgImport: true,
+      minimap: true,
+    },
+  };
+}
+
+/** Parse a ViewSchema JSON string into an object, returning null when invalid. */
+export function parseDrawingSchemaJson(
+  raw: string | null | undefined,
+): Record<string, unknown> | null {
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export async function prepareDrawingBundle(
+  element: DrawingDesignerElementLike,
+  mod: DrawingDesignerModuleLike,
+  options: { title?: string; warn?: (message: string, error: unknown) => void } = {},
+): Promise<DrawingBundleFlushPayload> {
+  const rawSchema =
+    (element.viewSchema && typeof element.viewSchema === "object"
+      ? element.viewSchema
+      : null) ?? mod.createEmptyViewSchema();
+  const prepared = mod.prepareViewSchema(rawSchema);
+  if (!prepared.ok) {
+    const message =
+      prepared.error?.message || "画板 ViewSchema 校验失败";
+    throw new Error(message);
+  }
+  if (typeof element.toSvg !== "function") {
+    throw new Error("画板设计器尚未就绪");
+  }
+  const schemaJson = JSON.stringify(prepared.schema);
+  const svg = await element.toSvg({ preserveDimensions: true });
+  if (!svg || !svg.trim()) {
+    throw new Error("画板 SVG 快照为空");
+  }
+  const { widthPx, heightPx } = parseSvgDimensions(svg);
+  let pngBase64: string | undefined;
+  try {
+    const pngBlob = await mod.svgToPngBlob(svg, {
+      scale: computePngExportScale(widthPx, heightPx),
+      backgroundColor: "#ffffff",
+    });
+    if (pngBlob && pngBlob.size > 0) {
+      pngBase64 = await blobToBase64(pngBlob);
+    }
+  } catch (pngErr) {
+    const warn = options.warn ?? ((msg: string, err: unknown) => console.warn(msg, err));
+    warn("Drawing: PNG rasterization degraded:", pngErr);
+  }
+  const title = options.title?.trim();
+  return {
+    kind: "drawing_bundle",
+    drawing_bundle: {
+      schema_json: schemaJson,
+      view_schema: prepared.schema,
+      preview_svg: svg,
+      ...(pngBase64 ? { preview_png_base64: pngBase64 } : {}),
+      width_px: widthPx,
+      height_px: heightPx,
+      ...(title ? { title } : {}),
+    },
+  };
+}
