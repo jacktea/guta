@@ -57,10 +57,12 @@ func (v *Vault) ScanAssetReferences(ctx context.Context) (AssetReferenceScan, er
 		return scan, err
 	}
 	for _, n := range all {
-		if n == nil || n.Kdoc == nil {
+		if n == nil {
 			continue
 		}
-		for _, assetID := range kdoc.ExtractIndex(n.Kdoc).AssetIDs {
+		// Unified reference contract: KDoc body, Blob, previews, annotations
+		// sidecar, embedded drawings, and native Markdown asset links.
+		for _, assetID := range n.ReferencedAssetIDs() {
 			if sha, nerr := NormalizeAssetSHA256(assetID); nerr == nil {
 				scan.Referenced[sha] = true
 			}

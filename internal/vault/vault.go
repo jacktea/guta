@@ -387,6 +387,10 @@ func (v *Vault) AssetsDir() string { return filepath.Join(v.root, AssetsDirName)
 // RuntimeDir returns the local-only runtime directory path (.vault).
 func (v *Vault) RuntimeDir() string { return filepath.Join(v.root, RuntimeDirName) }
 
+// TempDir returns the local-only scratch directory under .vault/tmp, on the
+// same filesystem as assets/ so temp files can be atomically renamed into place.
+func (v *Vault) TempDir() string { return v.tempDir() }
+
 // IndexDB returns the local FTS/index database handle.
 func (v *Vault) IndexDB() *IndexDB { return v.index }
 

@@ -135,11 +135,26 @@ func (v *Vault) ImportAsset(ctx context.Context, ext string, data []byte) (*Asse
 // while computing SHA-256, then atomically renames into assets/ with any safe
 // extension (^[a-z0-9]{1,12}$).
 func (v *Vault) ImportAssetFromReader(ctx context.Context, ext string, r io.Reader) (*AssetRecord, error) {
+	return v.importAssetReader(ctx, ext, "", r)
+}
+
+// ImportVerifiedAssetFromReader streams remote asset bytes from r into a temp
+// file, verifies the SHA-256 digest equals expectedSHA, and only then atomically
+// renames it into assets/. On mismatch or cancellation no partial asset is left.
+func (v *Vault) ImportVerifiedAssetFromReader(ctx context.Context, ext, expectedSHA string, r io.Reader) (*AssetRecord, error) {
+	sha, err := NormalizeAssetSHA256(expectedSHA)
+	if err != nil {
+		return nil, err
+	}
+	return v.importAssetReader(ctx, ext, sha, r)
+}
+
+func (v *Vault) importAssetReader(ctx context.Context, ext, expectedSHA string, r io.Reader) (*AssetRecord, error) {
 	safeExt, ok := normalizeAssetExtension(ext)
 	if !ok {
 		return nil, fmt.Errorf("%w: unsupported asset extension %q", ErrInvalidAsset, ext)
 	}
-	return v.storeAssetFromReader(ctx, r, func(sniff []byte) (string, string, error) {
+	return v.storeAssetFromReaderExpected(ctx, r, expectedSHA, func(sniff []byte) (string, string, error) {
 		mediaType := inferMediaTypeForExtension(safeExt)
 		if mediaType == "" && len(sniff) > 0 {
 			mediaType = normalizeMediaType(http.DetectContentType(sniff))
