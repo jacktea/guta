@@ -10,16 +10,20 @@ import (
 
 // ResolvedNodeInput carries the merged outer metadata and body persisted when
 // resolving a sync conflict. Kdoc nil keeps the current body for KDoc documents;
-// Blob nil keeps the current blob for non-KDoc documents.
+// Blob nil keeps the current blob for non-KDoc documents; AnnotationsAssetID
+// nil keeps the current PDF annotations sidecar reference.
 type ResolvedNodeInput struct {
-	Title          string
-	ParentID       *string
-	SortOrder      int64
-	Tags           []string
-	DeletedAt      *time.Time
-	DeletedBatchID *string
-	Kdoc           map[string]any
-	Blob           *NodeBlob
+	Title              string
+	ParentID           *string
+	SortOrder          int64
+	Tags               []string
+	DeletedAt          *time.Time
+	DeletedBatchID     *string
+	Kdoc               map[string]any
+	Blob               *NodeBlob
+	AnnotationsAssetID *string
+	PreviewSVGAssetID  *string
+	PreviewPNGAssetID  *string
 }
 
 // ApplyResolvedNode atomically persists a merged node envelope with rev
@@ -101,6 +105,27 @@ func (v *Vault) ApplyResolvedNode(ctx context.Context, id string, in ResolvedNod
 			normalizedBlob, berr := cloneAndNormalizeBlob(blob, false)
 			if berr != nil {
 				return nil, berr
+			}
+			if in.AnnotationsAssetID != nil {
+				annID, aerr := normalizeOptionalAssetID(*in.AnnotationsAssetID, false)
+				if aerr != nil {
+					return nil, aerr
+				}
+				node.AnnotationsAssetID = annID
+			}
+			if in.PreviewSVGAssetID != nil {
+				svgID, serr := normalizeOptionalAssetID(*in.PreviewSVGAssetID, false)
+				if serr != nil {
+					return nil, serr
+				}
+				node.PreviewSVGAssetID = svgID
+			}
+			if in.PreviewPNGAssetID != nil {
+				pngID, perr := normalizeOptionalAssetID(*in.PreviewPNGAssetID, false)
+				if perr != nil {
+					return nil, perr
+				}
+				node.PreviewPNGAssetID = pngID
 			}
 			node.Kdoc = nil
 			node.Blob = normalizedBlob

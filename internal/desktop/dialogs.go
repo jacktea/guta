@@ -215,6 +215,10 @@ func settingsDialogView(st *ShellState) {
 									ui.PrimaryButton(t.WebDAVSaveBtn).OnClick(st.SaveWebDAVFromUI)
 									ui.Button(t.WebDAVConfirmBtn).OnClick(st.ConfirmWebDAVBindFromUI)
 								})
+								ui.Toggle(st.SyncAllOffline, t.SyncAllOfflineToggle).OnChange(func() {
+									st.SetSyncAllOfflineFromUI(st.SyncAllOffline.Peek())
+								})
+								ui.Text(t.SyncAllOfflineHint).Style(fieldHintSt)
 								ui.Text(st.SyncStatusLabel).Style(fieldHintSt)
 
 							case SettingsTabExport:
@@ -381,6 +385,17 @@ func conflictMergeDialogView(st *ShellState) {
 						})
 					})
 				}
+				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+					ui.Button(t.KeepLocal).Style(compactChipSt).OnClick(func() {
+						st.ResolveConflictActionFromUI(string(app.ConflictActionKeepLocal))
+					})
+					ui.Button(t.TakeRemote).Style(compactChipSt).OnClick(func() {
+						st.ResolveConflictActionFromUI(string(app.ConflictActionTakeRemote))
+					})
+					ui.Button(t.SaveAsCopy).Style(compactChipSt).OnClick(func() {
+						st.ResolveConflictActionFromUI(string(app.ConflictActionSaveAsCopy))
+					})
+				})
 				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 					ui.PrimaryButton(t.ConfirmMerge).OnClick(st.ConfirmConflictMergeFromUI)
 					ui.Button(t.Cancel).OnClick(st.CancelConflictMergeFromUI)

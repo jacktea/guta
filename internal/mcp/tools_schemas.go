@@ -33,7 +33,7 @@ func stringArrayProp(desc string) map[string]any {
 func toolVaultListTreeDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolVaultListTree,
-		Description: "List lightweight vault node metadata (id, kind, title, parent_id, tags, rev, deleted) without document bodies. Optionally filter by parent_id, tag, or include_deleted.",
+		Description: "List lightweight vault node metadata (id, kind, doc_type, mime_type, byte_size, asset_ready, title, parent_id, tags, rev, deleted, anchors) without document bodies. Optionally filter by parent_id, tag, or include_deleted.",
 		InputSchema: objSchema(map[string]any{
 			"parent_id":       map[string]any{"type": []string{"string", "null"}, "description": "Parent node id; empty/null lists root nodes; omit to list all nodes."},
 			"tag":             stringProp("Only return nodes with this tag."),
@@ -45,7 +45,7 @@ func toolVaultListTreeDef() ToolDefinition {
 func toolVaultSearchDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolVaultSearch,
-		Description: "Search the vault's block-level Chinese/English FTS5 index. Returns document hits with highlighted snippet and block_id/top_level_block_id for precise reads.",
+		Description: "Search the vault's unified sharded Chinese/English FTS5 index across all document types. Returns document hits with doc_type/mime_type/byte_size/asset_ready plus highlighted snippet, block_id, anchor/anchors (sec_N, page_N, slide_N, drawing_text, pdf_comment_<id>).",
 		InputSchema: objSchema(map[string]any{
 			"query": stringProp("Search query (Chinese or English)."),
 			"tags":  stringArrayProp("Optional tag filters (all must match)."),
@@ -67,15 +67,17 @@ func toolDocGetLinksDef() ToolDefinition {
 func toolDocReadDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolDocRead,
-		Description: "Read a document with its current rev. Formats: markdown_annotated (default; includes <!-- id=<block_id> --> anchors and kdoc://doc/<id> links), outline (headings), or kdoc_json. Optional block_ids uses BlockIDFilter for partial reads.",
+		Description: "Read a document with its current rev, dispatched by doc_type. kdoc: markdown_annotated (default), outline, or kdoc_json. markdown: raw markdown/text (default), sections, or outline; block_ids slices sec_N sections. drawing: extracted text plus optional view_schema_json. file: indexed shard text supporting block_ids and page_range partial reads.",
 		InputSchema: objSchema(map[string]any{
 			"doc_id": stringProp("Document node id."),
 			"format": map[string]any{
 				"type":        "string",
-				"enum":        []string{"markdown_annotated", "outline", "kdoc_json"},
-				"description": "Output format (default markdown_annotated).",
+				"enum":        []string{"markdown_annotated", "outline", "kdoc_json", "markdown", "raw", "text", "sections", "view_schema_json"},
+				"description": "Output format; valid values depend on doc_type (kdoc default markdown_annotated).",
 			},
-			"block_ids": stringArrayProp("Optional block id filter for partial reads."),
+			"block_ids":           stringArrayProp("Optional block id/anchor filter for partial reads."),
+			"page_range":          map[string]any{"type": []string{"array", "string"}, "description": "Optional inclusive page range [start,end] or \"start-end\" for file PDF partial reads."},
+			"include_view_schema": boolProp("For drawing nodes: include view_schema_json in the response."),
 		}, "doc_id"),
 	}
 }
@@ -83,13 +85,14 @@ func toolDocReadDef() ToolDefinition {
 func toolDocCreateDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolDocCreate,
-		Description: "Create a new document or folder directly without stealing UI focus. Provide markdown (parsed and KDoc-validated) or kdoc JSON; documents default to an empty KDoc document. Folders cannot have content.",
+		Description: "Create a new document or folder directly without stealing UI focus. doc_type defaults to kdoc: markdown is parsed and KDoc-validated or kdoc JSON is stored inline. doc_type=markdown stores the raw markdown source bytes as a native Markdown blob asset. Folders cannot have content.",
 		InputSchema: objSchema(map[string]any{
 			"title":     stringProp("Node title (non-empty)."),
 			"kind":      map[string]any{"type": "string", "enum": []string{"document", "folder"}, "description": "Node kind (default document)."},
+			"doc_type":  map[string]any{"type": "string", "enum": []string{"kdoc", "markdown"}, "description": "Document type (default kdoc)."},
 			"parent_id": map[string]any{"type": []string{"string", "null"}, "description": "Optional parent node id (null/empty for root)."},
-			"markdown":  stringProp("Optional Markdown body to parse into KDoc V1."),
-			"kdoc":      map[string]any{"type": "object", "description": "Optional KDoc V1 JSON object."},
+			"markdown":  stringProp("Markdown source: parsed into KDoc when doc_type=kdoc, stored verbatim as text blob when doc_type=markdown."),
+			"kdoc":      map[string]any{"type": "object", "description": "Optional KDoc V1 JSON object (kdoc only)."},
 			"tags":      stringArrayProp("Optional tags."),
 		}, "title"),
 	}
@@ -131,13 +134,26 @@ func toolDocPatchBlocksDef() ToolDefinition {
 	}
 	return ToolDefinition{
 		Name:        ToolDocPatchBlocks,
-		Description: "Atomically patch blocks (insert_after/insert_before/replace/delete/move) with optimistic base_rev locking. Default mode=propose persists a reviewable proposal; mode=apply persists directly and hot-updates the active editor with addToHistory so Cmd+Z undoes it. Protected structural shell errors return enclosing_block_id/type and self_heal hints.",
+		Description: "Atomically patch blocks (insert_after/insert_before/replace/delete/move) on kdoc documents only with optimistic base_rev locking. Non-kdoc document types return capability_unsupported. Default mode=propose persists a reviewable proposal; mode=apply persists directly and hot-updates the active editor.",
 		InputSchema: objSchema(map[string]any{
 			"doc_id":   stringProp("Document node id."),
 			"base_rev": intProp("Expected current document rev for optimistic locking."),
 			"ops":      opsSchema,
 			"mode":     map[string]any{"type": "string", "enum": []string{"propose", "apply"}, "description": "propose (default) or apply."},
 		}, "doc_id", "base_rev", "ops"),
+	}
+}
+
+func toolDocUpdateTextDef() ToolDefinition {
+	return ToolDefinition{
+		Name:        ToolDocUpdateText,
+		Description: "Replace the raw Markdown text of a markdown document with optimistic base_rev locking. Default mode=propose stages a reviewable text proposal (stale base_rev requires merged_text resolution); mode=apply writes the new text asset directly and bumps rev. Non-markdown document types return capability_unsupported.",
+		InputSchema: objSchema(map[string]any{
+			"doc_id":   stringProp("Markdown document node id."),
+			"base_rev": intProp("Expected current document rev for optimistic locking."),
+			"text":     stringProp("Replacement raw Markdown text (may be empty)."),
+			"mode":     map[string]any{"type": "string", "enum": []string{"propose", "apply"}, "description": "propose (default) or apply."},
+		}, "doc_id", "base_rev", "text"),
 	}
 }
 
@@ -159,7 +175,8 @@ func toolProposalResolveDef() ToolDefinition {
 			"proposal_id":  stringProp("Proposal id."),
 			"action":       map[string]any{"type": "string", "enum": []string{"accept", "reject"}},
 			"merged_kdoc":  map[string]any{"type": "object", "description": "Optional manually merged KDoc V1 (validated before persist)."},
-			"expected_rev": intProp("Optional expected current rev guard when applying merged_kdoc."),
+			"merged_text":  stringProp("Optional manually merged raw Markdown text for stale text proposals."),
+			"expected_rev": intProp("Optional expected current rev guard when applying merged_kdoc or merged_text."),
 		}, "proposal_id", "action"),
 	}
 }

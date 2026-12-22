@@ -325,17 +325,10 @@ func nodeAssetReady(v *vault.Vault, node *vault.Node) bool {
 	if node.Blob == nil || strings.TrimSpace(node.Blob.AssetID) == "" {
 		return false
 	}
-	if v == nil {
-		return false
+	if v != nil {
+		return v.NodeAssetReady(node)
 	}
-	rec, err := v.GetAssetRecord(context.Background(), node.Blob.AssetID)
-	if err != nil {
-		return false
-	}
-	if rec.SHA256 == "" {
-		return false
-	}
-	return true
+	return false
 }
 
 func tabMetaForNode(v *vault.Vault, node *vault.Node) tabDocumentMeta {
@@ -345,14 +338,10 @@ func tabMetaForNode(v *vault.Vault, node *vault.Node) tabDocumentMeta {
 	docType := string(node.EffectiveDocType())
 	meta := tabDocumentMeta{
 		DocType:    docType,
+		MimeType:   vault.NodeMimeType(node),
 		AssetReady: nodeAssetReady(v, node),
 	}
-	if docType == string(vault.DocTypeKDoc) {
-		meta.MimeType = "application/json"
-		return meta
-	}
 	if node.Blob != nil {
-		meta.MimeType = node.Blob.MimeType
 		meta.Filename = node.Blob.Filename
 		meta.BlobAssetID = node.Blob.AssetID
 	}
@@ -1484,9 +1473,6 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	docType := meta.DocType
 	if docType == "" {
 		docType = string(vault.DocTypeKDoc)
-	}
-	if node.EffectiveDocType() == vault.DocTypeKDoc {
-		meta.MimeType = "application/json"
 	}
 	blobAssetID := ""
 	blobURL := ""

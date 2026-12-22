@@ -15,30 +15,40 @@ import (
 // ConflictMergePayload is pushed into the reused WebView diff view when a
 // content conflict is opened (left=local working copy, right=staged remote).
 type ConflictMergePayload struct {
-	ConflictID       string                  `json:"conflict_id"`
-	NodeID           string                  `json:"node_id"`
-	Kind             string                  `json:"kind"`
-	LocalLabel       string                  `json:"local_label"`
-	RemoteLabel      string                  `json:"remote_label"`
-	Local            *vault.Node             `json:"local,omitempty"`
-	Remote           *vault.Node             `json:"remote,omitempty"`
-	MetadataDefaults app.MetadataMergeChoice `json:"metadata_defaults"`
+	ConflictID       string                      `json:"conflict_id"`
+	NodeID           string                      `json:"node_id"`
+	Kind             string                      `json:"kind"`
+	DocType          string                      `json:"doc_type,omitempty"`
+	Tier             string                      `json:"tier,omitempty"`
+	LocalLabel       string                      `json:"local_label"`
+	RemoteLabel      string                      `json:"remote_label"`
+	Local            *vault.Node                 `json:"local,omitempty"`
+	Remote           *vault.Node                 `json:"remote,omitempty"`
+	MetadataDefaults app.MetadataMergeChoice     `json:"metadata_defaults"`
+	Markdown         *app.MarkdownConflictDetail `json:"markdown,omitempty"`
+	Drawing          *app.DrawingConflictDetail  `json:"drawing,omitempty"`
+	File             *app.FileConflictDetail     `json:"file,omitempty"`
 }
 
 // ConflictMergePanel is the native metadata merge panel model.
 type ConflictMergePanel struct {
-	ConflictID      string                  `json:"conflict_id"`
-	NodeID          string                  `json:"node_id"`
-	NodeTitle       string                  `json:"node_title"`
-	Kind            string                  `json:"kind"`
-	Local           *vault.Node             `json:"local,omitempty"`
-	Remote          *vault.Node             `json:"remote,omitempty"`
-	Choice          app.MetadataMergeChoice `json:"choice"`
-	MetadataOnly    bool                    `json:"metadata_only"`
-	ContentConflict bool                    `json:"content_conflict"`
-	RemoteDeleted   bool                    `json:"remote_deleted"`
-	DiffActive      bool                    `json:"diff_active"`
-	Error           string                  `json:"error,omitempty"`
+	ConflictID      string                      `json:"conflict_id"`
+	NodeID          string                      `json:"node_id"`
+	NodeTitle       string                      `json:"node_title"`
+	Kind            string                      `json:"kind"`
+	DocType         string                      `json:"doc_type,omitempty"`
+	Tier            string                      `json:"tier,omitempty"`
+	Local           *vault.Node                 `json:"local,omitempty"`
+	Remote          *vault.Node                 `json:"remote,omitempty"`
+	Choice          app.MetadataMergeChoice     `json:"choice"`
+	Markdown        *app.MarkdownConflictDetail `json:"markdown,omitempty"`
+	Drawing         *app.DrawingConflictDetail  `json:"drawing,omitempty"`
+	File            *app.FileConflictDetail     `json:"file,omitempty"`
+	MetadataOnly    bool                        `json:"metadata_only"`
+	ContentConflict bool                        `json:"content_conflict"`
+	RemoteDeleted   bool                        `json:"remote_deleted"`
+	DiffActive      bool                        `json:"diff_active"`
+	Error           string                      `json:"error,omitempty"`
 }
 
 type conflictMergeSession struct {
@@ -79,9 +89,14 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 		NodeID:          detail.Conflict.NodeID,
 		NodeTitle:       title,
 		Kind:            string(detail.Conflict.Kind),
+		DocType:         string(detail.DocType),
+		Tier:            string(detail.Tier),
 		Local:           detail.Local,
 		Remote:          detail.Remote,
 		Choice:          choice,
+		Markdown:        detail.Markdown,
+		Drawing:         detail.Drawing,
+		File:            detail.File,
 		MetadataOnly:    detail.MetadataOnly,
 		ContentConflict: contentDiff,
 		RemoteDeleted:   detail.Conflict.RemoteDeleted || detail.Remote == nil,
@@ -91,16 +106,21 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 	st.conflictMerge = sess
 	st.conflictMergeMu.Unlock()
 
-	if contentDiff {
+	if contentDiff && detail.DocType == vault.DocTypeKDoc {
 		payload := ConflictMergePayload{
 			ConflictID:       detail.Conflict.ID,
 			NodeID:           detail.Conflict.NodeID,
 			Kind:             string(detail.Conflict.Kind),
+			DocType:          string(detail.DocType),
+			Tier:             string(detail.Tier),
 			LocalLabel:       "本地 (Local)",
 			RemoteLabel:      "远端 (Remote)",
 			Local:            detail.Local,
 			Remote:           detail.Remote,
 			MetadataDefaults: choice,
+			Markdown:         detail.Markdown,
+			Drawing:          detail.Drawing,
+			File:             detail.File,
 		}
 		rt := st.EditorRuntime()
 		if rt != nil {
@@ -271,6 +291,64 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 	return node, nil
 }
 
+// ResolveConflictAction applies a common resolution action (keep_local /
+// take_remote / save_as_copy) to the open conflict panel.
+func (st *ShellState) ResolveConflictAction(ctx context.Context, action app.ConflictResolveAction) (*vault.Node, error) {
+	if st == nil || st.app == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	st.conflictMergeMu.Lock()
+	sess := st.conflictMerge
+	var conflictID string
+	var choice app.MetadataMergeChoice
+	var diffActive bool
+	if sess != nil {
+		conflictID = sess.panel.ConflictID
+		choice = sess.panel.Choice
+		diffActive = sess.diffActive
+	}
+	st.conflictMergeMu.Unlock()
+	if conflictID == "" {
+		return nil, errors.New("desktop: no open conflict merge panel")
+	}
+	node, err := st.app.ResolveConflict(ctx, app.ConflictResolveRequest{
+		ConflictID: conflictID,
+		Action:     action,
+		Metadata:   choice,
+	})
+	if err != nil {
+		if sess != nil {
+			p := sess.panel
+			st.setConflictMergeError(&p, err)
+		} else {
+			st.setStatusError(err)
+		}
+		return nil, err
+	}
+	st.conflictMergeMu.Lock()
+	st.conflictMerge = nil
+	st.conflictMergeMu.Unlock()
+	st.publish(func() {
+		st.ConflictMergePanel.Set(nil)
+		st.ConflictMergeOpen.Set(false)
+	})
+	if diffActive {
+		_ = st.applyActiveRuntime(ctx)
+	}
+	_ = st.refresh(ctx, "", "Conflict resolved")
+	_ = st.refreshSyncState(ctx)
+	return node, nil
+}
+
+// ResolveConflictActionFromUI applies a resolution action from the native UI.
+func (st *ShellState) ResolveConflictActionFromUI(action string) {
+	go func() {
+		if _, err := st.ResolveConflictAction(context.Background(), app.ConflictResolveAction(action)); err == nil {
+			_, _ = st.SyncNow(context.Background())
+		}
+	}()
+}
+
 // AcceptRemoteDeleteConflict resolves a remote_deleted conflict by deleting the
 // local node copy (matching the remote physical deletion).
 func (st *ShellState) AcceptRemoteDeleteConflict(ctx context.Context) error {
@@ -400,6 +478,25 @@ func (b *HostBridge) AcceptRemoteDeleteConflict(ctx context.Context) error {
 		return errors.New("desktop: missing shell state")
 	}
 	return b.state.AcceptRemoteDeleteConflict(ctx)
+}
+
+// ResolveConflictAction resolves a conflict with a common keep_local /
+// take_remote / save_as_copy action via the app facade.
+func (b *HostBridge) ResolveConflictAction(ctx context.Context, conflictID, action string) (NodeInfo, error) {
+	if b == nil || b.state == nil || b.state.app == nil {
+		return NodeInfo{}, errors.New("desktop: missing shell state")
+	}
+	node, err := b.state.app.ResolveConflict(ctx, app.ConflictResolveRequest{
+		ConflictID: conflictID,
+		Action:     app.ConflictResolveAction(action),
+	})
+	if err != nil {
+		return NodeInfo{}, err
+	}
+	if node == nil {
+		return NodeInfo{}, nil
+	}
+	return nodeInfoFromNode(node), nil
 }
 
 // ResolveConflict resolves a conflict directly via the app facade (MCP surface).

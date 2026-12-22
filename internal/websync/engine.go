@@ -10,10 +10,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
 	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
 )
@@ -82,6 +80,7 @@ type Result struct {
 	Purged          int           `json:"purged,omitempty"`
 	PseudoConflicts int           `json:"pseudo_conflicts"`
 	AssetsUploaded  int           `json:"assets_uploaded"`
+	AssetsDeferred  int           `json:"assets_deferred,omitempty"`
 	Duration        time.Duration `json:"duration"`
 	Status          Status        `json:"status"`
 }
@@ -136,8 +135,13 @@ type Options struct {
 	Guard         HostGuard
 	Refresher     HotRefresher
 	ConfigPath    string
-	OnEvent       func(Event)
-	OnStatus      func(Status)
+	// LazyAssetThresholdBytes overrides the default 5 MiB Lazy Asset Fetch
+	// hot-pull threshold when > 0.
+	LazyAssetThresholdBytes int64
+	// SyncAllOffline enables pulling all large offline copies automatically.
+	SyncAllOffline bool
+	OnEvent        func(Event)
+	OnStatus       func(Status)
 }
 
 type syncCall struct {
@@ -165,8 +169,10 @@ type Engine struct {
 	hasConfig       bool
 	client          *Client
 	assetsEnsured   map[string]bool
-	remoteAssetDirs map[string]map[string]string
+	remoteAssetDirs map[string]map[string]remoteAssetEntry
 	status          Status
+	lazyThreshold   int64
+	syncAllOffline  bool
 
 	listenersMu     sync.Mutex
 	eventListeners  []func(Event)
@@ -222,6 +228,11 @@ func NewEngine(opts Options) (*Engine, error) {
 	if strings.TrimSpace(cfgPath) == "" {
 		cfgPath = DefaultConfigPath(opts.Vault)
 	}
+	explicitLazy := opts.LazyAssetThresholdBytes > 0
+	lazyThreshold := opts.LazyAssetThresholdBytes
+	if lazyThreshold <= 0 {
+		lazyThreshold = DefaultLazyAssetThreshold
+	}
 	e := &Engine{
 		vault:           opts.Vault,
 		secretStore:     store,
@@ -235,8 +246,10 @@ func NewEngine(opts Options) (*Engine, error) {
 		configStore:     NewConfigStore(cfgPath),
 		conflicts:       NewConflictStore(opts.Vault.Root(), cipher),
 		assetsEnsured:   make(map[string]bool),
-		remoteAssetDirs: make(map[string]map[string]string),
+		remoteAssetDirs: make(map[string]map[string]remoteAssetEntry),
 		status:          Status{State: "unconfigured"},
+		lazyThreshold:   lazyThreshold,
+		syncAllOffline:  opts.SyncAllOffline,
 	}
 	if opts.OnEvent != nil {
 		e.eventListeners = append(e.eventListeners, opts.OnEvent)
@@ -246,22 +259,30 @@ func NewEngine(opts Options) (*Engine, error) {
 	}
 	if cfg, ok, err := e.configStore.Load(); err != nil {
 		return nil, err
-	} else if ok && cfg.RemoteURL != "" && (cfg.VaultID == "" || cfg.VaultID == opts.Vault.Meta().VaultID) {
-		e.config = cfg
-		e.hasConfig = true
-		if cfg.DebounceMillis > 0 && !explicitDebounce {
-			e.debounceDelay = time.Duration(cfg.DebounceMillis) * time.Millisecond
+	} else if ok && (cfg.VaultID == "" || cfg.VaultID == opts.Vault.Meta().VaultID) {
+		if cfg.LazyAssetThresholdBytes > 0 && !explicitLazy {
+			e.lazyThreshold = cfg.LazyAssetThresholdBytes
 		}
-		if cfg.PollIntervalMillis > 0 && !explicitPoll {
-			e.pollInterval = time.Duration(cfg.PollIntervalMillis) * time.Millisecond
+		if cfg.SyncAllOffline {
+			e.syncAllOffline = true
 		}
-		pending := e.conflicts.PendingCount()
-		e.status = Status{
-			Configured: true,
-			Bound:      cfg.Bound,
-			State:      initialSyncState(pending),
-			RemoteURL:  cfg.RemoteURL,
-			Conflicts:  pending,
+		if cfg.RemoteURL != "" {
+			e.config = cfg
+			e.hasConfig = true
+			if cfg.DebounceMillis > 0 && !explicitDebounce {
+				e.debounceDelay = time.Duration(cfg.DebounceMillis) * time.Millisecond
+			}
+			if cfg.PollIntervalMillis > 0 && !explicitPoll {
+				e.pollInterval = time.Duration(cfg.PollIntervalMillis) * time.Millisecond
+			}
+			pending := e.conflicts.PendingCount()
+			e.status = Status{
+				Configured: true,
+				Bound:      cfg.Bound,
+				State:      initialSyncState(pending),
+				RemoteURL:  cfg.RemoteURL,
+				Conflicts:  pending,
+			}
 		}
 	}
 	e.unsub = opts.Vault.OnNodeChanged(func(nodeID string) {
@@ -545,7 +566,7 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 	startEpoch := e.debounceEpoch
 	e.debounceMu.Unlock()
 	e.mu.Lock()
-	e.remoteAssetDirs = make(map[string]map[string]string)
+	e.remoteAssetDirs = make(map[string]map[string]remoteAssetEntry)
 	e.mu.Unlock()
 	cfg, ok := e.Config()
 	if !ok || strings.TrimSpace(cfg.RemoteURL) == "" {
@@ -740,6 +761,7 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 			RemoteETag:        etag,
 			RemoteDeleted:     remoteDeleted,
 		}
+		rec.Kind = decorateConflict(&rec, localNode, remoteNode, kind)
 		var remoteBytes []byte
 		if remoteNode != nil {
 			if canonical, cerr := vault.CanonicalEnvelopeJSON(remoteNode); cerr == nil {
@@ -902,7 +924,11 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 					}
 					continue
 				}
-				e.downloadReferencedAssets(ctx, client, remoteNode)
+				deferred, derr := e.downloadReferencedAssets(ctx, client, remoteNode)
+				res.AssetsDeferred += deferred
+				if derr != nil {
+					appendErr(derr)
+				}
 				if werr := e.vault.WriteRemoteNode(ctx, remoteNode, etag, &mod); werr != nil {
 					appendErr(werr)
 					continue
@@ -993,7 +1019,11 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 				}
 				continue
 			}
-			e.downloadReferencedAssets(ctx, client, remoteNode)
+			deferred, derr := e.downloadReferencedAssets(ctx, client, remoteNode)
+			res.AssetsDeferred += deferred
+			if derr != nil {
+				appendErr(derr)
+			}
 			if werr := e.vault.WriteRemoteNode(ctx, remoteNode, etag, &mod); werr != nil {
 				appendErr(werr)
 				continue
@@ -1007,6 +1037,10 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 			}
 		}
 	}
+
+	// Re-evaluate deferred remote-only assets for unchanged nodes when the
+	// Lazy Asset Fetch threshold or SyncAllOffline toggle now allows fetching.
+	e.pullPendingNodeAssets(ctx, client, local, &res, appendErr)
 
 	// Auto-purge soft-deleted nodes past retention (default 30 days) remotely and locally.
 	e.purgeExpiredTrash(ctx, client, &res, appendErr)
@@ -1255,104 +1289,6 @@ func (e *Engine) markBound(bound bool) {
 	e.updateStatus(func(s *Status) { s.Bound = bound })
 }
 
-type assetUpload struct {
-	sha  string
-	rel  string
-	ext  string
-	mime string
-}
-
-func (e *Engine) uploadReferencedAssets(ctx context.Context, client *Client, node *vault.Node) (int, error) {
-	if node == nil || node.Kdoc == nil {
-		return 0, nil
-	}
-	refs := nativepkg.InspectReferences(node.Kdoc)
-	var missing []assetUpload
-	for _, rawID := range refs.AssetIDs {
-		sha, err := vault.NormalizeAssetSHA256(rawID)
-		if err != nil {
-			continue
-		}
-		rec, err := e.vault.GetAssetRecord(ctx, sha)
-		if err != nil {
-			continue
-		}
-		rel := path.Join("assets", sha[:2], sha+"."+rec.Extension)
-		head, herr := client.Head(ctx, rel)
-		if herr != nil {
-			return 0, herr
-		}
-		if head.Exists {
-			continue
-		}
-		missing = append(missing, assetUpload{sha: sha, rel: rel, ext: rec.Extension, mime: rec.MediaType})
-	}
-	if len(missing) == 0 {
-		return 0, nil
-	}
-	if err := client.EnsureCollection(ctx, "assets"); err != nil {
-		return 0, err
-	}
-	prefixes := make(map[string]bool)
-	for _, m := range missing {
-		prefixes[path.Join("assets", m.sha[:2])] = true
-	}
-	for prefix := range prefixes {
-		if err := client.EnsureCollection(ctx, prefix); err != nil {
-			return 0, err
-		}
-	}
-	const maxWorkers = 4
-	workers := maxWorkers
-	if len(missing) < workers {
-		workers = len(missing)
-	}
-	jobs := make(chan assetUpload)
-	var uploaded int32
-	var firstErr error
-	var errMu sync.Mutex
-	var wg sync.WaitGroup
-	setErr := func(err error) {
-		if err == nil {
-			return
-		}
-		errMu.Lock()
-		if firstErr == nil {
-			firstErr = err
-		}
-		errMu.Unlock()
-	}
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for job := range jobs {
-				_, plaintext, err := e.vault.ReadAssetBytes(ctx, job.sha)
-				if err != nil {
-					setErr(fmt.Errorf("websync: read asset %s: %w", job.sha, err))
-					continue
-				}
-				sealed, err := e.cipher.Encrypt(plaintext)
-				if err != nil {
-					setErr(fmt.Errorf("websync: encrypt asset %s: %w", job.sha, err))
-					continue
-				}
-				if _, err := client.Put(ctx, job.rel, sealed, "", job.mime); err != nil {
-					setErr(fmt.Errorf("websync: upload asset %s: %w", job.sha, err))
-					continue
-				}
-				atomic.AddInt32(&uploaded, 1)
-			}
-		}()
-	}
-	for _, m := range missing {
-		jobs <- m
-	}
-	close(jobs)
-	wg.Wait()
-	return int(uploaded), firstErr
-}
-
 func (e *Engine) pushNode(ctx context.Context, client *Client, node *vault.Node, baselineETag string) (string, error) {
 	canonical, err := vault.CanonicalEnvelopeJSON(node)
 	if err != nil {
@@ -1435,72 +1371,6 @@ func (e *Engine) resolvePutETag(ctx context.Context, client *Client, rel, etag s
 		return ""
 	}
 	return head.ETag
-}
-
-func (e *Engine) downloadReferencedAssets(ctx context.Context, client *Client, node *vault.Node) {
-	if node == nil || node.Kdoc == nil {
-		return
-	}
-	refs := nativepkg.InspectReferences(node.Kdoc)
-	for _, rawID := range refs.AssetIDs {
-		sha, err := vault.NormalizeAssetSHA256(rawID)
-		if err != nil {
-			continue
-		}
-		if _, err := e.vault.GetAssetRecord(ctx, sha); err == nil {
-			continue
-		}
-		listing := e.remoteAssetDir(ctx, client, sha[:2])
-		filename, ok := listing[sha]
-		if !ok {
-			continue
-		}
-		raw, _, _, err := client.Get(ctx, path.Join("assets", sha[:2], filename))
-		if err != nil {
-			continue
-		}
-		plain, err := e.cipher.Decrypt(raw)
-		if err != nil {
-			continue
-		}
-		if vault.SumSHA256Hex(plain) != sha {
-			continue
-		}
-		ext := strings.TrimPrefix(filename, sha+".")
-		_, _ = e.vault.ImportAsset(ctx, ext, plain)
-	}
-}
-
-func (e *Engine) remoteAssetDir(ctx context.Context, client *Client, prefix string) map[string]string {
-	e.mu.Lock()
-	if cached, ok := e.remoteAssetDirs[prefix]; ok {
-		cp := cached
-		e.mu.Unlock()
-		return cp
-	}
-	e.mu.Unlock()
-	entries, err := client.Propfind(ctx, path.Join("assets", prefix)+"/", "1")
-	out := make(map[string]string)
-	if err == nil {
-		for _, entry := range entries {
-			if entry.IsCollection {
-				continue
-			}
-			name := path.Base(strings.TrimRight(entry.Path, "/"))
-			idx := strings.Index(name, ".")
-			if idx <= 0 {
-				continue
-			}
-			sha := name[:idx]
-			if _, nerr := vault.NormalizeAssetSHA256(sha); nerr == nil {
-				out[sha] = name
-			}
-		}
-	}
-	e.mu.Lock()
-	e.remoteAssetDirs[prefix] = out
-	e.mu.Unlock()
-	return out
 }
 
 // ListConflicts returns all recorded conflicts (resolved and pending).

@@ -20,6 +20,9 @@ func (v *Vault) Search(ctx context.Context, req SearchRequest) (SearchResponse, 
 	if v == nil || v.index == nil {
 		return SearchResponse{}, errors.New("vault: index is unavailable")
 	}
+	if err := v.WaitIndexing(ctx); err != nil {
+		return SearchResponse{}, err
+	}
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	return v.index.SearchIndex(ctx, req)
@@ -33,6 +36,9 @@ func (v *Vault) GetDocumentLinks(ctx context.Context, docID string) (DocumentLin
 	docID = strings.TrimSpace(docID)
 	if !IsValidNodeID(docID) {
 		return DocumentLinks{}, ErrInvalidID
+	}
+	if err := v.WaitIndexing(ctx); err != nil {
+		return DocumentLinks{}, err
 	}
 	v.mu.RLock()
 	defer v.mu.RUnlock()
@@ -209,12 +215,32 @@ func tagFilterSQL(docIDExpr string, tags []string) (string, []any) {
 	return b.String(), args
 }
 
+func (s *IndexDB) anchorsForDocLocked(ctx context.Context, docID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT block_id FROM doc_blocks WHERE doc_id = ? ORDER BY ordinal ASC, block_id ASC`, docID)
+	if err != nil {
+		return nil, fmt.Errorf("vault: query doc anchors: %w", err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var anchor string
+		if err := rows.Scan(&anchor); err != nil {
+			return nil, fmt.Errorf("vault: scan doc anchor: %w", err)
+		}
+		out = append(out, anchor)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("vault: iterate doc anchors: %w", err)
+	}
+	return out, nil
+}
+
 func (s *IndexDB) queryEmptySearch(ctx context.Context, tags []string, limit int) ([]SearchResult, error) {
 	tagClause, tagArgs := tagFilterSQL("d.doc_id", tags)
 	query := `
-SELECT d.doc_id, d.title, d.tags_json
+SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.asset_ready
 FROM indexed_docs d
-WHERE d.kind = 'document'` + tagClause + `
+WHERE 1 = 1` + tagClause + `
 ORDER BY d.sort_order ASC, d.title ASC, d.doc_id ASC
 LIMIT ?`
 	args := append(append([]any{}, tagArgs...), limit)
@@ -222,11 +248,15 @@ LIMIT ?`
 	if err != nil {
 		return nil, fmt.Errorf("vault: list searchable docs: %w", err)
 	}
-	defer rows.Close()
 	out := []SearchResult{}
 	for rows.Next() {
-		var docID, title, tagsJSON string
-		if err := rows.Scan(&docID, &title, &tagsJSON); err != nil {
+		var (
+			docID, title, tagsJSON, docType, mimeType string
+			byteSize                                  int64
+			assetReady                                int
+		)
+		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &assetReady); err != nil {
+			_ = rows.Close()
 			return nil, fmt.Errorf("vault: scan doc search row: %w", err)
 		}
 		var tagList []string
@@ -234,6 +264,10 @@ LIMIT ?`
 		out = append(out, SearchResult{
 			DocID:        docID,
 			Title:        title,
+			DocType:      docType,
+			MimeType:     mimeType,
+			ByteSize:     byteSize,
+			AssetReady:   assetReady != 0,
 			MatchType:    "title",
 			Snippet:      html.EscapeString(title),
 			PlainSnippet: title,
@@ -241,17 +275,26 @@ LIMIT ?`
 		})
 	}
 	if err := rows.Err(); err != nil {
+		_ = rows.Close()
 		return nil, fmt.Errorf("vault: iterate doc search rows: %w", err)
+	}
+	_ = rows.Close()
+	for i := range out {
+		anchors, aerr := s.anchorsForDocLocked(ctx, out[i].DocID)
+		if aerr != nil {
+			return nil, aerr
+		}
+		out[i].Anchors = anchors
 	}
 	return out, nil
 }
 
 func (s *IndexDB) queryTitleHits(ctx context.Context, ftsQuery, tagClause string, tagArgs []any, limit int, terms []string) ([]rawSearchHit, error) {
 	query := `
-SELECT d.doc_id, d.title, d.tags_json, bm25(fts_docs) AS rank
+SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.asset_ready, bm25(fts_docs) AS rank
 FROM fts_docs
 JOIN indexed_docs d ON d.doc_id = fts_docs.doc_id
-WHERE fts_docs MATCH ? AND d.kind = 'document'` + tagClause + `
+WHERE fts_docs MATCH ?` + tagClause + `
 ORDER BY rank ASC, d.doc_id ASC
 LIMIT ?`
 	args := []any{ftsQuery}
@@ -261,12 +304,16 @@ LIMIT ?`
 	if err != nil {
 		return nil, fmt.Errorf("vault: search titles: %w", err)
 	}
-	defer rows.Close()
 	out := []rawSearchHit{}
 	for rows.Next() {
-		var docID, title, tagsJSON string
-		var rank float64
-		if err := rows.Scan(&docID, &title, &tagsJSON, &rank); err != nil {
+		var (
+			docID, title, tagsJSON, docType, mimeType string
+			byteSize                                  int64
+			assetReady                                int
+			rank                                      float64
+		)
+		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &assetReady, &rank); err != nil {
+			_ = rows.Close()
 			return nil, fmt.Errorf("vault: scan title hit: %w", err)
 		}
 		var tagList []string
@@ -281,6 +328,10 @@ LIMIT ?`
 			result: SearchResult{
 				DocID:        docID,
 				Title:        title,
+				DocType:      docType,
+				MimeType:     mimeType,
+				ByteSize:     byteSize,
+				AssetReady:   assetReady != 0,
 				MatchType:    "title",
 				Snippet:      snippet,
 				PlainSnippet: plain,
@@ -290,14 +341,23 @@ LIMIT ?`
 		})
 	}
 	if err := rows.Err(); err != nil {
+		_ = rows.Close()
 		return nil, fmt.Errorf("vault: iterate title hits: %w", err)
+	}
+	_ = rows.Close()
+	for i := range out {
+		anchors, aerr := s.anchorsForDocLocked(ctx, out[i].result.DocID)
+		if aerr != nil {
+			return nil, aerr
+		}
+		out[i].result.Anchors = anchors
 	}
 	return out, nil
 }
 
 func (s *IndexDB) queryBlockHits(ctx context.Context, ftsQuery, tagClause string, tagArgs []any, limit int, terms []string) ([]rawSearchHit, error) {
 	query := `
-SELECT d.doc_id, d.title, d.tags_json,
+SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.asset_ready,
        fts_blocks.block_id, fts_blocks.top_level_block_id, fts_blocks.block_type,
        fts_blocks.heading_level, fts_blocks.ordinal, fts_blocks.text,
        bm25(fts_blocks) AS rank
@@ -317,13 +377,16 @@ LIMIT ?`
 	out := []rawSearchHit{}
 	for rows.Next() {
 		var (
-			docID, title, tagsJSON         string
-			blockID, topLevelID, blockType string
-			headingLevel, ordinal          int
-			text                           string
-			rank                           float64
+			docID, title, tagsJSON, docType, mimeType string
+			byteSize                                  int64
+			assetReady                                int
+			blockID, topLevelID, blockType            string
+			headingLevel, ordinal                     int
+			text                                      string
+			rank                                      float64
 		)
-		if err := rows.Scan(&docID, &title, &tagsJSON, &blockID, &topLevelID, &blockType, &headingLevel, &ordinal, &text, &rank); err != nil {
+		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &assetReady,
+			&blockID, &topLevelID, &blockType, &headingLevel, &ordinal, &text, &rank); err != nil {
 			return nil, fmt.Errorf("vault: scan block hit: %w", err)
 		}
 		var tagList []string
@@ -338,8 +401,14 @@ LIMIT ?`
 			result: SearchResult{
 				DocID:           docID,
 				Title:           title,
+				DocType:         docType,
+				MimeType:        mimeType,
+				ByteSize:        byteSize,
+				AssetReady:      assetReady != 0,
 				MatchType:       "block",
 				BlockID:         blockID,
+				Anchor:          blockID,
+				Anchors:         []string{blockID},
 				TopLevelBlockID: topLevelID,
 				BlockType:       blockType,
 				HeadingLevel:    headingLevel,

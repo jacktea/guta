@@ -12,7 +12,7 @@ import (
 
 // --- result helpers ---
 
-func nodeMetadata(n *vault.Node) map[string]any {
+func (ct *coreTools) nodeMetadata(n *vault.Node) map[string]any {
 	if n == nil {
 		return nil
 	}
@@ -32,9 +32,19 @@ func nodeMetadata(n *vault.Node) map[string]any {
 	if tags == nil {
 		tags = []string{}
 	}
-	return map[string]any{
+	assetReady := true
+	if ct != nil && ct.app != nil {
+		assetReady = ct.app.NodeAssetReady(n)
+	} else if n.Blob != nil {
+		assetReady = false
+	}
+	out := map[string]any{
 		"id":               n.ID,
 		"kind":             string(n.Kind),
+		"doc_type":         string(n.EffectiveDocType()),
+		"mime_type":        vault.NodeMimeType(n),
+		"byte_size":        vault.NodeByteSize(n),
+		"asset_ready":      assetReady,
 		"title":            n.Title,
 		"parent_id":        parent,
 		"sort_order":       n.SortOrder,
@@ -47,10 +57,11 @@ func nodeMetadata(n *vault.Node) map[string]any {
 		"deleted_at":       deletedAt,
 		"deleted_batch_id": deletedBatchID,
 	}
+	return out
 }
 
-func nodeToolResult(n *vault.Node) map[string]any {
-	out := nodeMetadata(n)
+func (ct *coreTools) nodeToolResult(n *vault.Node) map[string]any {
+	out := ct.nodeMetadata(n)
 	if out == nil {
 		return map[string]any{}
 	}
@@ -81,6 +92,9 @@ func proposalSummary(p *app.Proposal) map[string]any {
 	}
 	if len(p.TargetMeta) > 0 {
 		out["target_meta"] = p.TargetMeta
+	}
+	if p.TargetText != "" {
+		out["target_text"] = p.TargetText
 	}
 	if len(p.AffectedBlockIDs) > 0 {
 		out["affected_block_ids"] = p.AffectedBlockIDs
@@ -163,6 +177,13 @@ func mapAppError(err error) error {
 		}
 		return NewToolErrorWithDetails("invalid_document", verr.Error(), map[string]any{"issues": issues}, err)
 	}
+	var capErr *vault.CapabilityUnsupportedError
+	if errors.As(err, &capErr) {
+		return NewToolErrorWithDetails("capability_unsupported", capErr.Error(), map[string]any{
+			"doc_type":   string(capErr.DocType),
+			"capability": capErr.Capability,
+		}, err)
+	}
 	var typstErr *export.TypstUnavailableError
 	if errors.As(err, &typstErr) {
 		return NewToolErrorWithDetails("typst_unavailable", typstErr.Error(), map[string]any{
@@ -198,6 +219,10 @@ func mapAppError(err error) error {
 		return NewToolErrorWithDetails("node_deleted", err.Error(), nil, err)
 	case errors.Is(err, vault.ErrNotDocument):
 		return NewToolErrorWithDetails("not_a_document", err.Error(), nil, err)
+	case errors.Is(err, vault.ErrCapabilityUnsupported):
+		return NewToolErrorWithDetails("capability_unsupported", err.Error(), nil, err)
+	case errors.Is(err, vault.ErrAssetNotReady):
+		return NewToolErrorWithDetails("asset_not_ready", err.Error(), nil, err)
 	case errors.Is(err, vault.ErrInvalidKind):
 		return NewToolErrorWithDetails("invalid_kind", err.Error(), nil, err)
 	case errors.Is(err, vault.ErrInvalidTitle):

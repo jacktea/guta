@@ -29,6 +29,9 @@ const (
 	ConflictResolutionMerged ConflictResolutionKind = "merged"
 	// ConflictResolutionRemoteDeletedAccepted means the local node was removed to match remote deletion.
 	ConflictResolutionRemoteDeletedAccepted ConflictResolutionKind = "remote_deleted_accepted"
+	// ConflictResolutionTakeRemote means the local node was already replaced with the staged
+	// remote content via WriteRemoteNode; keep the clean sync watermark and do not push.
+	ConflictResolutionTakeRemote ConflictResolutionKind = "take_remote"
 )
 
 func (e *Engine) configuredClient(ctx context.Context) (*Client, Config, error) {
@@ -223,8 +226,9 @@ func (e *Engine) CompleteConflictResolution(ctx context.Context, c Conflict, kin
 				return err
 			}
 		}
-	case ConflictResolutionRemoteDeletedAccepted:
-		// No local node remains; nothing to adjust in sync state.
+	case ConflictResolutionRemoteDeletedAccepted, ConflictResolutionTakeRemote:
+		// No local node remains (accepted delete) or the local node was written
+		// from the remote envelope with a clean sync watermark (take remote).
 	default:
 		return fmt.Errorf("websync: unknown conflict resolution kind %q", kind)
 	}

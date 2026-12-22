@@ -97,6 +97,7 @@ type ShellState struct {
 	WebDAVURLInput      *ui.Signal[string]
 	WebDAVUsernameInput *ui.Signal[string]
 	WebDAVPasswordInput *ui.Signal[string]
+	SyncAllOffline      *ui.Signal[bool]
 	SyncStatusText      *ui.Signal[string]
 	SyncState           *ui.Signal[string]
 	SyncRunning         *ui.Signal[bool]
@@ -276,6 +277,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		WebDAVURLInput:      ui.NewSignal(""),
 		WebDAVUsernameInput: ui.NewSignal(""),
 		WebDAVPasswordInput: ui.NewSignal(""),
+		SyncAllOffline:      ui.NewSignal(false),
 		SyncStatusText:      ui.NewSignal("Sync: not configured"),
 		SyncState:           ui.NewSignal("unconfigured"),
 		SyncRunning:         ui.NewSignal(false),

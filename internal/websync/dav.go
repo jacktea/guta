@@ -310,6 +310,47 @@ func (c *Client) Head(ctx context.Context, rel string) (HeadResult, error) {
 	return res, nil
 }
 
+// DownloadStream is a streaming response body for large assets.
+// The caller must close Body.
+type DownloadStream struct {
+	Body          io.ReadCloser
+	ETag          string
+	LastModified  time.Time
+	ContentLength int64
+}
+
+// GetStream opens a streaming GET request without buffering the response body.
+func (c *Client) GetStream(ctx context.Context, rel string) (*DownloadStream, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, rel, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		_ = resp.Body.Close()
+		return nil, ErrRemoteNotFound
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := readErrorBody(resp.Body)
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("websync: GET %s status %d: %s", rel, resp.StatusCode, msg)
+	}
+	out := &DownloadStream{
+		Body:          resp.Body,
+		ETag:          strings.TrimSpace(resp.Header.Get("ETag")),
+		ContentLength: resp.ContentLength,
+	}
+	if lm := resp.Header.Get("Last-Modified"); lm != "" {
+		if t, err := http.ParseTime(lm); err == nil {
+			out.LastModified = t
+		}
+	}
+	return out, nil
+}
+
 // Get downloads a resource and returns its bytes, ETag and last-modified time.
 func (c *Client) Get(ctx context.Context, rel string) ([]byte, string, time.Time, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, rel, nil)
@@ -344,7 +385,13 @@ func (c *Client) Get(ctx context.Context, rel string) ([]byte, string, time.Time
 // Put uploads bytes. When ifMatch is non-empty and the server supports it, the
 // request carries If-Match: <ifMatch>. Returns the response ETag (may be empty).
 func (c *Client) Put(ctx context.Context, rel string, data []byte, ifMatch string, contentType string) (string, error) {
-	req, err := c.newRequest(ctx, http.MethodPut, rel, bytes.NewReader(data))
+	return c.PutReader(ctx, rel, bytes.NewReader(data), int64(len(data)), ifMatch, contentType)
+}
+
+// PutReader streams a request body without buffering it in memory. size may be
+// -1 when the length is unknown (the request uses chunked transfer encoding).
+func (c *Client) PutReader(ctx context.Context, rel string, body io.Reader, size int64, ifMatch string, contentType string) (string, error) {
+	req, err := c.newRequest(ctx, http.MethodPut, rel, body)
 	if err != nil {
 		return "", err
 	}
@@ -352,7 +399,9 @@ func (c *Client) Put(ctx context.Context, rel string, data []byte, ifMatch strin
 		contentType = "application/octet-stream"
 	}
 	req.Header.Set("Content-Type", contentType)
-	req.ContentLength = int64(len(data))
+	if size >= 0 {
+		req.ContentLength = size
+	}
 	sentIfMatch := false
 	if ifMatch != "" && !c.IfMatchUnsupported() {
 		req.Header.Set("If-Match", ifMatch)

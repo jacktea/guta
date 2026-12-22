@@ -12,6 +12,7 @@ import (
 
 	"github.com/jacktea/gota/internal/app"
 	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/gota/internal/websync"
 )
 
 // ErrAssetFetchUnavailable indicates no on-demand remote asset fetcher is
@@ -110,6 +111,24 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 		return cp, nil
 	}
 	fetcher := ph.fetcher
+	if fetcher == nil {
+		// Ticket 02 wires the WebDAV streaming Lazy Asset Fetch service through
+		// App.EnsureNodeAssets; use it when a remote is configured.
+		if cfg, ok, cfgErr := st.app.WebDAVConfig(); cfgErr == nil && ok && strings.TrimSpace(cfg.RemoteURL) != "" {
+			sess := st
+			fetcher = func(fetchCtx context.Context, nodeID, _ string, progress func(int64, int64)) error {
+				err := sess.app.EnsureNodeAssets(fetchCtx, nodeID, func(p websync.AssetFetchProgress) {
+					if progress != nil {
+						progress(p.BytesDownloaded, p.TotalBytes)
+					}
+				})
+				if errors.Is(err, websync.ErrNotConfigured) {
+					return ErrAssetFetchUnavailable
+				}
+				return err
+			}
+		}
+	}
 	if fetcher == nil {
 		status := AssetFetchStatus{
 			NodeID: node.ID, AssetID: assetID, State: "unavailable",

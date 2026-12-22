@@ -1,5 +1,7 @@
 package vault
 
+import "io"
+
 // BlobCipher abstracts at-rest and sync storage encryption. Phase 1 ships only
 // the plaintext NoopCipher; future E2EE can supply a real implementation via
 // WithCipher without changing sync or storage call sites.
@@ -11,6 +13,18 @@ package vault
 type BlobCipher interface {
 	Encrypt(plaintext []byte) ([]byte, error)
 	Decrypt(ciphertext []byte) ([]byte, error)
+}
+
+// StreamingBlobCipher is the optional evolution seam for future chunked E2EE
+// (Phase 2+). Phase 1 keeps BlobCipher/NoopCipher and streams NoopCipher asset
+// files directly; a future implementation can implement this interface so
+// WebDAV upload/download and asset storage avoid buffering whole blobs in memory.
+type StreamingBlobCipher interface {
+	BlobCipher
+	// EncryptStream writes ciphertext for src to dst.
+	EncryptStream(dst io.Writer, src io.Reader) error
+	// DecryptStream writes plaintext for src to dst.
+	DecryptStream(dst io.Writer, src io.Reader) error
 }
 
 // NoopCipher is the identity BlobCipher used in the MVP.

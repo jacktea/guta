@@ -84,6 +84,15 @@ CREATE TABLE IF NOT EXISTS assets (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_assets_media_type ON assets(media_type);
+CREATE TABLE IF NOT EXISTS remote_assets (
+	sha256 TEXT PRIMARY KEY,
+	extension TEXT NOT NULL,
+	media_type TEXT NOT NULL,
+	byte_size INTEGER NOT NULL,
+	remote_path TEXT NOT NULL,
+	last_modified TEXT NOT NULL DEFAULT '',
+	recorded_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS indexed_docs (
 	doc_id TEXT PRIMARY KEY,
 	kind TEXT NOT NULL,
@@ -94,7 +103,11 @@ CREATE TABLE IF NOT EXISTS indexed_docs (
 	content_hash TEXT NOT NULL DEFAULT '',
 	tags_json TEXT NOT NULL DEFAULT '[]',
 	updated_at TEXT NOT NULL DEFAULT '',
-	deleted_at TEXT
+	deleted_at TEXT,
+	doc_type TEXT NOT NULL DEFAULT '',
+	mime_type TEXT NOT NULL DEFAULT '',
+	asset_ready INTEGER NOT NULL DEFAULT 1,
+	byte_size INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS doc_blocks (
 	doc_id TEXT NOT NULL,
@@ -162,6 +175,56 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_blocks USING fts5(
 `
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
 		return fmt.Errorf("vault: migrate index schema: %w", err)
+	}
+	if err := s.ensureIndexedDocsColumns(ctx); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ensureIndexedDocsColumns adds multi-format columns to pre-existing index DBs.
+func (s *IndexDB) ensureIndexedDocsColumns(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(indexed_docs)`)
+	if err != nil {
+		return fmt.Errorf("vault: inspect indexed_docs columns: %w", err)
+	}
+	existing := map[string]bool{}
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			colType   string
+			notNull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("vault: scan indexed_docs column: %w", err)
+		}
+		existing[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("vault: iterate indexed_docs columns: %w", err)
+	}
+	_ = rows.Close()
+	columns := []struct {
+		name string
+		ddl  string
+	}{
+		{"doc_type", `ALTER TABLE indexed_docs ADD COLUMN doc_type TEXT NOT NULL DEFAULT ''`},
+		{"mime_type", `ALTER TABLE indexed_docs ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''`},
+		{"asset_ready", `ALTER TABLE indexed_docs ADD COLUMN asset_ready INTEGER NOT NULL DEFAULT 1`},
+		{"byte_size", `ALTER TABLE indexed_docs ADD COLUMN byte_size INTEGER NOT NULL DEFAULT 0`},
+	}
+	for _, col := range columns {
+		if existing[col.name] {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, col.ddl); err != nil {
+			return fmt.Errorf("vault: migrate indexed_docs add %s: %w", col.name, err)
+		}
 	}
 	return nil
 }

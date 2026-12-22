@@ -42,7 +42,15 @@ func (ct *coreTools) vaultListTree(ctx context.Context, args map[string]any) (an
 	}
 	out := make([]map[string]any, 0, len(nodes))
 	for i := range nodes {
-		out = append(out, nodeMetadata(&nodes[i]))
+		meta := ct.nodeMetadata(&nodes[i])
+		anchors := []string{}
+		if nodes[i].Kind == vault.NodeKindDocument {
+			if list, aerr := ct.app.DocumentAnchors(ctx, nodes[i].ID); aerr == nil {
+				anchors = list
+			}
+		}
+		meta["anchors"] = anchors
+		out = append(out, meta)
 	}
 	return map[string]any{"nodes": out, "total": len(out)}, nil
 }
@@ -106,10 +114,15 @@ func (ct *coreTools) docRead(ctx context.Context, args map[string]any) (any, err
 		return nil, err
 	}
 	format = strings.ToLower(strings.TrimSpace(format))
-	if format == "" || format == "annotated_markdown" {
-		format = "markdown_annotated"
-	}
 	blockIDs, _, err := optionalStringSlice(args, "block_ids")
+	if err != nil {
+		return nil, err
+	}
+	includeViewSchema, err := optionalBool(args, "include_view_schema", false)
+	if err != nil {
+		return nil, err
+	}
+	pageRange, err := optionalPageRange(args)
 	if err != nil {
 		return nil, err
 	}
@@ -123,53 +136,197 @@ func (ct *coreTools) docRead(ctx context.Context, args map[string]any) (any, err
 	if node.Kind != vault.NodeKindDocument {
 		return nil, mapAppError(vault.ErrNotDocument)
 	}
-	var content any
-	switch format {
-	case "markdown_annotated":
-		md, renderErr := markdown.RenderAnnotatedMarkdown(node.Kdoc, markdown.Options{BlockIDFilter: blockIDs})
-		if renderErr != nil {
-			return nil, mapAppError(fmt.Errorf("render markdown: %w", renderErr))
+	docType := node.EffectiveDocType()
+	base := func(effectiveFormat string, content any) map[string]any {
+		return map[string]any{
+			"doc_id":       node.ID,
+			"title":        node.Title,
+			"rev":          node.Rev,
+			"content_hash": node.ContentHash,
+			"doc_type":     string(docType),
+			"mime_type":    vault.NodeMimeType(node),
+			"byte_size":    vault.NodeByteSize(node),
+			"asset_ready":  ct.app.NodeAssetReady(node),
+			"format":       effectiveFormat,
+			"content":      content,
 		}
-		content = md
-	case "outline":
-		idx := kdoc.ExtractIndex(node.Kdoc)
-		headings := idx.Headings
-		if headings == nil {
-			headings = []kdoc.HeadingItem{}
-		}
-		if len(blockIDs) > 0 {
-			set := map[string]bool{}
-			for _, id := range blockIDs {
-				if id = strings.TrimSpace(id); id != "" {
-					set[id] = true
-				}
-			}
-			filtered := make([]kdoc.HeadingItem, 0, len(headings))
-			for _, h := range headings {
-				if set[h.BlockID] {
-					filtered = append(filtered, h)
-				}
-			}
-			headings = filtered
-		}
-		content = headings
-	case "kdoc_json":
-		if len(blockIDs) > 0 {
-			content = filterKDocBlocks(node.Kdoc, blockIDs)
-		} else {
-			content = node.Kdoc
-		}
-	default:
-		return nil, invalidArgs("format must be markdown_annotated, outline, or kdoc_json")
 	}
-	return map[string]any{
-		"doc_id":       node.ID,
-		"title":        node.Title,
-		"rev":          node.Rev,
-		"content_hash": node.ContentHash,
-		"format":       format,
-		"content":      content,
-	}, nil
+
+	switch docType {
+	case vault.DocTypeKDoc:
+		if format == "" || format == "annotated_markdown" {
+			format = "markdown_annotated"
+		}
+		var content any
+		switch format {
+		case "markdown_annotated":
+			md, renderErr := markdown.RenderAnnotatedMarkdown(node.Kdoc, markdown.Options{BlockIDFilter: blockIDs})
+			if renderErr != nil {
+				return nil, mapAppError(fmt.Errorf("render markdown: %w", renderErr))
+			}
+			content = md
+		case "outline":
+			idx := kdoc.ExtractIndex(node.Kdoc)
+			headings := idx.Headings
+			if headings == nil {
+				headings = []kdoc.HeadingItem{}
+			}
+			if len(blockIDs) > 0 {
+				set := map[string]bool{}
+				for _, id := range blockIDs {
+					if id = strings.TrimSpace(id); id != "" {
+						set[id] = true
+					}
+				}
+				filtered := make([]kdoc.HeadingItem, 0, len(headings))
+				for _, h := range headings {
+					if set[h.BlockID] {
+						filtered = append(filtered, h)
+					}
+				}
+				headings = filtered
+			}
+			content = headings
+		case "kdoc_json":
+			if len(blockIDs) > 0 {
+				content = filterKDocBlocks(node.Kdoc, blockIDs)
+			} else {
+				content = node.Kdoc
+			}
+		default:
+			return nil, invalidArgs("format must be markdown_annotated, outline, or kdoc_json")
+		}
+		return base(format, content), nil
+
+	case vault.DocTypeMarkdown:
+		effective := format
+		if effective == "" || effective == "annotated_markdown" || effective == "raw" || effective == "text" || effective == "markdown_annotated" {
+			effective = "markdown"
+		}
+		gotNode, raw, sections, rerr := ct.app.ReadMarkdownDocument(ctx, docID)
+		if rerr != nil {
+			return nil, mapAppError(rerr)
+		}
+		if gotNode != nil {
+			node = gotNode
+		}
+		switch effective {
+		case "outline":
+			headings := make([]map[string]any, 0, len(sections))
+			for _, sec := range sections {
+				if sec.Level <= 0 || strings.TrimSpace(sec.Heading) == "" {
+					continue
+				}
+				headings = append(headings, map[string]any{
+					"block_id": sec.BlockID,
+					"anchor":   sec.Anchor,
+					"level":    sec.Level,
+					"text":     sec.Heading,
+				})
+			}
+			return base("outline", headings), nil
+		case "sections", "section_slices":
+			selected := filterMarkdownSections(sections, blockIDs)
+			parts := make([]string, 0, len(selected))
+			for _, sec := range selected {
+				parts = append(parts, sec.Text)
+			}
+			out := base("sections", strings.Join(parts, "\n\n"))
+			out["sections"] = selected
+			return out, nil
+		case "markdown":
+			if len(blockIDs) > 0 {
+				selected := filterMarkdownSections(sections, blockIDs)
+				parts := make([]string, 0, len(selected))
+				for _, sec := range selected {
+					parts = append(parts, sec.Text)
+				}
+				out := base("sections", strings.Join(parts, "\n\n"))
+				out["sections"] = selected
+				return out, nil
+			}
+			out := base("markdown", raw)
+			out["sections"] = sections
+			return out, nil
+		default:
+			return nil, invalidArgs("format for markdown must be markdown, raw, text, sections, or outline")
+		}
+
+	case vault.DocTypeDrawing:
+		effective := format
+		if effective == "" || effective == "raw" {
+			effective = "text"
+		}
+		switch effective {
+		case "text", "plain_text", "drawing", "view_schema_json":
+		default:
+			return nil, invalidArgs("format for drawing must be text or view_schema_json")
+		}
+		wantSchema := includeViewSchema || effective == "view_schema_json"
+		gotNode, text, schema, rerr := ct.app.ReadDrawingDocument(ctx, docID, wantSchema)
+		if rerr != nil {
+			return nil, mapAppError(rerr)
+		}
+		if gotNode != nil {
+			node = gotNode
+		}
+		if len(blockIDs) > 0 {
+			matched := false
+			for _, id := range blockIDs {
+				if strings.TrimSpace(id) == "drawing_text" {
+					matched = true
+				}
+			}
+			if !matched {
+				text = ""
+			}
+		}
+		out := base(effective, text)
+		if wantSchema {
+			out["view_schema_json"] = schema
+		}
+		return out, nil
+
+	case vault.DocTypeFile:
+		effective := format
+		if effective == "" || effective == "plain_text" || effective == "markdown_annotated" || effective == "blocks" {
+			effective = "text"
+		}
+		if effective != "text" {
+			return nil, invalidArgs("format for file must be text")
+		}
+		gotNode, blocks, text, rerr := ct.app.ReadFileDocument(ctx, docID, blockIDs, pageRange)
+		if rerr != nil {
+			return nil, mapAppError(rerr)
+		}
+		if gotNode != nil {
+			node = gotNode
+		}
+		out := base("text", text)
+		out["blocks"] = blocks
+		return out, nil
+	default:
+		return nil, mapAppError(fmt.Errorf("%w: %q", vault.ErrInvalidDocType, docType))
+	}
+}
+
+func filterMarkdownSections(sections []vault.MarkdownSection, blockIDs []string) []vault.MarkdownSection {
+	if len(blockIDs) == 0 {
+		return append([]vault.MarkdownSection(nil), sections...)
+	}
+	set := map[string]bool{}
+	for _, id := range blockIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			set[trimmed] = true
+		}
+	}
+	out := make([]vault.MarkdownSection, 0, len(sections))
+	for _, sec := range sections {
+		if set[sec.BlockID] || set[sec.Anchor] {
+			out = append(out, sec)
+		}
+	}
+	return out
 }
 
 func filterKDocBlocks(doc map[string]any, ids []string) map[string]any {

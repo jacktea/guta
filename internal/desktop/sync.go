@@ -204,8 +204,68 @@ func (st *ShellState) refreshSyncState(ctx context.Context) error {
 			st.WebDAVURLInput.Set(cfg.RemoteURL)
 			st.WebDAVUsernameInput.Set(cfg.Username)
 		}
+		if st.app != nil {
+			st.SyncAllOffline.Set(st.app.SyncAllOffline())
+		}
 	})
 	return nil
+}
+
+// SetSyncAllOffline persists the "sync all offline copies" settings toggle.
+func (st *ShellState) SetSyncAllOffline(ctx context.Context, enabled bool) error {
+	if st == nil || st.app == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	err := st.app.SetSyncAllOffline(ctx, enabled)
+	if err != nil {
+		st.setStatusError(err)
+	} else if enabled {
+		st.setStatus("Sync all offline copies enabled")
+	} else {
+		st.setStatus("Sync all offline copies disabled")
+	}
+	if st.SyncAllOffline != nil {
+		st.SyncAllOffline.Set(enabled)
+	}
+	_ = st.refreshSyncState(ctx)
+	return err
+}
+
+// SetSyncAllOfflineFromUI applies the settings toggle from the native UI.
+func (st *ShellState) SetSyncAllOfflineFromUI(enabled bool) {
+	_ = st.SetSyncAllOffline(context.Background(), enabled)
+}
+
+// SetLazyAssetThreshold updates the Lazy Asset Fetch hot-pull threshold in bytes.
+func (st *ShellState) SetLazyAssetThreshold(ctx context.Context, bytes int64) error {
+	if st == nil || st.app == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return st.app.SetLazyAssetThreshold(ctx, bytes)
+}
+
+// EnsureNodeAssets lazily fetches any missing assets for nodeID on demand.
+func (st *ShellState) EnsureNodeAssets(ctx context.Context, nodeID string, onProgress func(websync.AssetFetchProgress)) error {
+	if st == nil || st.app == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return st.app.EnsureNodeAssets(ctx, nodeID, onProgress)
+}
+
+// FetchAsset lazily fetches one referenced asset on demand.
+func (st *ShellState) FetchAsset(ctx context.Context, assetID string, onProgress func(websync.AssetFetchProgress)) (*vault.AssetRecord, error) {
+	if st == nil || st.app == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	return st.app.FetchAsset(ctx, assetID, onProgress)
+}
+
+// RemoteAssetStates returns deferred remote-only asset states.
+func (st *ShellState) RemoteAssetStates(ctx context.Context) ([]vault.RemoteAssetState, error) {
+	if st == nil || st.app == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	return st.app.RemoteAssetStates(ctx)
 }
 
 // SyncNowFromUI triggers a manual sync from the native sidebar button.
@@ -374,12 +434,14 @@ type WebDAVConfigRequest struct {
 
 // SyncConfigInfo is the IPC-facing non-secret WebDAV config view.
 type SyncConfigInfo struct {
-	VaultID    string `json:"vault_id"`
-	RemoteURL  string `json:"remote_url"`
-	Username   string `json:"username,omitempty"`
-	SecretRef  string `json:"secret_ref,omitempty"`
-	Bound      bool   `json:"bound"`
-	Configured bool   `json:"configured"`
+	VaultID                 string `json:"vault_id"`
+	RemoteURL               string `json:"remote_url"`
+	Username                string `json:"username,omitempty"`
+	SecretRef               string `json:"secret_ref,omitempty"`
+	Bound                   bool   `json:"bound"`
+	Configured              bool   `json:"configured"`
+	SyncAllOffline          bool   `json:"sync_all_offline,omitempty"`
+	LazyAssetThresholdBytes int64  `json:"lazy_asset_threshold_bytes,omitempty"`
 }
 
 // SyncStatusInfo is the IPC-facing sync status/conflict indicator view.
@@ -412,6 +474,66 @@ func (b *HostBridge) ConfirmWebDAVBind(ctx context.Context) (SyncStatusInfo, err
 		return b.GetSyncStatus(ctx)
 	}
 	return b.GetSyncStatus(ctx)
+}
+
+// SetSyncAllOffline persists the "sync all offline copies" toggle.
+func (b *HostBridge) SetSyncAllOffline(ctx context.Context, enabled bool) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.SetSyncAllOffline(ctx, enabled)
+}
+
+// SyncAllOffline reports whether the "sync all offline copies" toggle is on.
+func (b *HostBridge) SyncAllOffline() bool {
+	if b == nil || b.state == nil || b.state.app == nil {
+		return false
+	}
+	return b.state.app.SyncAllOffline()
+}
+
+// SetLazyAssetThreshold updates the Lazy Asset Fetch hot-pull threshold in bytes.
+func (b *HostBridge) SetLazyAssetThreshold(ctx context.Context, bytes int64) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.SetLazyAssetThreshold(ctx, bytes)
+}
+
+// LazyAssetThreshold returns the active Lazy Asset Fetch threshold in bytes.
+func (b *HostBridge) LazyAssetThreshold() int64 {
+	if b == nil || b.state == nil || b.state.app == nil {
+		return websync.DefaultLazyAssetThreshold
+	}
+	return b.state.app.LazyAssetThreshold()
+}
+
+// FetchAsset lazily fetches one referenced asset on demand.
+func (b *HostBridge) FetchAsset(ctx context.Context, assetID string) (vault.AssetRecord, error) {
+	if b == nil || b.state == nil {
+		return vault.AssetRecord{}, errors.New("desktop: missing shell state")
+	}
+	rec, err := b.state.FetchAsset(ctx, assetID, nil)
+	if err != nil || rec == nil {
+		return vault.AssetRecord{}, err
+	}
+	return *rec, nil
+}
+
+// EnsureNodeAssets lazily fetches any missing assets for nodeID on demand.
+func (b *HostBridge) EnsureNodeAssets(ctx context.Context, nodeID string) error {
+	if b == nil || b.state == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	return b.state.EnsureNodeAssets(ctx, nodeID, nil)
+}
+
+// ListRemoteAssetStates returns deferred remote-only asset states.
+func (b *HostBridge) ListRemoteAssetStates(ctx context.Context) ([]vault.RemoteAssetState, error) {
+	if b == nil || b.state == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	return b.state.RemoteAssetStates(ctx)
 }
 
 // SyncNow triggers a manual sync cycle.
@@ -478,12 +600,18 @@ func (b *HostBridge) ListConflicts(ctx context.Context) ([]websync.Conflict, err
 }
 
 func configInfoFrom(cfg websync.Config, configured bool) SyncConfigInfo {
+	threshold := cfg.LazyAssetThresholdBytes
+	if threshold <= 0 {
+		threshold = websync.DefaultLazyAssetThreshold
+	}
 	return SyncConfigInfo{
-		VaultID:    cfg.VaultID,
-		RemoteURL:  cfg.RemoteURL,
-		Username:   cfg.Username,
-		SecretRef:  cfg.SecretRef,
-		Bound:      cfg.Bound,
-		Configured: configured && cfg.RemoteURL != "",
+		VaultID:                 cfg.VaultID,
+		RemoteURL:               cfg.RemoteURL,
+		Username:                cfg.Username,
+		SecretRef:               cfg.SecretRef,
+		Bound:                   cfg.Bound,
+		Configured:              configured && cfg.RemoteURL != "",
+		SyncAllOffline:          cfg.SyncAllOffline,
+		LazyAssetThresholdBytes: threshold,
 	}
 }

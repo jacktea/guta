@@ -17,6 +17,7 @@ const (
 	ToolDocCreate       = "doc_create"
 	ToolDocUpdateMeta   = "doc_update_meta"
 	ToolDocPatchBlocks  = "doc_patch_blocks"
+	ToolDocUpdateText   = "doc_update_text"
 	ToolProposalList    = "proposal_list"
 	ToolProposalResolve = "proposal_resolve"
 	ToolSyncStatus      = "sync_status"
@@ -67,6 +68,7 @@ func RegisterCoreTools(reg *Registry, a *app.App, ui UIDriver) error {
 		{toolDocCreateDef(), ct.docCreate},
 		{toolDocUpdateMetaDef(), ct.docUpdateMeta},
 		{toolDocPatchBlocksDef(), ct.docPatchBlocks},
+		{toolDocUpdateTextDef(), ct.docUpdateText},
 		{toolDocImportDef(), ct.docImport},
 		{toolDocExportDef(), ct.docExport},
 		{toolProposalListDef(), ct.proposalList},
