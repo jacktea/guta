@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@docfabric/kdoc-editor-bundle": "file:./vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz",
+    "@jacktea/pdf-viewer-component": "file:./vendor/jacktea-pdf-viewer-component-0.1.29.tgz",
+    "@jacktea/pdf-viewer-core": "file:./vendor/jacktea-pdf-viewer-core-0.1.29.tgz",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
