@@ -93,8 +93,9 @@ export interface ConflictPayload {
 export interface ConflictMergeResult {
   conflict_id?: string;
   proposal_id?: string;
-  decisions?: KdocDiffMergeDecisions;
+  decisions?: Record<string, string>;
   merged_kdoc?: Record<string, unknown> | null;
+  merged_text?: string | null;
   error?: string;
 }
 
@@ -162,6 +163,8 @@ export interface DocumentPluginInstance {
   scrollToAnchor?(anchor: string): boolean;
   renderConflict?(payload: ConflictPayload): Promise<void>;
   getConflictResult?(): PluginConflictResult | null;
+  /** Optional plugin-owned handler for host-routed file drops (e.g. markdown images). */
+  handleHostDrop?(files: File[], event: DragEvent): boolean | Promise<boolean>;
   unmount(): void;
 }
 

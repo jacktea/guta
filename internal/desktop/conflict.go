@@ -73,6 +73,14 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 		st.setStatusError(err)
 		return ConflictMergePanel{}, err
 	}
+	if detail.DocType == vault.DocTypeMarkdown && detail.ContentConflict && detail.Markdown != nil &&
+		!detail.Markdown.RemoteTextAvailable && detail.Markdown.RemoteAssetID != "" {
+		if _, ferr := st.app.FetchAsset(ctx, detail.Markdown.RemoteAssetID, nil); ferr == nil {
+			if refreshed, gerr := st.app.GetConflictDetail(ctx, conflictID); gerr == nil {
+				detail = refreshed
+			}
+		}
+	}
 	title := ""
 	if detail.Local != nil {
 		title = detail.Local.Title
@@ -106,7 +114,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 	st.conflictMerge = sess
 	st.conflictMergeMu.Unlock()
 
-	if contentDiff && detail.DocType == vault.DocTypeKDoc {
+	if contentDiff && (detail.DocType == vault.DocTypeKDoc || detail.DocType == vault.DocTypeMarkdown) {
 		payload := ConflictMergePayload{
 			ConflictID:       detail.Conflict.ID,
 			NodeID:           detail.Conflict.NodeID,
@@ -129,12 +137,21 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 				TabID:         "conflict_" + detail.Conflict.ID,
 				DocID:         detail.Conflict.NodeID,
 				Title:         "冲突合并: " + title,
-				DocType:       "kdoc",
+				DocType:       string(detail.DocType),
 				ViewMode:      TabViewDiff,
 				Rev:           detail.Local.Rev,
 				ContentHash:   detail.Local.ContentHash,
 				Kdoc:          detail.Local.Kdoc,
 				ConflictMerge: &payload,
+			}
+			if detail.Local.Blob != nil && detail.Local.Blob.AssetID != "" {
+				doc.BlobAssetID = detail.Local.Blob.AssetID
+				doc.BlobURL = "mygo://asset/" + detail.Local.Blob.AssetID
+				doc.MimeType = detail.Local.Blob.MimeType
+				doc.Filename = detail.Local.Blob.Filename
+			}
+			if detail.DocType == vault.DocTypeMarkdown && detail.Markdown != nil {
+				doc.Payload = map[string]any{"markdown_text": detail.Markdown.LocalText}
 			}
 			if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
 				panel.Error = aerr.Error()
@@ -244,6 +261,7 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 	st.conflictMergeMu.Unlock()
 
 	var mergedKdoc map[string]any
+	var mergedText *string
 	if panel.ContentConflict {
 		rt := st.EditorRuntime()
 		cmr, ok := rt.(ConflictMergeRuntime)
@@ -260,16 +278,24 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 		if state.Error != "" {
 			return nil, st.setConflictMergeError(&panel, errors.New(state.Error))
 		}
-		if len(state.MergedKdoc) == 0 {
-			return nil, st.setConflictMergeError(&panel, errors.New("desktop: merged KDoc is empty"))
+		if panel.DocType == string(vault.DocTypeMarkdown) {
+			if state.MergedText == nil {
+				return nil, st.setConflictMergeError(&panel, errors.New("desktop: merged markdown text is empty"))
+			}
+			mergedText = state.MergedText
+		} else {
+			if len(state.MergedKdoc) == 0 {
+				return nil, st.setConflictMergeError(&panel, errors.New("desktop: merged KDoc is empty"))
+			}
+			mergedKdoc = state.MergedKdoc
 		}
-		mergedKdoc = state.MergedKdoc
 	}
 
 	req := app.ConflictResolveRequest{
-		ConflictID: panel.ConflictID,
-		Metadata:   panel.Choice,
-		Kdoc:       mergedKdoc,
+		ConflictID:   panel.ConflictID,
+		Metadata:     panel.Choice,
+		Kdoc:         mergedKdoc,
+		MarkdownText: mergedText,
 	}
 	node, err := st.app.ResolveConflict(ctx, req)
 	if err != nil {
