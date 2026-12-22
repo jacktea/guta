@@ -59,8 +59,6 @@ var (
 	ErrCapabilityUnsupported = errors.New("vault: capability unsupported")
 	// ErrAssetNotReady indicates a blob asset is not available locally yet.
 	ErrAssetNotReady = errors.New("vault: asset not available locally")
-	// ErrExtractorNotApplicable lets a registered extractor defer to the next one.
-	ErrExtractorNotApplicable = errors.New("vault: content extractor not applicable")
 )
 
 // CapabilityUnsupportedError carries the rejected document type and capability.

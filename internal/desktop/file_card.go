@@ -49,8 +49,29 @@ func truncateRunes(raw string, max int) string {
 	return string(runes[:max-1]) + "…"
 }
 
-func fileCardDocTypeIsGeneric(docType string) bool {
-	return docType != "" && docType != string(vault.DocTypeKDoc)
+// isGenericFileCardNode reports whether a node should render the native
+// FileCard view instead of a dedicated Document Plugin in the reused WebView.
+// KDoc, markdown, drawing, and PDF all have dedicated plugins; only generic
+// file nodes (DOCX/PPTX/other non-PDF files) use the native card.
+func isGenericFileCardNode(node *vault.Node) bool {
+	if node == nil || node.Kind != vault.NodeKindDocument {
+		return false
+	}
+	return node.EffectiveDocType() == vault.DocTypeFile && !vault.IsPDFNode(node)
+}
+
+func isGenericFileCardInfo(card *FileCardInfo) bool {
+	if card == nil || card.DocType != string(vault.DocTypeFile) {
+		return false
+	}
+	mime := strings.ToLower(strings.TrimSpace(card.MimeType))
+	if idx := strings.IndexByte(mime, ';'); idx >= 0 {
+		mime = strings.TrimSpace(mime[:idx])
+	}
+	if mime == "application/pdf" {
+		return false
+	}
+	return !strings.HasSuffix(strings.ToLower(strings.TrimSpace(card.Filename)), ".pdf")
 }
 
 func canConvertNodeToKDoc(node *vault.Node) bool {
@@ -174,7 +195,7 @@ func (st *ShellState) scheduleFileCardIndexRefresh(nodeID string) {
 		if err != nil {
 			return
 		}
-		if fileCardDocTypeIsGeneric(card.DocType) {
+		if isGenericFileCardInfo(&card) {
 			st.publishFileCard(&card)
 		}
 	}()
@@ -186,7 +207,7 @@ func (st *ShellState) handleExternalEditChanged(sess app.ExternalEditSession) {
 	}
 	if st.ActiveTabDocID() == sess.NodeID {
 		card, err := st.GetFileCard(context.Background(), sess.NodeID)
-		if err == nil && fileCardDocTypeIsGeneric(card.DocType) {
+		if err == nil && isGenericFileCardInfo(&card) {
 			st.publishFileCard(&card)
 		}
 	}
@@ -217,16 +238,11 @@ func (st *ShellState) OpenFileWithSystemApp(ctx context.Context, nodeID string) 
 		st.setStatusError(err)
 		return sess, err
 	}
-	if card, cerr := st.GetFileCard(ctx, nodeID); cerr == nil {
+	if card, cerr := st.GetFileCard(ctx, nodeID); cerr == nil && isGenericFileCardInfo(&card) {
 		st.publishFileCard(&card)
 	}
 	st.setStatus("Opened external edit copy: " + sess.CopyPath)
 	return sess, nil
-}
-
-// OpenExternalEditCopy is an alias for OpenFileWithSystemApp.
-func (st *ShellState) OpenExternalEditCopy(ctx context.Context, nodeID string) (app.ExternalEditSession, error) {
-	return st.OpenFileWithSystemApp(ctx, nodeID)
 }
 
 // WritebackExternalEdit persists an externally edited copy as a new Asset.
@@ -387,10 +403,6 @@ func (b *HostBridge) OpenFileWithSystemApp(ctx context.Context, nodeID string) (
 	return b.state.OpenFileWithSystemApp(ctx, nodeID)
 }
 
-func (b *HostBridge) OpenExternalEditCopy(ctx context.Context, nodeID string) (app.ExternalEditSession, error) {
-	return b.OpenFileWithSystemApp(ctx, nodeID)
-}
-
 func (b *HostBridge) GetExternalEditSession(_ context.Context, nodeID string) (app.ExternalEditSession, error) {
 	if b == nil || b.state == nil || b.state.app == nil {
 		return app.ExternalEditSession{}, errors.New("desktop: missing shell state")
@@ -411,7 +423,7 @@ func (b *HostBridge) CheckExternalEditCopy(ctx context.Context, nodeID string) (
 		return sess, err
 	}
 	if b.state.ActiveTabDocID() == nodeID {
-		if card, cerr := b.state.GetFileCard(ctx, nodeID); cerr == nil {
+		if card, cerr := b.state.GetFileCard(ctx, nodeID); cerr == nil && isGenericFileCardInfo(&card) {
 			b.state.publishFileCard(&card)
 		}
 	}
@@ -559,30 +571,4 @@ func fileCardView(st *ShellState) {
 			})
 		})
 	})
-}
-
-// --- HostBridge / ShellState aliases ---
-
-func (b *HostBridge) OpenInSystemApp(ctx context.Context, nodeID string) (app.ExternalEditSession, error) {
-	return b.OpenFileWithSystemApp(ctx, nodeID)
-}
-
-func (b *HostBridge) SyncExternalEditWriteback(ctx context.Context, nodeID string) (NodeInfo, error) {
-	return b.WritebackExternalEdit(ctx, nodeID)
-}
-
-func (b *HostBridge) ReplaceNodeOriginalFile(ctx context.Context, nodeID, sourcePath string) (NodeInfo, error) {
-	return b.ReplaceOriginalFile(ctx, nodeID, sourcePath)
-}
-
-func (b *HostBridge) ExportNodeOriginalFile(ctx context.Context, nodeID, outPath string) (app.OriginalFileExportResult, error) {
-	return b.ExportOriginalFile(ctx, nodeID, outPath)
-}
-
-func (b *HostBridge) ConvertToKDoc(ctx context.Context, nodeID string) (NodeInfo, error) {
-	return b.ConvertNodeToKDoc(ctx, nodeID)
-}
-
-func (b *HostBridge) GetExternalEditState(ctx context.Context, nodeID string) (app.ExternalEditSession, error) {
-	return b.GetExternalEditSession(ctx, nodeID)
 }

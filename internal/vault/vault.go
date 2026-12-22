@@ -159,7 +159,7 @@ type Vault struct {
 	opts       Options
 	index      *IndexDB
 	syncState  *SyncStateDB
-	extractors *ContentExtractorRegistry
+	extractors *contentExtractorRegistry
 	indexQueue *indexQueue
 
 	pdfExtractorMu sync.RWMutex
@@ -285,7 +285,7 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 		assetGCSafetyWindow: opts.AssetGCSafetyWindow,
 		selfWrites:          map[string]string{},
 		selfDeletes:         map[string]bool{},
-		extractors:          DefaultContentExtractorRegistry(),
+		extractors:          defaultContentExtractorRegistry(),
 		indexWarnings:       map[string]error{},
 		pdfExtractor:        opts.PDFPageExtractor,
 	}
@@ -520,15 +520,8 @@ func (v *Vault) NotifyAssetAvailable(ctx context.Context, assetID string) {
 	}
 }
 
-// ContentExtractors returns the vault's pluggable content extractor registry.
-func (v *Vault) ContentExtractors() *ContentExtractorRegistry {
-	if v == nil {
-		return nil
-	}
-	return v.extractors
-}
-
-// RegisterContentExtractor adds an extractor for docType (consulted first).
+// RegisterContentExtractor installs the pluggable extractor for docType,
+// replacing the previous extractor for that Document Type.
 func (v *Vault) RegisterContentExtractor(docType DocType, extractor ContentExtractor) error {
 	if v == nil || v.extractors == nil {
 		return errors.New("vault: content extractor registry unavailable")

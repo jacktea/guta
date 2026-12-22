@@ -22,6 +22,7 @@ import {
   EMPTY_EDITOR_KDOC,
   createEditorHostController,
   fetchDrawingPreviewViaBridge,
+  importDroppedFilesViaBridge,
   normalizeKdocForEditor,
   uploadAssetViaBridge,
   type EditorHandleLike,
@@ -2098,4 +2099,60 @@ test("normalizeKdocForEditor ensures empty documents replace with a blank paragr
     container.remove();
     (win as unknown as { mygo?: unknown }).mygo = previousMygo;
   }
+});
+
+
+test("importDroppedFilesViaBridge streams >16MB files in bounded chunks", async () => {
+  const total = 17 * 1024 * 1024;
+  const chunkSize = 1024 * 1024;
+  const sliceCalls: Array<[number, number]> = [];
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  let wholeBufferReads = 0;
+  const fakeFile = {
+    name: "large.pdf",
+    type: "application/pdf",
+    size: total,
+    async arrayBuffer(): Promise<ArrayBuffer> {
+      wholeBufferReads += 1;
+      throw new Error("must not read the whole dropped file");
+    },
+    slice(start: number, end: number) {
+      sliceCalls.push([start, end]);
+      return {
+        async arrayBuffer(): Promise<ArrayBuffer> {
+          return new Uint8Array([start % 256, end % 256]).buffer;
+        },
+      };
+    },
+  } as unknown as File;
+
+  const result = await importDroppedFilesViaBridge(async <T = unknown>(method: string, ...args: unknown[]) => {
+    calls.push({ method, args });
+    if (method === "HostBridge.BeginDroppedFileUpload") {
+      return { upload_id: "up-large", filename: "large.pdf", media_type: "application/pdf" } as T;
+    }
+    if (method === "HostBridge.AppendDroppedFileChunk") {
+      return { upload_id: "up-large", bytes_received: chunkSize } as T;
+    }
+    if (method === "HostBridge.FinishDroppedFileUpload") {
+      return { node_ids: ["node-large"], errors: [] } as T;
+    }
+    return null as T;
+  }, [fakeFile]);
+
+  assert.equal(wholeBufferReads, 0);
+  assert.deepEqual(result, { node_ids: ["node-large"], errors: [] });
+  assert.equal(sliceCalls.length, 17);
+  assert.deepEqual(sliceCalls[0], [0, chunkSize]);
+  assert.equal(sliceCalls[sliceCalls.length - 1][1], total);
+  for (const [start, end] of sliceCalls) {
+    assert.ok(end - start <= chunkSize, `chunk ${start}-${end} exceeded bound`);
+  }
+  assert.equal(
+    calls.filter((c) => c.method === "HostBridge.AppendDroppedFileChunk").length,
+    17,
+  );
+  assert.equal(calls.filter((c) => c.method === "HostBridge.BeginDroppedFileUpload").length, 1);
+  assert.equal(calls.filter((c) => c.method === "HostBridge.FinishDroppedFileUpload").length, 1);
+  assert.equal(calls.some((c) => c.method === "HostBridge.ImportDroppedFiles"), false);
 });

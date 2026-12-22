@@ -607,6 +607,72 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   return encoder(binary);
 }
 
+export const DROPPED_FILE_CHUNK_BYTES = 1024 * 1024;
+
+export interface DroppedImportResult {
+  node_ids?: string[];
+  errors?: string[];
+}
+
+/**
+ * Stream dropped files to Go in bounded chunks via the chunked drop-upload
+ * bridge API instead of materializing the whole file in JS memory.
+ */
+export async function importDroppedFilesViaBridge(
+  call: MygoCall,
+  files: File[],
+  chunkBytes = DROPPED_FILE_CHUNK_BYTES,
+): Promise<DroppedImportResult> {
+  const nodeIds: string[] = [];
+  const errors: string[] = [];
+  const step = Math.max(1, Math.floor(chunkBytes));
+  for (const file of files) {
+    let uploadId = "";
+    try {
+      const session = await call<{ upload_id?: string }>(
+        "HostBridge.BeginDroppedFileUpload",
+        { filename: file.name, media_type: file.type ?? "" },
+      );
+      uploadId = String(session?.upload_id ?? "");
+      if (!uploadId) {
+        throw new Error("BeginDroppedFileUpload returned no upload id");
+      }
+      const size = Number(file.size ?? 0);
+      for (let offset = 0; offset < size; offset += step) {
+        const end = Math.min(size, offset + step);
+        const chunk =
+          typeof file.slice === "function" ? file.slice(offset, end) : file;
+        const dataBase64 = await blobToBase64(chunk);
+        await call("HostBridge.AppendDroppedFileChunk", {
+          upload_id: uploadId,
+          data_base64: dataBase64,
+        });
+      }
+      const result = await call<DroppedImportResult>(
+        "HostBridge.FinishDroppedFileUpload",
+        { upload_id: uploadId },
+      );
+      uploadId = "";
+      if (Array.isArray(result?.node_ids)) nodeIds.push(...result.node_ids);
+      if (Array.isArray(result?.errors)) errors.push(...result.errors);
+    } catch (err) {
+      if (uploadId) {
+        try {
+          await call("HostBridge.CancelDroppedFileUpload", {
+            upload_id: uploadId,
+          });
+        } catch {
+          // Best-effort cleanup; Go also cleans up on finish failures.
+        }
+      }
+      errors.push(
+        `${file.name}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return { node_ids: nodeIds, errors };
+}
+
 export async function uploadAssetViaBridge(
   call: MygoCall,
   file: File,

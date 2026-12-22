@@ -106,26 +106,14 @@ func (v *Vault) ApplyResolvedNode(ctx context.Context, id string, in ResolvedNod
 			if berr != nil {
 				return nil, berr
 			}
-			if in.AnnotationsAssetID != nil {
-				annID, aerr := normalizeOptionalAssetID(*in.AnnotationsAssetID, false)
-				if aerr != nil {
-					return nil, aerr
-				}
-				node.AnnotationsAssetID = annID
+			if err := applyOptionalAssetID(&node.AnnotationsAssetID, in.AnnotationsAssetID); err != nil {
+				return nil, err
 			}
-			if in.PreviewSVGAssetID != nil {
-				svgID, serr := normalizeOptionalAssetID(*in.PreviewSVGAssetID, false)
-				if serr != nil {
-					return nil, serr
-				}
-				node.PreviewSVGAssetID = svgID
+			if err := applyOptionalAssetID(&node.PreviewSVGAssetID, in.PreviewSVGAssetID); err != nil {
+				return nil, err
 			}
-			if in.PreviewPNGAssetID != nil {
-				pngID, perr := normalizeOptionalAssetID(*in.PreviewPNGAssetID, false)
-				if perr != nil {
-					return nil, perr
-				}
-				node.PreviewPNGAssetID = pngID
+			if err := applyOptionalAssetID(&node.PreviewPNGAssetID, in.PreviewPNGAssetID); err != nil {
+				return nil, err
 			}
 			node.Kdoc = nil
 			node.Blob = normalizedBlob
@@ -165,6 +153,20 @@ func (v *Vault) ApplyResolvedNode(ctx context.Context, id string, in ResolvedNod
 		return nil, err
 	}
 	return node, nil
+}
+
+// applyOptionalAssetID validates and assigns an optional asset reference when
+// the resolved input carries an explicit value (nil keeps the current one).
+func applyOptionalAssetID(dst *string, incoming *string) error {
+	if incoming == nil {
+		return nil
+	}
+	id, err := normalizeOptionalAssetID(*incoming, false)
+	if err != nil {
+		return err
+	}
+	*dst = id
+	return nil
 }
 
 // ErrConflictNodeMissing can be returned by app helpers when a conflict target is gone.

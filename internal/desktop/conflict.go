@@ -82,6 +82,9 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 			}
 		}
 	}
+	if detail.DocType == vault.DocTypeDrawing && detail.ContentConflict && detail.Drawing != nil && detail.Remote != nil {
+		detail = st.ensureDrawingConflictAssets(ctx, conflictID, detail)
+	}
 	title := ""
 	if detail.Local != nil {
 		title = detail.Local.Title
@@ -237,6 +240,47 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 	})
 	st.setStatus("Conflict merge opened: " + title)
 	return panel, nil
+}
+
+// ensureDrawingConflictAssets fetches/stages the remote drawing payload and
+// preview snapshots locally so the dual-SVG conflict comparison can render via
+// mygo://asset/<id>. Fetch failures are surfaced on the drawing detail instead
+// of aborting the merge session.
+func (st *ShellState) ensureDrawingConflictAssets(ctx context.Context, conflictID string, detail *app.ConflictDetail) *app.ConflictDetail {
+	if st == nil || detail == nil || detail.Drawing == nil {
+		return detail
+	}
+	v := st.app.ActiveVault()
+	if v == nil {
+		return detail
+	}
+	targets := []string{
+		detail.Drawing.RemotePreviewSVGAssetID,
+		detail.Drawing.RemotePreviewPNGAssetID,
+		detail.Drawing.RemoteBlobAssetID,
+	}
+	svgErr := ""
+	for _, rawID := range targets {
+		if rawID == "" || v.HasLocalAsset(ctx, rawID) {
+			continue
+		}
+		if _, err := st.app.FetchAsset(ctx, rawID, nil); err != nil {
+			if rawID == detail.Drawing.RemotePreviewSVGAssetID && svgErr == "" {
+				svgErr = err.Error()
+			}
+		}
+	}
+	refreshed, err := st.app.GetConflictDetail(ctx, conflictID)
+	if err == nil && refreshed != nil && refreshed.Drawing != nil {
+		detail = refreshed
+	}
+	if detail.Drawing != nil {
+		detail.Drawing.RemotePreviewSVGAvailable = detail.Drawing.RemotePreviewSVGAssetID != "" && v.HasLocalAsset(ctx, detail.Drawing.RemotePreviewSVGAssetID)
+		if svgErr != "" && !detail.Drawing.RemotePreviewSVGAvailable {
+			detail.Drawing.RemotePreviewSVGError = svgErr
+		}
+	}
+	return detail
 }
 
 func (st *ShellState) publishConflictMergePanel(panel *ConflictMergePanel) {

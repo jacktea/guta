@@ -7,6 +7,7 @@ import {
   createPdfPlugin,
   isPdfDescriptor,
   pdfJsResources,
+  resolvePdfLocale,
   resolvePdfTheme,
   type PdfViewerLike,
   type PdfViewerModuleLike,
@@ -284,6 +285,9 @@ test("pdf plugin registration, resources and configuration match host contract",
   assert.equal(config.persistence, "none");
   assert.equal(config.locale, "zh-CN");
   assert.equal(config.theme, "dark");
+  const enConfig = buildPdfViewerConfig({ ...host, locale: "en-US" });
+  assert.equal(enConfig.locale, "en-US");
+  assert.equal(resolvePdfLocale({ ...host, locale: "" }), "zh-CN");
   const features = config.features as Record<string, boolean>;
   assert.equal(features.pageEditing, false);
   assert.equal(features.watermarks, false);
@@ -349,6 +353,16 @@ test("pdf plugin loads Range asset URL, resources, sidecar, theme, view state an
   assert.equal(initialConfig.locale, "zh-CN");
   assert.equal(initialConfig.theme, "dark");
   assert.deepEqual(initialConfig.ignoredShortcuts, [...host.shortcuts]);
+
+  // Native theme/locale updates reconfigure the mounted viewer live.
+  (host as unknown as { locale: string; themeMode: string }).locale = "en-US";
+  (host as unknown as { locale: string; themeMode: string }).themeMode = "light";
+  instance.applyHostPreferences?.({ locale: "en-US", themeMode: "light" });
+  const updatedConfig = fake.configs[fake.configs.length - 1] as Record<string, unknown>;
+  assert.equal(updatedConfig.locale, "en-US");
+  assert.equal(updatedConfig.theme, "light");
+  (host as unknown as { locale: string; themeMode: string }).locale = "zh-CN";
+  (host as unknown as { locale: string; themeMode: string }).themeMode = "dark";
 
   await instance.load(
     basePayload({

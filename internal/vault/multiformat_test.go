@@ -220,7 +220,7 @@ func TestFileCustomExtractorSearchAndPartialReads(t *testing.T) {
 
 	_ = v.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(_ context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
 		if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.MimeType != "application/pdf" {
-			return vault.ExtractedContent{}, vault.ErrExtractorNotApplicable
+			return vault.ExtractedContent{}, nil
 		}
 		return vault.ExtractedContent{
 			Blocks: []vault.ExtractedBlock{

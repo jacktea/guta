@@ -129,9 +129,10 @@ func (v *Vault) IndexedBlocks(ctx context.Context, docID string) ([]DocumentBloc
 	return v.index.queryDocumentBlocks(ctx, docID)
 }
 
-// DocumentAnchors returns the ordered shard anchors for a document.
+// DocumentAnchors returns the ordered shard anchors currently indexed for a
+// document without waiting for pending asynchronous extraction (listing seam).
 func (v *Vault) DocumentAnchors(ctx context.Context, docID string) ([]string, error) {
-	blocks, err := v.DocumentBlocks(ctx, docID)
+	blocks, err := v.IndexedBlocks(ctx, docID)
 	if err != nil {
 		return nil, err
 	}

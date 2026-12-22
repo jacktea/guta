@@ -71,9 +71,14 @@ export interface BuildPdfViewerConfigOptions {
 
 /**
  * Host-owned pdf-viewer configuration: localStorage disabled, first-phase
- * features fixed (no pageEditing/watermarks/dragAndDrop), Chinese locale,
+ * features fixed (no pageEditing/watermarks/dragAndDrop), host locale,
  * host shortcut passthrough, and no PDF tools WASM URL.
  */
+export function resolvePdfLocale(host: PluginHostContext): string {
+  const raw = String(host.locale ?? "").trim();
+  return raw || PDF_HOST_LOCALE;
+}
+
 export function buildPdfViewerConfig(
   host: PluginHostContext,
   options: BuildPdfViewerConfigOptions = {},
@@ -81,7 +86,7 @@ export function buildPdfViewerConfig(
   const theme = options.theme ?? resolvePdfTheme(host);
   return {
     persistence: "none",
-    locale: PDF_HOST_LOCALE,
+    locale: resolvePdfLocale(host),
     theme,
     features: {
       annotations: true,
@@ -919,6 +924,10 @@ async function mountPdfPlugin(
       }
     },
     getViewState,
+    applyHostPreferences(): void {
+      applyTheme();
+      setupThemeWatcher();
+    },
     scrollToAnchor(anchor: string): boolean {
       const page = parsePageAnchor(anchor);
       if (page === null) return false;

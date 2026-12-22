@@ -106,6 +106,12 @@ export type PluginConflictResult =
   | ProposalMergeResultPayload
   | ConflictMergeResult;
 
+/** Native appearance/locale preferences pushed by the Go host. */
+export interface HostPreferences {
+  locale: string;
+  themeMode: string;
+}
+
 export interface PluginHostContext {
   /** BCP-47 locale from the native host (zh-CN / en-US). */
   readonly locale: string;
@@ -167,6 +173,8 @@ export interface DocumentPluginInstance {
   getConflictResult?(): PluginConflictResult | null;
   /** Optional plugin-owned handler for host-routed file drops (e.g. markdown images). */
   handleHostDrop?(files: File[], event: DragEvent): boolean | Promise<boolean>;
+  /** Optional host preference update hook (native theme/locale changes). */
+  applyHostPreferences?(prefs: HostPreferences): void;
   unmount(): void;
 }
 

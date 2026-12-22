@@ -146,6 +146,7 @@ test("drawing helpers parse SVG dimensions and prepare validated bundles", async
   });
   assert.equal(parseDrawingSchemaJson("not json"), null);
   assert.equal(buildDesignerConfig("dark").theme.mode, "dark");
+  assert.equal(buildDesignerConfig("dark", "en-US").locale, "en-US");
 
   const el = createFakeDesignerElement();
   el.viewSchema = { schemaVersion: 1, elements: [{ id: "e1", text: "Hello" }], edges: [] };
@@ -213,6 +214,14 @@ test("drawing plugin lazy-loads designer, probes dirty canvas and flushes bundle
       1,
     );
     assert.equal(instance.probeDirty().dirty, false);
+
+    // Native theme/locale updates reconfigure the mounted designer live.
+    (host as unknown as { locale: string; themeMode: string }).locale = "en-US";
+    (host as unknown as { locale: string; themeMode: string }).themeMode = "dark";
+    instance.applyHostPreferences?.({ locale: "en-US", themeMode: "dark" });
+    const updatedConfig = fakeEl.config as { locale?: string; theme?: { mode?: string } };
+    assert.equal(updatedConfig.locale, "en-US");
+    assert.equal(updatedConfig.theme?.mode, "dark");
 
     fakeEl.viewSchema = {
       schemaVersion: 1,
@@ -326,6 +335,54 @@ test("drawing plugin renders dual-SVG conflict view with three resolution action
     } | null;
     assert.equal(result?.conflict_id, "c1");
     assert.equal(result?.action, "save_as_copy");
+    instance.unmount();
+  } finally {
+    container.remove();
+  }
+});
+
+test("drawing plugin renders graceful message when remote conflict SVG unavailable", async () => {
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const plugin = createDrawingPlugin({
+    loadDesigner: async () => createFakeDesignerModule(),
+    createDesignerElement: () => createFakeDesignerElement(),
+  });
+  const { host } = createFakeHost(async () => null);
+  try {
+    const instance = await plugin.mount(container as unknown as HTMLElement, host);
+    await instance.load({
+      has_document: true,
+      tab_id: "conflict_c2",
+      doc_id: "doc-draw",
+      title: "冲突合并: Board",
+      doc_type: "drawing",
+      view_mode: "conflict",
+      scroll_top: 0,
+      rev: 1,
+      content_hash: "sha256:y",
+      conflict_merge: {
+        conflict_id: "c2",
+        node_id: "doc-draw",
+        kind: "content",
+        doc_type: "drawing",
+        local: { id: "doc-draw", title: "Local", preview_svg_asset_id: "1".repeat(64) },
+        remote: { id: "doc-draw", title: "Remote", preview_svg_asset_id: "2".repeat(64) },
+        drawing: {
+          local_preview_svg_asset_id: "1".repeat(64),
+          remote_preview_svg_asset_id: "2".repeat(64),
+          remote_preview_svg_available: false,
+          remote_preview_svg_error: "fetch failed",
+          dual_svg_compare: true,
+        },
+      },
+    });
+    const remoteSide = container.querySelector(
+      "[data-testid='drawing-conflict-remote']",
+    ) as unknown as HTMLElement | null;
+    assert.ok(remoteSide);
+    assert.equal(remoteSide.querySelector("img"), null);
+    assert.ok((remoteSide.textContent ?? "").includes("fetch failed"));
     instance.unmount();
   } finally {
     container.remove();

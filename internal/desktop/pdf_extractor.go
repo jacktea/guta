@@ -28,11 +28,14 @@ type pdfExtractionJSResult struct {
 // hidden offscreen WebView running @jacktea/pdf-viewer-component's
 // createHeadlessViewer() + getDocumentModel(). It symmetrizes hidden WebView
 // lifecycle management with OffscreenMermaidRenderer via offscreenWebView.
+type pdfExtractionEvaluator func(ctx context.Context, script string) (any, error)
+
 type OffscreenPDFTextExtractor struct {
 	sem       chan struct{}
 	opMu      sync.Mutex
 	offscreen offscreenWebView
 	timeout   time.Duration
+	eval      pdfExtractionEvaluator
 }
 
 // NewOffscreenPDFTextExtractor creates a reusable offscreen PDF text extractor.
@@ -46,6 +49,18 @@ func NewOffscreenPDFTextExtractor() *OffscreenPDFTextExtractor {
 		},
 		timeout: DefaultPDFExtractionTimeout,
 	}
+}
+
+// NewOffscreenPDFTextExtractorWithEvaluator constructs an extractor whose
+// hidden-WebView evaluation step is supplied by the caller (deterministic
+// desktop/service tests and embedders). It exercises the same public
+// ExtractPDFPages validation, timeout, and result-decoding path.
+func NewOffscreenPDFTextExtractorWithEvaluator(eval func(ctx context.Context, script string) (any, error)) *OffscreenPDFTextExtractor {
+	e := NewOffscreenPDFTextExtractor()
+	if eval != nil {
+		e.eval = eval
+	}
+	return e
 }
 
 // SetTimeout overrides the per-extraction timeout (primarily for tests).
@@ -97,6 +112,28 @@ func (e *OffscreenPDFTextExtractor) ExtractPDFPages(ctx context.Context, req vau
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	assetURL := "mygo://asset/" + sha
+	urlJSON, err := json.Marshal(assetURL)
+	if err != nil {
+		return vault.PDFPageExtraction{}, err
+	}
+	script := fmt.Sprintf(`
+if (typeof window.__gotaExtractPdfPages !== "function") {
+  throw new Error("PDF offscreen worker not initialized");
+}
+return await window.__gotaExtractPdfPages(%s);
+`, string(urlJSON))
+	if e.eval != nil {
+		raw, err := e.eval(runCtx, script)
+		if err != nil {
+			if runCtx.Err() != nil {
+				return vault.PDFPageExtraction{}, runCtx.Err()
+			}
+			return vault.PDFPageExtraction{}, fmt.Errorf("desktop: eval PDF extraction: %w", err)
+		}
+		return decodePDFExtractionResult(raw)
+	}
+
 	page, err := e.offscreen.ensureReady(runCtx)
 	if err != nil {
 		if runCtx.Err() != nil {
@@ -104,18 +141,7 @@ func (e *OffscreenPDFTextExtractor) ExtractPDFPages(ctx context.Context, req vau
 		}
 		return vault.PDFPageExtraction{}, err
 	}
-
-	assetURL := "mygo://asset/" + sha
-	urlJSON, err := json.Marshal(assetURL)
-	if err != nil {
-		return vault.PDFPageExtraction{}, err
-	}
-	raw, err := page.EvalContext(runCtx, fmt.Sprintf(`
-if (typeof window.__gotaExtractPdfPages !== "function") {
-  throw new Error("PDF offscreen worker not initialized");
-}
-return await window.__gotaExtractPdfPages(%s);
-`, string(urlJSON)))
+	raw, err := page.EvalContext(runCtx, script)
 	if err != nil {
 		// Destroy the hidden window so any in-flight PDF.js decode/render is
 		// aborted and document memory is released.

@@ -14,8 +14,8 @@ import {
   isValidSha256AssetId,
 } from "./editorConfig.ts";
 import {
-  blobToBase64,
   fetchDrawingPreviewViaBridge,
+  importDroppedFilesViaBridge,
   uploadAssetViaBridge,
   type DirtyProbe,
   type EditorHostController,
@@ -124,6 +124,35 @@ export function App() {
   const mountingRef = useRef<Promise<DocumentPluginInstanceWithHooks | null> | null>(null);
   const hostContextRef = useRef<PluginHostContext | null>(null);
   const hostApiRef = useRef<EditorHostController | null>(null);
+  const hostPreferencesRef = useRef<{ locale: string; themeMode: string }>({
+    locale: "zh-CN",
+    themeMode: "system",
+  });
+  const applyHostPreferences = (next: {
+    locale?: unknown;
+    themeMode?: unknown;
+  }) => {
+    const prev = hostPreferencesRef.current;
+    const rawLocale =
+      typeof next.locale === "string" ? next.locale.trim() : prev.locale;
+    const locale = rawLocale === "en-US" ? "en-US" : "zh-CN";
+    const rawTheme =
+      typeof next.themeMode === "string"
+        ? next.themeMode.trim().toLowerCase()
+        : prev.themeMode;
+    const themeMode =
+      rawTheme === "light" || rawTheme === "dark" ? rawTheme : "system";
+    if (locale === prev.locale && themeMode === prev.themeMode) return;
+    const updated = { locale, themeMode };
+    hostPreferencesRef.current = updated;
+    try {
+      activeInstanceRef.current?.applyHostPreferences?.(updated);
+    } catch {
+      // Ignore plugin preference reconfiguration errors.
+    }
+    forceRender();
+  };
+
 
   const bridgeCall = useMemo<MygoCall>(
     () => (method, ...args) => {
@@ -147,8 +176,12 @@ export function App() {
 
   const hostContext = useMemo<PluginHostContext>(() => {
     return {
-      locale: "zh-CN",
-      themeMode: "system",
+      get locale() {
+        return hostPreferencesRef.current.locale;
+      },
+      get themeMode() {
+        return hostPreferencesRef.current.themeMode;
+      },
       shortcuts: ["Mod-p", "Mod-s", "Mod-w", "Mod-t", "Mod-Shift-f"],
       bridgeCall,
       resolveAssetUrl: (sha: string) => `mygo://asset/${sha.toLowerCase()}`,
@@ -217,14 +250,7 @@ export function App() {
           });
       },
       importDroppedFiles: async (files: File[]) => {
-        const payloads = await Promise.all(
-          files.map(async (file) => ({
-            filename: file.name,
-            media_type: file.type ?? "",
-            data_base64: await blobToBase64(file),
-          })),
-        );
-        return bridgeCall("HostBridge.ImportDroppedFiles", payloads);
+        return importDroppedFilesViaBridge(bridgeCall, files);
       },
       getScrollTop: () => hostRef.current?.scrollTop ?? 0,
       setScrollTop: (top: number) => {
@@ -616,6 +642,21 @@ export function App() {
       const bridge = (window as unknown as { mygo?: RawBridge }).mygo;
       if (bridge?.call) {
         try {
+          const prefs = await bridge.call<{
+            locale?: string;
+            theme_mode?: string;
+            themeMode?: string;
+          }>("HostBridge.GetHostPreferences");
+          if (!cancelled && prefs && typeof prefs === "object") {
+            applyHostPreferences({
+              locale: prefs.locale,
+              themeMode: prefs.theme_mode ?? prefs.themeMode,
+            });
+          }
+        } catch {
+          // Older hosts may not expose GetHostPreferences; keep defaults.
+        }
+        try {
           const active = await bridge.call<ActiveNodePayload>(
             "HostBridge.GetActiveDocument",
           );
@@ -649,6 +690,16 @@ export function App() {
     };
     void loadInitialState();
 
+    const onHostPreferences = (ev: Event) => {
+      const detail = (ev as CustomEvent<Record<string, unknown>>).detail;
+      if (!detail || typeof detail !== "object") return;
+      applyHostPreferences({
+        locale: detail.locale,
+        themeMode: detail.theme_mode ?? detail.themeMode,
+      });
+    };
+    window.addEventListener("gota:host-preferences", onHostPreferences);
+
     const onWindowBlur = () => {
       void (window as unknown as { mygo?: RawBridge }).mygo
         ?.call?.("HostBridge.OnWindowBlur")
@@ -661,6 +712,7 @@ export function App() {
     return () => {
       cancelled = true;
       mountGenRef.current += 1;
+      window.removeEventListener("gota:host-preferences", onHostPreferences);
       window.removeEventListener("blur", onWindowBlur);
       if ((window as unknown as { __gotaHost?: unknown }).__gotaHost === api) {
         delete (window as unknown as { __gotaHost?: unknown }).__gotaHost;
