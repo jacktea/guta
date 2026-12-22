@@ -468,7 +468,7 @@ func TestNodeReferencedAssetIDsAggregatesAllSourcesSortedAndDeduped(t *testing.T
 			if err := json.Unmarshal(rawJSON, &external); err != nil {
 				t.Fatalf("Unmarshal external node: %v", err)
 			}
-			if got := v.NodeReferencedAssetIDs(ctx, &external); !slices.Equal(got, wantMD) {
+			if got := v.NodeReferencedAssetIDs(&external); !slices.Equal(got, wantMD) {
 				t.Fatalf("NodeReferencedAssetIDs(external) = %v, want %v", got, wantMD)
 			}
 		})

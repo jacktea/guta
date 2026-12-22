@@ -287,18 +287,14 @@ func (v *Vault) attachAssetReader(node *Node) {
 	}
 }
 
-func readAssetBytesDirect(assetsDir string, cipher BlobCipher, maxBytes int64, assetID string) ([]byte, error) {
-	sha, err := NormalizeAssetSHA256(assetID)
-	if err != nil {
-		return nil, err
-	}
+func findAssetFileOnDisk(assetsDir, sha string) (name, ext, fullPath string, err error) {
 	dir := filepath.Join(assetsDir, sha[:2])
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, ErrNotFound
+			return "", "", "", ErrNotFound
 		}
-		return nil, fmt.Errorf("vault: read asset dir %s: %w", sha[:2], err)
+		return "", "", "", fmt.Errorf("vault: read asset dir %s: %w", sha[:2], err)
 	}
 	prefix := sha + "."
 	for _, entry := range entries {
@@ -313,31 +309,42 @@ func readAssetBytesDirect(assetsDir string, cipher BlobCipher, maxBytes int64, a
 		if !safeAssetExtensionPattern.MatchString(ext) {
 			continue
 		}
-		f, err := os.Open(filepath.Join(dir, name))
-		if err != nil {
-			continue
-		}
-		raw, rerr := io.ReadAll(io.LimitReader(f, maxBytes+1))
-		_ = f.Close()
-		if rerr != nil {
-			return nil, rerr
-		}
-		if int64(len(raw)) > maxBytes {
-			return nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, maxBytes)
-		}
-		if _, isNoop := cipher.(NoopCipher); !isNoop {
-			return cipher.Decrypt(raw)
-		}
-		return raw, nil
+		return name, ext, filepath.Join(dir, name), nil
 	}
-	return nil, ErrNotFound
+	return "", "", "", ErrNotFound
+}
+
+func readAssetBytesDirect(assetsDir string, cipher BlobCipher, maxBytes int64, assetID string) ([]byte, error) {
+	sha, err := NormalizeAssetSHA256(assetID)
+	if err != nil {
+		return nil, err
+	}
+	_, _, fullPath, err := findAssetFileOnDisk(assetsDir, sha)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(fullPath)
+	if err != nil {
+		return nil, err
+	}
+	raw, rerr := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	_ = f.Close()
+	if rerr != nil {
+		return nil, rerr
+	}
+	if int64(len(raw)) > maxBytes {
+		return nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, maxBytes)
+	}
+	if _, isNoop := cipher.(NoopCipher); !isNoop {
+		return cipher.Decrypt(raw)
+	}
+	return raw, nil
 }
 
 // NodeReferencedAssetIDs returns node.ReferencedAssetIDs() with the vault's
 // lock-free asset reader attached to a shallow copy when node was unmarshaled
 // externally (for example, a remote WebDAV envelope).
-func (v *Vault) NodeReferencedAssetIDs(ctx context.Context, node *Node) []string {
-	_ = ctx
+func (v *Vault) NodeReferencedAssetIDs(node *Node) []string {
 	if node == nil {
 		return nil
 	}
@@ -380,50 +387,7 @@ func (v *Vault) StoreAsset(ctx context.Context, filename, mediaTypeHint string, 
 	if !ok {
 		return nil, fmt.Errorf("%w: unsupported media type %q", ErrInvalidAsset, mediaType)
 	}
-
-	sha := SumSHA256Hex(data)
-	relPath := filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], sha+"."+ext))
-	target := filepath.Join(v.AssetsDir(), sha[:2], sha+"."+ext)
-
-	v.mu.Lock()
-	defer v.mu.Unlock()
-
-	deduped := false
-	if _, err := os.Stat(target); err == nil {
-		deduped = true
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("vault: stat asset %s: %w", sha, err)
-	} else {
-		sealed, err := v.encryptBlob(data)
-		if err != nil {
-			return nil, fmt.Errorf("vault: encrypt asset %s: %w", sha, err)
-		}
-		if err := writeFileAtomic(v.tempDir(), target, sealed); err != nil {
-			return nil, fmt.Errorf("vault: write asset %s: %w", sha, err)
-		}
-	}
-
-	now := v.now().UTC()
-	rec := AssetRecord{
-		SHA256:    sha,
-		Extension: ext,
-		MediaType: mediaType,
-		ByteSize:  int64(len(data)),
-		RelPath:   relPath,
-		CreatedAt: now,
-		Deduped:   deduped,
-	}
-	if existing, found, err := v.index.GetAsset(ctx, sha); err != nil {
-		return nil, err
-	} else if found {
-		deduped = true
-		rec.Deduped = true
-		rec.CreatedAt = existing.CreatedAt
-	}
-	if err := v.upsertAssetRecordLocked(ctx, rec); err != nil {
-		return nil, err
-	}
-	return &rec, nil
+	return v.commitAssetBytes(ctx, ext, mediaType, data)
 }
 
 // GetAssetRecord returns the local index mapping for a stored asset. If the
@@ -453,45 +417,26 @@ func (v *Vault) lookupAssetRecordLocked(ctx context.Context, sha string) (AssetR
 	}
 
 	// Index rebuild fallback: locate assets/<sha[:2]>/<sha>.<ext> on disk.
-	dir := filepath.Join(v.AssetsDir(), sha[:2])
-	entries, err := os.ReadDir(dir)
+	name, ext, fullPath, err := findAssetFileOnDisk(v.AssetsDir(), sha)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return AssetRecord{}, ErrNotFound
-		}
-		return AssetRecord{}, fmt.Errorf("vault: read asset dir: %w", err)
+		return AssetRecord{}, err
 	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if !strings.HasPrefix(name, sha+".") {
-			continue
-		}
-		ext := strings.ToLower(strings.TrimPrefix(name, sha+"."))
-		if !safeAssetExtensionPattern.MatchString(ext) {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return AssetRecord{}, fmt.Errorf("vault: stat asset %s: %w", sha, err)
-		}
-		mediaType := inferAssetMediaTypeOnDisk(ext, filepath.Join(dir, name), v.Cipher())
-		rec = AssetRecord{
-			SHA256:    sha,
-			Extension: ext,
-			MediaType: mediaType,
-			ByteSize:  info.Size(),
-			RelPath:   filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], name)),
-			CreatedAt: info.ModTime().UTC(),
-		}
-		if err := v.index.UpsertAsset(ctx, rec); err != nil {
-			return AssetRecord{}, err
-		}
-		return rec, nil
+	info, err := os.Stat(fullPath)
+	if err != nil {
+		return AssetRecord{}, fmt.Errorf("vault: stat asset %s: %w", sha, err)
 	}
-	return AssetRecord{}, ErrNotFound
+	rec = AssetRecord{
+		SHA256:    sha,
+		Extension: ext,
+		MediaType: inferAssetMediaTypeOnDisk(ext, fullPath, v.Cipher()),
+		ByteSize:  info.Size(),
+		RelPath:   filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], name)),
+		CreatedAt: info.ModTime().UTC(),
+	}
+	if err := v.index.UpsertAsset(ctx, rec); err != nil {
+		return AssetRecord{}, err
+	}
+	return rec, nil
 }
 
 // reconcileAssetsLocked refreshes index.db's assets table against disk while
@@ -733,6 +678,43 @@ func (v *Vault) storeAssetFromReader(
 	return v.storeAssetStreamingCipher(ctx, r, maxBytes, resolveMeta)
 }
 
+func streamReadBounded(ctx context.Context, r io.Reader, maxBytes int64, onChunk func([]byte) error) (int64, []byte, error) {
+	var sniff [512]byte
+	sniffLen := 0
+	buf := make([]byte, streamChunkSize)
+	var total int64
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, err
+		}
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			chunk := buf[:n]
+			total += int64(n)
+			if total > maxBytes {
+				return 0, nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, total, maxBytes)
+			}
+			if sniffLen < len(sniff) {
+				sniffLen += copy(sniff[sniffLen:], chunk)
+			}
+			if err := onChunk(chunk); err != nil {
+				return 0, nil, err
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			return 0, nil, rerr
+		}
+	}
+	if total == 0 {
+		return 0, nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
+	}
+	return total, sniff[:sniffLen], nil
+}
+
 func (v *Vault) storeAssetStreamingNoop(
 	ctx context.Context,
 	r io.Reader,
@@ -760,42 +742,17 @@ func (v *Vault) storeAssetStreamingNoop(
 	}()
 
 	hasher := sha256.New()
-	var sniff [512]byte
-	sniffLen := 0
-	buf := make([]byte, streamChunkSize)
-	var total int64
-
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	total, sniff, err := streamReadBounded(ctx, r, maxBytes, func(chunk []byte) error {
+		if _, werr := hasher.Write(chunk); werr != nil {
+			return werr
 		}
-		n, rerr := r.Read(buf)
-		if n > 0 {
-			chunk := buf[:n]
-			total += int64(n)
-			if total > maxBytes {
-				return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, total, maxBytes)
-			}
-			if sniffLen < len(sniff) {
-				copied := copy(sniff[sniffLen:], chunk)
-				sniffLen += copied
-			}
-			if _, werr := hasher.Write(chunk); werr != nil {
-				return nil, werr
-			}
-			if _, werr := tmp.Write(chunk); werr != nil {
-				return nil, fmt.Errorf("vault: write asset temp file: %w", werr)
-			}
+		if _, werr := tmp.Write(chunk); werr != nil {
+			return fmt.Errorf("vault: write asset temp file: %w", werr)
 		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			return nil, rerr
-		}
-	}
-	if total == 0 {
-		return nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if err := tmp.Sync(); err != nil {
 		return nil, fmt.Errorf("vault: sync asset temp file: %w", err)
@@ -806,7 +763,7 @@ func (v *Vault) storeAssetStreamingNoop(
 	}
 	closed = true
 
-	ext, mediaType, err := resolveMeta(sniff[:sniffLen])
+	ext, mediaType, err := resolveMeta(sniff)
 	if err != nil {
 		return nil, err
 	}
@@ -841,40 +798,18 @@ func (v *Vault) storeAssetStreamingCipher(
 	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
 ) (*AssetRecord, error) {
 	var data bytes.Buffer
-	buf := make([]byte, streamChunkSize)
-	var total int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		n, rerr := r.Read(buf)
-		if n > 0 {
-			total += int64(n)
-			if total > maxBytes {
-				return nil, fmt.Errorf("%w: size %d exceeds %d bytes", ErrInvalidAsset, total, maxBytes)
-			}
-			_, _ = data.Write(buf[:n])
-		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			return nil, rerr
-		}
-	}
-	if total == 0 {
-		return nil, fmt.Errorf("%w: empty data", ErrInvalidAsset)
-	}
-	raw := data.Bytes()
-	sniff := raw
-	if len(sniff) > 512 {
-		sniff = sniff[:512]
+	_, sniff, err := streamReadBounded(ctx, r, maxBytes, func(chunk []byte) error {
+		_, _ = data.Write(chunk)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	ext, mediaType, err := resolveMeta(sniff)
 	if err != nil {
 		return nil, err
 	}
-	return v.commitAssetBytes(ctx, ext, mediaType, raw)
+	return v.commitAssetBytes(ctx, ext, mediaType, data.Bytes())
 }
 
 func (v *Vault) recordAssetLocked(ctx context.Context, sha, ext, mediaType string, byteSize int64, relPath string, deduped bool) (*AssetRecord, error) {
@@ -942,19 +877,35 @@ func (v *Vault) commitAssetBytes(ctx context.Context, ext, mediaType string, dat
 	return v.recordAssetLocked(ctx, sha, ext, mediaType, int64(len(data)), relPath, deduped)
 }
 
-// ReadAssetBytes reads a stored asset's index record and full payload.
+// ReadAssetBytes reads a stored asset's index record and full payload, enforcing
+// the vault's configured MaxAssetBytes before buffering the entire file.
 func (v *Vault) ReadAssetBytes(ctx context.Context, assetID string) (*AssetRecord, []byte, error) {
 	af, err := v.OpenAsset(ctx, assetID)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer func() { _ = af.Close() }()
-	data, err := af.Bytes()
-	if err != nil {
-		return nil, nil, fmt.Errorf("vault: read asset %s: %w", assetID, err)
-	}
-	if maxBytes := v.MaxAssetBytes(); int64(len(data)) > maxBytes {
-		return nil, nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, maxBytes)
+	maxBytes := v.MaxAssetBytes()
+	var data []byte
+	if af.Data != nil {
+		if int64(len(af.Data)) > maxBytes {
+			return nil, nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, maxBytes)
+		}
+		data = append([]byte(nil), af.Data...)
+	} else {
+		if af.File == nil {
+			return nil, nil, errors.New("vault: asset file has no data")
+		}
+		if _, err := af.File.Seek(0, io.SeekStart); err != nil {
+			return nil, nil, fmt.Errorf("vault: seek asset %s: %w", assetID, err)
+		}
+		data, err = io.ReadAll(io.LimitReader(af.File, maxBytes+1))
+		if err != nil {
+			return nil, nil, fmt.Errorf("vault: read asset %s: %w", assetID, err)
+		}
+		if int64(len(data)) > maxBytes {
+			return nil, nil, fmt.Errorf("%w: asset exceeds %d bytes", ErrInvalidAsset, maxBytes)
+		}
 	}
 	rec := af.Record
 	return &rec, data, nil

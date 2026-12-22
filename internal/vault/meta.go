@@ -161,29 +161,9 @@ func (v *Vault) UpdateDocumentIfRev(ctx context.Context, id string, expectedRev 
 	if node.Rev != expectedRev {
 		return nil, &RevisionConflictError{NodeID: node.ID, ExpectedRev: expectedRev, ActualRev: node.Rev}
 	}
-	if node.Kind != NodeKindDocument {
-		return nil, ErrNotDocument
-	}
-	if node.EffectiveDocType() != DocTypeKDoc {
-		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
-	}
-	if kdoc == nil {
-		kdoc = EmptyDocument()
-	}
-	normalized, err := NormalizeKDoc(kdoc)
-	if err != nil {
+	if err := applyKDocUpdate(node, kdoc); err != nil {
 		return nil, err
 	}
-	if err := ValidateKDoc(normalized); err != nil {
-		return nil, err
-	}
-	hash, err := ContentHash(normalized)
-	if err != nil {
-		return nil, err
-	}
-	node.DocType = DocTypeKDoc
-	node.Kdoc = normalized
-	node.ContentHash = hash
 	bumpNode(node, v.now())
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err

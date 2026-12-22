@@ -289,6 +289,33 @@ func validateNodePayload(node *Node) error {
 	return processNodePayload(node, true)
 }
 
+func applyKDocUpdate(node *Node, kdoc map[string]any) error {
+	if node.Kind != NodeKindDocument {
+		return ErrNotDocument
+	}
+	if node.EffectiveDocType() != DocTypeKDoc {
+		return fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
+	}
+	if kdoc == nil {
+		kdoc = EmptyDocument()
+	}
+	normalized, err := NormalizeKDoc(kdoc)
+	if err != nil {
+		return err
+	}
+	if err := ValidateKDoc(normalized); err != nil {
+		return err
+	}
+	hash, err := ContentHash(normalized)
+	if err != nil {
+		return err
+	}
+	node.DocType = DocTypeKDoc
+	node.Kdoc = normalized
+	node.ContentHash = hash
+	return nil
+}
+
 func processNodePayload(node *Node, strict bool) error {
 	if node == nil {
 		return fmt.Errorf("vault: nil node")

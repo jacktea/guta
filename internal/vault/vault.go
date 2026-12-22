@@ -272,7 +272,7 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 	v.mu.Lock()
 	err = v.reconcileIndexLocked(ctx)
 	v.mu.Unlock()
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && isSQLiteCorruptError(err) {
 		// Rebuild a corrupt index database cleanly once.
 		_ = index.Close()
 		removeSQLiteFiles(indexPath)
@@ -296,7 +296,7 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 
 func openIndexDBWithRecovery(ctx context.Context, indexPath string) (*IndexDB, error) {
 	index, err := OpenIndexDB(ctx, indexPath)
-	if err == nil || ctx.Err() != nil {
+	if err == nil || ctx.Err() != nil || !isSQLiteCorruptError(err) {
 		return index, err
 	}
 	info, serr := os.Stat(indexPath)
@@ -305,6 +305,18 @@ func openIndexDBWithRecovery(ctx context.Context, indexPath string) (*IndexDB, e
 	}
 	removeSQLiteFiles(indexPath)
 	return OpenIndexDB(ctx, indexPath)
+}
+
+func isSQLiteCorruptError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not a database") ||
+		strings.Contains(msg, "malformed") ||
+		strings.Contains(msg, "corrupt") ||
+		strings.Contains(msg, "sqlite_notadb") ||
+		strings.Contains(msg, "sqlite_corrupt")
 }
 
 func removeSQLiteFiles(dbPath string) {
