@@ -180,3 +180,26 @@ func TestProtocolHandlerStreamsRealVaultAssets(t *testing.T) {
 		t.Fatalf("chain resolver sample status=%d len=%d", chainRec.Code, chainRec.Body.Len())
 	}
 }
+
+func TestProtocolHandlerServesFrontendWorkerWithJavaScriptMIME(t *testing.T) {
+	t.Parallel()
+
+	frontendFS := fstest.MapFS{
+		"assets/worker-entry-abc123.js": {Data: []byte("self.onmessage = () => {};")},
+	}
+	handler := desktop.NewProtocolHandler(frontendFS, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "mygo://localhost/assets/worker-entry-abc123.js", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET worker status = %d, want 200", rec.Code)
+	}
+	ct := strings.ToLower(rec.Header().Get("Content-Type"))
+	if !strings.Contains(ct, "javascript") {
+		t.Fatalf("worker Content-Type = %q, want JavaScript MIME", rec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(rec.Body.String(), "onmessage") {
+		t.Fatalf("worker body = %q", rec.Body.String())
+	}
+}
