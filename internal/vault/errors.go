@@ -55,7 +55,38 @@ var (
 	ErrInvalidDrawing = errors.New("vault: invalid drawing snapshot")
 	// ErrDrawingNotFound indicates no cached snapshot exists for a drawing revision.
 	ErrDrawingNotFound = errors.New("vault: drawing snapshot not found")
+	// ErrCapabilityUnsupported indicates a document type does not support an operation.
+	ErrCapabilityUnsupported = errors.New("vault: capability unsupported")
+	// ErrAssetNotReady indicates a blob asset is not available locally yet.
+	ErrAssetNotReady = errors.New("vault: asset not available locally")
+	// ErrExtractorNotApplicable lets a registered extractor defer to the next one.
+	ErrExtractorNotApplicable = errors.New("vault: content extractor not applicable")
 )
+
+// CapabilityUnsupportedError carries the rejected document type and capability.
+type CapabilityUnsupportedError struct {
+	DocType    DocType
+	Capability string
+	Message    string
+}
+
+func (e *CapabilityUnsupportedError) Error() string {
+	if e == nil {
+		return ErrCapabilityUnsupported.Error()
+	}
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("vault: capability %q is not supported for doc_type %q", e.Capability, e.DocType)
+}
+
+// Unwrap allows errors.Is(err, ErrCapabilityUnsupported).
+func (e *CapabilityUnsupportedError) Unwrap() error { return ErrCapabilityUnsupported }
+
+// NewCapabilityUnsupportedError builds a structured capability error.
+func NewCapabilityUnsupportedError(docType DocType, capability string) error {
+	return &CapabilityUnsupportedError{DocType: docType, Capability: capability}
+}
 
 // ValidationError carries the KDoc validator issues for an invalid document.
 // It unwraps to ErrInvalidDocument.

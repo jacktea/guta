@@ -22,6 +22,8 @@ const (
 	ProposalKindPatch = "patch"
 	// ProposalKindMeta is an outer-metadata update proposal.
 	ProposalKindMeta = "meta"
+	// ProposalKindText is a Markdown text-level update proposal.
+	ProposalKindText = "text"
 
 	// ProposalStatusPending is the on-disk pending status.
 	ProposalStatusPending = "pending"
@@ -71,6 +73,7 @@ type Proposal struct {
 	Ops              []kdoc.BlockPatchOp `json:"ops,omitempty"`
 	Target           map[string]any      `json:"target,omitempty"`
 	TargetMeta       map[string]any      `json:"target_meta,omitempty"`
+	TargetText       string              `json:"target_text,omitempty"`
 	AffectedBlockIDs []string            `json:"affected_block_ids,omitempty"`
 	Warnings         []string            `json:"warnings,omitempty"`
 	Summary          string              `json:"summary,omitempty"`
@@ -106,6 +109,7 @@ type ProposalResolveRequest struct {
 	ProposalID  string         `json:"proposal_id"`
 	Action      string         `json:"action"` // accept | reject
 	MergedKdoc  map[string]any `json:"merged_kdoc,omitempty"`
+	MergedText  *string        `json:"merged_text,omitempty"`
 	ExpectedRev *int64         `json:"expected_rev,omitempty"`
 }
 
@@ -276,6 +280,8 @@ func readProposalFile(v *vault.Vault, id string) (*Proposal, error) {
 			p.Kind = ProposalKindPatch
 		} else if len(p.TargetMeta) > 0 {
 			p.Kind = ProposalKindMeta
+		} else if p.TargetText != "" {
+			p.Kind = ProposalKindText
 		}
 	}
 	return &p, nil
@@ -323,9 +329,12 @@ func (a *App) PatchDocument(ctx context.Context, req PatchDocumentRequest) (Patc
 	if err != nil {
 		return PatchDocumentResult{}, err
 	}
-	v, _, err := a.requireActiveDocument(ctx, req.DocID)
+	v, activeNode, err := a.requireActiveDocument(ctx, req.DocID)
 	if err != nil {
 		return PatchDocumentResult{}, err
+	}
+	if activeNode.EffectiveDocType() != vault.DocTypeKDoc {
+		return PatchDocumentResult{}, vault.NewCapabilityUnsupportedError(activeNode.EffectiveDocType(), "block_patch")
 	}
 	if req.BaseRev <= 0 {
 		return PatchDocumentResult{}, fmt.Errorf("app: base_rev must be a positive integer")
@@ -339,6 +348,9 @@ func (a *App) PatchDocument(ctx context.Context, req PatchDocumentRequest) (Patc
 		}
 		if node.IsDeleted() {
 			return PatchDocumentResult{}, false, vault.ErrNodeDeleted
+		}
+		if node.EffectiveDocType() != vault.DocTypeKDoc {
+			return PatchDocumentResult{}, false, vault.NewCapabilityUnsupportedError(node.EffectiveDocType(), "block_patch")
 		}
 		if node.Rev != req.BaseRev {
 			return PatchDocumentResult{}, false, &StaleRevisionError{DocID: node.ID, BaseRev: req.BaseRev, CurrentRev: node.Rev}
@@ -669,6 +681,57 @@ func (a *App) ResolveProposal(ctx context.Context, req ProposalResolveRequest) (
 		return nil
 	}
 
+	if req.MergedText != nil {
+		if node.Kind != vault.NodeKindDocument {
+			a.propMu.Unlock()
+			return ProposalResolveResult{}, vault.ErrNotDocument
+		}
+		if node.EffectiveDocType() != vault.DocTypeMarkdown {
+			a.propMu.Unlock()
+			return ProposalResolveResult{}, vault.NewCapabilityUnsupportedError(node.EffectiveDocType(), "text_update")
+		}
+		expected := node.Rev
+		if req.ExpectedRev != nil && *req.ExpectedRev > 0 {
+			expected = *req.ExpectedRev
+		}
+		updated, uerr := v.UpdateMarkdownTextIfRev(ctx, node.ID, expected, *req.MergedText)
+		if uerr != nil {
+			var conflict *vault.RevisionConflictError
+			if errors.As(uerr, &conflict) {
+				cur := node.Rev
+				if latest, lerr := v.GetNode(ctx, node.ID); lerr == nil {
+					cur = latest.Rev
+				}
+				a.propMu.Unlock()
+				res.Status = "stale"
+				res.Stale = true
+				res.RequiresMerge = true
+				res.CurrentRev = cur
+				res.Message = "document changed while merging; re-open the proposal diff"
+				res.Proposal = prop
+				if latest, lerr := v.GetNode(ctx, node.ID); lerr == nil {
+					res.Node = latest
+				}
+				return res, nil
+			}
+			a.propMu.Unlock()
+			return ProposalResolveResult{}, uerr
+		}
+		if derr := deleteProposal(); derr != nil {
+			a.propMu.Unlock()
+			return ProposalResolveResult{}, derr
+		}
+		a.propMu.Unlock()
+		a.notifyProposalChanged()
+		res.Status = "accepted"
+		res.Merged = true
+		res.Rev = updated.Rev
+		res.ContentHash = updated.ContentHash
+		res.CurrentRev = updated.Rev
+		res.Node = updated
+		return res, nil
+	}
+
 	if req.MergedKdoc != nil {
 		if node.Kind != vault.NodeKindDocument {
 			a.propMu.Unlock()
@@ -720,11 +783,13 @@ func (a *App) ResolveProposal(ctx context.Context, req ProposalResolveRequest) (
 		a.propMu.Unlock()
 		res.Status = "stale"
 		res.Stale = true
-		res.RequiresMerge = prop.Kind == ProposalKindPatch
+		res.RequiresMerge = prop.Kind == ProposalKindPatch || prop.Kind == ProposalKindText
 		res.CurrentRev = node.Rev
 		res.Proposal = prop
 		res.Node = node
-		if res.RequiresMerge {
+		if prop.Kind == ProposalKindText {
+			res.Message = "proposal base_rev is stale; open text diff merge view to resolve against latest local markdown"
+		} else if res.RequiresMerge {
 			res.Message = "proposal base_rev is stale; open kdoc-diff merge view to resolve against latest local document"
 		} else {
 			res.Message = "metadata proposal base_rev is stale; reject and re-propose"
@@ -745,6 +810,35 @@ func (a *App) ResolveProposal(ctx context.Context, req ProposalResolveRequest) (
 				res.CurrentRev = conflict.ActualRev
 				res.Proposal = prop
 				res.Message = "proposal base_rev is stale; open kdoc-diff merge view to resolve against latest local document"
+				return res, nil
+			}
+			a.propMu.Unlock()
+			return ProposalResolveResult{}, uerr
+		}
+		if derr := deleteProposal(); derr != nil {
+			a.propMu.Unlock()
+			return ProposalResolveResult{}, derr
+		}
+		a.propMu.Unlock()
+		a.notifyProposalChanged()
+		res.Status = "accepted"
+		res.Rev = updated.Rev
+		res.ContentHash = updated.ContentHash
+		res.CurrentRev = updated.Rev
+		res.Node = updated
+		return res, nil
+	case ProposalKindText:
+		updated, uerr := v.UpdateMarkdownTextIfRev(ctx, node.ID, prop.BaseRev, prop.TargetText)
+		if uerr != nil {
+			var conflict *vault.RevisionConflictError
+			if errors.As(uerr, &conflict) {
+				a.propMu.Unlock()
+				res.Status = "stale"
+				res.Stale = true
+				res.RequiresMerge = true
+				res.CurrentRev = conflict.ActualRev
+				res.Proposal = prop
+				res.Message = "proposal base_rev is stale; open text diff merge view to resolve against latest local markdown"
 				return res, nil
 			}
 			a.propMu.Unlock()

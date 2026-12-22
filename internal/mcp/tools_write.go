@@ -37,6 +37,17 @@ func (ct *coreTools) docCreate(ctx context.Context, args map[string]any) (any, e
 	default:
 		return nil, invalidArgs("kind must be document or folder")
 	}
+	docTypeStr, _, err := optionalString(args, "doc_type")
+	if err != nil {
+		return nil, err
+	}
+	docTypeStr = strings.ToLower(strings.TrimSpace(docTypeStr))
+	if docTypeStr == "" {
+		docTypeStr = string(vault.DocTypeKDoc)
+	}
+	if docTypeStr != string(vault.DocTypeKDoc) && docTypeStr != string(vault.DocTypeMarkdown) {
+		return nil, invalidArgs("doc_type must be kdoc or markdown")
+	}
 	parentSet, parentID, err := parseParentID(args)
 	if err != nil {
 		return nil, err
@@ -69,9 +80,28 @@ func (ct *coreTools) docCreate(ctx context.Context, args map[string]any) (any, e
 		}
 	}
 	if kind == vault.NodeKindFolder {
-		if hasMarkdown || hasKdoc {
+		if hasMarkdown || hasKdoc || (docTypeStr != string(vault.DocTypeKDoc) && docTypeStr != "") {
+			if docTypeStr != string(vault.DocTypeKDoc) {
+				return nil, invalidArgs("folder cannot have doc_type")
+			}
 			return nil, invalidArgs("folder cannot have markdown or kdoc content")
 		}
+	}
+	if kind == vault.NodeKindDocument && docTypeStr == string(vault.DocTypeMarkdown) {
+		if hasKdoc {
+			return nil, invalidArgs("kdoc is only valid when doc_type is kdoc")
+		}
+		if !hasMarkdown {
+			markdownSrc = ""
+		}
+		node, cerr := ct.app.CreateMarkdownDocument(ctx, parentID, title, "", []byte(markdownSrc), tags)
+		if cerr != nil {
+			return nil, mapAppError(cerr)
+		}
+		if ref, ok := ct.ui.(WorkspaceRefresher); ok {
+			ref.RefreshWorkspace(ctx)
+		}
+		return ct.nodeToolResult(node), nil
 	}
 	var body map[string]any
 	if kind == vault.NodeKindDocument {
@@ -104,8 +134,13 @@ func (ct *coreTools) docCreate(ctx context.Context, args map[string]any) (any, e
 			body = vault.EmptyDocument()
 		}
 	}
+	createDocType := vault.DocType(docTypeStr)
+	if kind == vault.NodeKindFolder {
+		createDocType = ""
+	}
 	node, err := ct.app.CreateNode(ctx, vault.CreateNodeInput{
 		Kind:     kind,
+		DocType:  createDocType,
 		Title:    title,
 		ParentID: parentID,
 		Tags:     tags,
@@ -117,7 +152,7 @@ func (ct *coreTools) docCreate(ctx context.Context, args map[string]any) (any, e
 	if ref, ok := ct.ui.(WorkspaceRefresher); ok {
 		ref.RefreshWorkspace(ctx)
 	}
-	return nodeToolResult(node), nil
+	return ct.nodeToolResult(node), nil
 }
 
 // --- doc_update_meta ---
@@ -184,7 +219,7 @@ func (ct *coreTools) docUpdateMeta(ctx context.Context, args map[string]any) (an
 	if ref, ok := ct.ui.(WorkspaceRefresher); ok {
 		ref.RefreshWorkspace(ctx)
 	}
-	out := nodeToolResult(node)
+	out := ct.nodeToolResult(node)
 	out["mode"] = mode
 	out["applied"] = true
 	return out, nil
@@ -196,6 +231,19 @@ func (ct *coreTools) docPatchBlocks(ctx context.Context, args map[string]any) (a
 	docID, err := requiredString(args, "doc_id")
 	if err != nil {
 		return nil, err
+	}
+	node, err := ct.app.GetNode(ctx, docID)
+	if err != nil {
+		return nil, mapAppError(err)
+	}
+	if node.IsDeleted() {
+		return nil, mapAppError(vault.ErrNodeDeleted)
+	}
+	if node.Kind != vault.NodeKindDocument {
+		return nil, mapAppError(vault.ErrNotDocument)
+	}
+	if node.EffectiveDocType() != vault.DocTypeKDoc {
+		return nil, mapAppError(vault.NewCapabilityUnsupportedError(node.EffectiveDocType(), "block_patch"))
 	}
 	baseRev, err := requiredInt64(args, "base_rev")
 	if err != nil {
@@ -283,6 +331,69 @@ func (ct *coreTools) docPatchBlocks(ctx context.Context, args map[string]any) (a
 	return out, nil
 }
 
+// --- doc_update_text ---
+
+func (ct *coreTools) docUpdateText(ctx context.Context, args map[string]any) (any, error) {
+	docID, err := requiredString(args, "doc_id")
+	if err != nil {
+		return nil, err
+	}
+	baseRev, err := requiredInt64(args, "base_rev")
+	if err != nil {
+		return nil, err
+	}
+	if baseRev <= 0 {
+		return nil, invalidArgs("base_rev must be a positive integer")
+	}
+	text, err := requiredStringAllowEmpty(args, "text")
+	if err != nil {
+		return nil, err
+	}
+	mode, _, err := optionalString(args, "mode")
+	if err != nil {
+		return nil, err
+	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		mode = app.PatchModePropose
+	}
+	if mode != app.PatchModePropose && mode != app.PatchModeApply {
+		return nil, mapAppError(fmt.Errorf("%w: %q", app.ErrInvalidMode, mode))
+	}
+	res, err := ct.app.UpdateMarkdownText(ctx, app.UpdateTextRequest{
+		DocID:   docID,
+		BaseRev: baseRev,
+		Text:    text,
+		Mode:    mode,
+	})
+	if err != nil {
+		return nil, mapAppError(err)
+	}
+	if mode == app.PatchModePropose {
+		if ref, ok := ct.ui.(WorkspaceRefresher); ok {
+			ref.RefreshWorkspace(ctx)
+		}
+		return map[string]any{
+			"mode":         res.Mode,
+			"doc_id":       res.DocID,
+			"base_rev":     res.BaseRev,
+			"rev":          res.Rev,
+			"content_hash": res.ContentHash,
+			"proposal":     proposalSummary(res.Proposal),
+		}, nil
+	}
+	out := ct.nodeToolResult(res.Node)
+	out["mode"] = res.Mode
+	out["applied"] = true
+	out["base_rev"] = res.BaseRev
+	out["rev"] = res.Rev
+	out["content_hash"] = res.ContentHash
+	if ref, ok := ct.ui.(WorkspaceRefresher); ok {
+		ref.RefreshWorkspace(ctx)
+	}
+	return out, nil
+}
+
 // --- proposal_list / proposal_resolve ---
 
 func (ct *coreTools) proposalList(ctx context.Context, args map[string]any) (any, error) {
@@ -323,6 +434,13 @@ func (ct *coreTools) proposalResolve(ctx context.Context, args map[string]any) (
 			return nil, invalidArgs("merged_kdoc must be an object")
 		}
 		req.MergedKdoc = m
+	}
+	if raw, ok := args["merged_text"]; ok && raw != nil {
+		s, ok := raw.(string)
+		if !ok {
+			return nil, invalidArgs("merged_text must be a string")
+		}
+		req.MergedText = &s
 	}
 	if raw, ok := args["expected_rev"]; ok && raw != nil {
 		n, ok := jsonutil.ToInt64(raw)

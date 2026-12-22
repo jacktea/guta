@@ -1,8 +1,14 @@
 export interface LinkSearchResult {
   doc_id: string;
   title: string;
+  doc_type?: string;
+  mime_type?: string;
+  byte_size?: number;
+  asset_ready?: boolean;
   match_type?: string;
   block_id?: string;
+  anchor?: string;
+  anchors?: string[];
   top_level_block_id?: string;
   block_type?: string;
   heading_level?: number;
