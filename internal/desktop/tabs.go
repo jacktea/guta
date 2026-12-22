@@ -42,9 +42,10 @@ type tabRecord struct {
 	ViewMode    TabViewMode
 	ScrollTop   float64
 	Dirty       bool
-	Rev         int64
-	ContentHash string
-	notifyGen   uint64
+	Rev               int64
+	ContentHash       string
+	notifyGen         uint64
+	pendingFocusTitle bool
 }
 
 func tabIDForDoc(docID string) string {
@@ -150,11 +151,55 @@ func (st *ShellState) activeTabCopyLocked() *tabRecord {
 	return &cp
 }
 
+// emptyDocumentContentHash caches the canonical hash of vault.EmptyDocument()
+// so a single empty editor paragraph created by normalizeKdocForEditor is not
+// falsely treated as an unsaved mutation.
+var emptyDocumentContentHash = func() string {
+	h, err := vault.ContentHash(vault.EmptyDocument())
+	if err != nil {
+		return ""
+	}
+	return h
+}()
+
+func isEffectivelyEmptyKdoc(kdoc map[string]any) bool {
+	if len(kdoc) == 0 {
+		return true
+	}
+	raw, ok := kdoc["content"]
+	if !ok || raw == nil {
+		return true
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		return false
+	}
+	if len(items) == 0 {
+		return true
+	}
+	if len(items) != 1 {
+		return false
+	}
+	block, ok := items[0].(map[string]any)
+	if !ok || block["type"] != "paragraph" {
+		return false
+	}
+	bc, ok := block["content"]
+	if !ok || bc == nil {
+		return true
+	}
+	bItems, ok := bc.([]any)
+	return ok && len(bItems) == 0
+}
+
 // kdocDiffersFromBaseline reports whether the live editor KDoc differs from
 // the tab's last-persisted content_hash baseline (detects unsignaled mutations
 // even when the frontend dirty flag is false).
 func kdocDiffersFromBaseline(kdoc map[string]any, baselineContentHash string) bool {
 	if len(kdoc) == 0 {
+		return false
+	}
+	if baselineContentHash != "" && baselineContentHash == emptyDocumentContentHash && isEffectivelyEmptyKdoc(kdoc) {
 		return false
 	}
 	liveHash, err := vault.ContentHash(kdoc)
@@ -252,6 +297,10 @@ func (st *ShellState) ListTabs(_ context.Context) ([]TabInfo, error) {
 // OpenTab opens a document in a tab, activating it. Switching away from the
 // currently active tab synchronously flushes pending edits first.
 func (st *ShellState) OpenTab(ctx context.Context, docID string) (TabInfo, error) {
+	return st.openTabInternal(ctx, docID, false)
+}
+
+func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTitle bool) (TabInfo, error) {
 	if st == nil || st.app == nil {
 		return TabInfo{}, errors.New("desktop: missing shell state")
 	}
@@ -278,6 +327,8 @@ func (st *ShellState) OpenTab(ctx context.Context, docID string) (TabInfo, error
 		return TabInfo{}, err
 	}
 
+	st.flushPendingDocTitle(ctx)
+
 	st.flushMu.Lock()
 	defer st.flushMu.Unlock()
 
@@ -297,12 +348,13 @@ func (st *ShellState) OpenTab(ctx context.Context, docID string) (TabInfo, error
 	rec := st.findTabByDocLocked(docID)
 	if rec == nil {
 		rec = &tabRecord{
-			ID:          tabIDForDoc(docID),
-			DocID:       docID,
-			Title:       node.Title,
-			ViewMode:    TabViewEditor,
-			Rev:         node.Rev,
-			ContentHash: node.ContentHash,
+			ID:                tabIDForDoc(docID),
+			DocID:             docID,
+			Title:             node.Title,
+			ViewMode:          TabViewEditor,
+			Rev:               node.Rev,
+			ContentHash:       node.ContentHash,
+			pendingFocusTitle: focusTitle,
 		}
 		st.tabs = append(st.tabs, rec)
 	} else {
@@ -310,6 +362,9 @@ func (st *ShellState) OpenTab(ctx context.Context, docID string) (TabInfo, error
 		rec.Rev = node.Rev
 		rec.ContentHash = node.ContentHash
 		rec.Dirty = false
+		if focusTitle {
+			rec.pendingFocusTitle = true
+		}
 	}
 	st.activeTabID = rec.ID
 	st.autosaveStopLocked()
@@ -317,6 +372,7 @@ func (st *ShellState) OpenTab(ctx context.Context, docID string) (TabInfo, error
 	st.tabMu.Unlock()
 
 	st.clearAISelectionForDoc(docID)
+	st.syncDocTitleForTab(docID, info.Title)
 	st.publishTabsAndSelect(docID)
 	if err := st.applyActiveRuntime(ctx); err != nil {
 		st.setStatusError(err)
@@ -340,6 +396,8 @@ func (st *ShellState) ActivateTab(ctx context.Context, tabID string) (TabInfo, e
 	if st == nil || st.app == nil {
 		return TabInfo{}, errors.New("desktop: missing shell state")
 	}
+	st.flushPendingDocTitle(ctx)
+
 	st.flushMu.Lock()
 	defer st.flushMu.Unlock()
 
@@ -376,6 +434,7 @@ func (st *ShellState) ActivateTab(ctx context.Context, tabID string) (TabInfo, e
 	st.tabMu.Unlock()
 
 	st.clearAISelectionForDoc(info.DocID)
+	st.syncDocTitleForTab(info.DocID, info.Title)
 	st.publishTabsAndSelect(info.DocID)
 	if err := st.applyActiveRuntime(ctx); err != nil {
 		st.setStatusError(err)
@@ -401,6 +460,8 @@ func (st *ShellState) CloseTab(ctx context.Context, tabID string) (TabInfo, erro
 	if st == nil || st.app == nil {
 		return TabInfo{}, errors.New("desktop: missing shell state")
 	}
+	st.flushPendingDocTitle(ctx)
+
 	st.flushMu.Lock()
 	defer st.flushMu.Unlock()
 
@@ -464,6 +525,7 @@ func (st *ShellState) CloseTab(ctx context.Context, tabID string) (TabInfo, erro
 	}
 	if nextInfo == nil {
 		st.clearAISelectionForDoc("")
+		st.syncDocTitleForTab("", "")
 		st.publishTabs()
 		if rt := st.EditorRuntime(); rt != nil {
 			if err := rt.Clear(ctx); err != nil {
@@ -474,6 +536,7 @@ func (st *ShellState) CloseTab(ctx context.Context, tabID string) (TabInfo, erro
 		return TabInfo{}, nil
 	}
 	st.clearAISelectionForDoc(nextInfo.DocID)
+	st.syncDocTitleForTab(nextInfo.DocID, nextInfo.Title)
 	st.publishTabsAndSelect(nextInfo.DocID)
 	if err := st.applyActiveRuntime(ctx); err != nil {
 		st.setStatusError(err)
@@ -496,8 +559,8 @@ func (st *ShellState) CloseActiveTab(ctx context.Context) (TabInfo, error) {
 	return st.CloseTab(ctx, activeID)
 }
 
-// NewDocumentTab creates a new Untitled document at the vault root and opens
-// it in a tab (used by the Mod-t shortcut).
+// NewDocumentTab creates a new untitled document at the vault root and opens
+// it in a tab (used by the Mod-t shortcut and the tab bar "+" button).
 func (st *ShellState) NewDocumentTab(ctx context.Context) (TabInfo, error) {
 	if st == nil || st.app == nil {
 		return TabInfo{}, errors.New("desktop: missing shell state")
@@ -507,11 +570,7 @@ func (st *ShellState) NewDocumentTab(ctx context.Context) (TabInfo, error) {
 		st.setStatusError(err)
 		return TabInfo{}, err
 	}
-	node, err := st.CreateDocument(ctx, "", "Untitled", nil)
-	if err != nil {
-		return TabInfo{}, err
-	}
-	return st.OpenTab(ctx, node.ID)
+	return st.CreateUntitledDocument(ctx, "")
 }
 
 // SetTabViewMode switches a tab between editor and diff views, synchronously
@@ -525,6 +584,8 @@ func (st *ShellState) SetTabViewMode(ctx context.Context, tabID string, mode Tab
 		st.setStatusError(err)
 		return TabInfo{}, err
 	}
+	st.flushPendingDocTitle(ctx)
+
 	st.flushMu.Lock()
 	defer st.flushMu.Unlock()
 
@@ -720,6 +781,8 @@ func (st *ShellState) FlushActive(ctx context.Context) (FlushResult, error) {
 	if st == nil {
 		return FlushResult{}, errors.New("desktop: missing shell state")
 	}
+	st.flushPendingDocTitle(ctx)
+
 	st.flushMu.Lock()
 	defer st.flushMu.Unlock()
 	return st.flushActiveLocked(ctx)
@@ -735,6 +798,8 @@ func (st *ShellState) FlushDocument(ctx context.Context, docID string) (FlushRes
 	if st == nil {
 		return FlushResult{}, errors.New("desktop: missing shell state")
 	}
+	st.flushPendingDocTitle(ctx)
+
 	st.flushMu.Lock()
 	defer st.flushMu.Unlock()
 	st.tabMu.Lock()
@@ -832,6 +897,10 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 
 	node, err := st.app.UpdateDocument(ctx, tab.DocID, buf.Kdoc)
 	if err != nil {
+		if errors.Is(err, vault.ErrNodeDeleted) || errors.Is(err, vault.ErrNotFound) {
+			st.removeTabsForDeletedNodes(ctx, []string{tab.DocID})
+			return FlushResult{DocID: tab.DocID, TabID: tab.ID}, nil
+		}
 		st.setStatusError(err)
 		return res, err
 	}
@@ -915,11 +984,16 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	if node.Kind != vault.NodeKindDocument {
 		return ActiveDocument{}, vault.ErrNotDocument
 	}
+	focusTitle := false
 	st.tabMu.Lock()
 	if rec := st.findTabByIDLocked(tab.ID); rec != nil {
 		rec.Title = node.Title
 		rec.Rev = node.Rev
 		rec.ContentHash = node.ContentHash
+		if rec.pendingFocusTitle {
+			focusTitle = true
+			rec.pendingFocusTitle = false
+		}
 		cp := *rec
 		tab = &cp
 	}
@@ -934,6 +1008,7 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		Rev:         tab.Rev,
 		ContentHash: tab.ContentHash,
 		Kdoc:        node.Kdoc,
+		FocusTitle:  focusTitle,
 	}, nil
 }
 
@@ -972,10 +1047,123 @@ func (st *ShellState) resetTabs(ctx context.Context) {
 	st.autosaveStopLocked()
 	rt := st.editorRuntime
 	st.tabMu.Unlock()
+	st.syncDocTitleForTab("", "")
 	st.publishTabs()
 	if rt != nil {
 		_ = rt.Clear(ctx)
 	}
+}
+
+// syncRenamedTab keeps open tab metadata and the editor header title aligned
+// when a node is renamed from any surface (tree, header input, MCP, or dialog).
+func (st *ShellState) syncRenamedTab(docID, title string, rev int64) {
+	if st == nil || docID == "" {
+		return
+	}
+	changed := false
+	isActive := false
+	st.tabMu.Lock()
+	if rec := st.findTabByDocLocked(docID); rec != nil {
+		if rec.Title != title || (rev > 0 && rec.Rev != rev) {
+			rec.Title = title
+			if rev > 0 {
+				rec.Rev = rev
+			}
+			changed = true
+		}
+		isActive = st.activeTabID == rec.ID
+	}
+	st.tabMu.Unlock()
+	if changed {
+		st.publishTabs()
+	}
+	if isActive {
+		st.docTitleMu.Lock()
+		matchesDoc := st.docTitleDocID == docID
+		hasPendingTimer := st.docTitleTimer != nil
+		st.docTitleLastApplied = title
+		st.docTitleMu.Unlock()
+		if matchesDoc && !hasPendingTimer {
+			st.publish(func() {
+				if st.DocTitleInput.Peek() != title {
+					st.DocTitleInput.Set(title)
+				}
+			})
+		}
+	}
+}
+
+// removeTabsForDeletedNodes drops tabs referencing soft-deleted or missing
+// nodes without attempting to flush them to disk.
+func (st *ShellState) removeTabsForDeletedNodes(ctx context.Context, nodeIDs []string) {
+	if st == nil || len(nodeIDs) == 0 {
+		return
+	}
+	drop := make(map[string]struct{}, len(nodeIDs))
+	for _, id := range nodeIDs {
+		if id != "" {
+			drop[id] = struct{}{}
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+
+	st.tabMu.Lock()
+	removedAny := false
+	removedActive := false
+	activeIdx := -1
+	nextTabs := make([]*tabRecord, 0, len(st.tabs))
+	for i, t := range st.tabs {
+		if _, shouldDrop := drop[t.DocID]; shouldDrop {
+			removedAny = true
+			if t.ID == st.activeTabID {
+				removedActive = true
+				activeIdx = len(nextTabs)
+			}
+			continue
+		}
+		_ = i
+		nextTabs = append(nextTabs, t)
+	}
+	if !removedAny {
+		st.tabMu.Unlock()
+		return
+	}
+	st.tabs = nextTabs
+	var nextInfo *TabInfo
+	if removedActive {
+		st.autosaveStopLocked()
+		if len(st.tabs) == 0 {
+			st.activeTabID = ""
+		} else {
+			if activeIdx >= len(st.tabs) {
+				activeIdx = len(st.tabs) - 1
+			}
+			st.activeTabID = st.tabs[activeIdx].ID
+			ni := st.tabs[activeIdx].info(st.activeTabID)
+			nextInfo = &ni
+		}
+	}
+	st.tabMu.Unlock()
+
+	if !removedActive {
+		st.publishTabs()
+		return
+	}
+	if nextInfo == nil {
+		st.clearAISelectionForDoc("")
+		st.syncDocTitleForTab("", "")
+		st.publishTabs()
+		if rt := st.EditorRuntime(); rt != nil {
+			_ = rt.Clear(ctx)
+		}
+		return
+	}
+	st.clearAISelectionForDoc(nextInfo.DocID)
+	st.syncDocTitleForTab(nextInfo.DocID, nextInfo.Title)
+	st.publishTabsAndSelect(nextInfo.DocID)
+	_ = st.applyActiveRuntime(ctx)
 }
 
 // OpenTreeDocument opens a document node from the native tree in a tab and

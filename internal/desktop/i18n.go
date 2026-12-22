@@ -1,0 +1,678 @@
+package desktop
+
+// Locale identifiers supported by Gota's native desktop shell.
+const (
+	LocaleZH = "zh-CN"
+	LocaleEN = "en-US"
+)
+
+// Theme mode identifiers for the native desktop shell.
+const (
+	ThemeModeSystem = "system"
+	ThemeModeLight  = "light"
+	ThemeModeDark   = "dark"
+)
+
+// UITexts holds all user-facing strings for the native desktop shell.
+// Strongly typed fields guarantee zh-CN and en-US stay in complete parity.
+type UITexts struct {
+	// Common
+	Close  string
+	Cancel string
+	Browse string
+	Delete string
+	Accept string
+	Reject string
+	Save   string
+	Or     string
+
+	// Ribbon & Explorer
+	ToggleSidebar     string
+	ExpandSidebar     string
+	Search            string
+	NewNote           string
+	NewFolder         string
+	ImportEllipsis    string
+	ExportEllipsis    string
+	SyncNow           string
+	Conflicts         string
+	Proposals         string
+	Trash             string
+	AIChat            string
+	VaultSettings     string
+	ExplorerTitle     string
+	CollapseExpandAll string
+	NodeActions       string
+	SwitchVault       string
+	NoVaultShort      string
+	NoFolderOpen      string
+	WelcomeSidebarTip string
+	EmptyVault          string
+	NotePlaceholder     string
+	FolderPlaceholder   string
+	CreateNote          string
+	CreateFolder        string
+	CreateInRoot        string
+	CreateInFolderFmt   string
+	UntitledNote        string
+	UntitledFolder      string
+	DocTitlePlaceholder string
+
+	// Context menu
+	CtxNewNoteHere   string
+	CtxNewFolderHere string
+	CtxRename        string
+	CtxNodeActions   string
+	CtxDelete        string
+
+	// Tabs & Workspace
+	NewTab             string
+	ToggleView         string
+	ToggleAISidebar    string
+	CloseTabPrefix     string
+	NoFileOpen         string
+	CreateNewNoteHint  string
+	GoToFileHint       string
+	StatusShortcutHint string
+	Backlinks          string
+	DocMoreActions     string
+	ExportDoc          string
+	DocAiSubmenu       string
+	DocAiRewrite       string
+	DocAiPolish        string
+	DocAiExpand        string
+	DocAiShorten       string
+	DocAiTone          string
+	DocAiFixGrammar    string
+	DocAiStructurize   string
+	DocAiDraft         string
+
+	// Welcome Empty State
+	WelcomeTitle      string
+	WelcomeSubtitle   string
+	OpenFolderTitle   string
+	OpenFolderDesc    string
+	OpenBtn           string
+	CreateVaultTitle  string
+	CreateVaultDesc   string
+	CreateBtn         string
+	EnterPathManually string
+
+	// Sync Status
+	SyncNotConfigured string
+
+	// Command Palette
+	PaletteTitle       string
+	PalettePlaceholder string
+	PaletteEmpty       string
+
+	// Settings Dialog
+	SettingsTitle         string
+	SettingsNavVault      string
+	SettingsNavSync       string
+	SettingsNavExport     string
+	SettingsNavGC         string
+	SettingsNavAppearance string
+
+	VaultSectionDesc    string
+	VaultPathLabel      string
+	VaultPathHint       string
+	CreateVaultBtn      string
+	SwitchVaultBtn      string
+	WebDAVSectionTitle  string
+	WebDAVURLLabel      string
+	WebDAVUserLabel     string
+	WebDAVPasswordLabel string
+	WebDAVSaveBtn       string
+	WebDAVConfirmBtn    string
+	TypstSectionTitle   string
+	TypstBinLabel       string
+	TypstBinHint        string
+	TypstSaveBtn        string
+	TypstProbeBtn       string
+	TypstDownloadBtn    string
+	GCSectionTitle      string
+	GCSectionDesc       string
+	GCSafetyDaysLabel   string
+	GCSaveDaysBtn       string
+	GCCleanupBtn        string
+
+	AppearanceSectionTitle string
+	LanguageLabel          string
+	LanguageDesc           string
+	LanguageZH             string
+	LanguageEN             string
+	ThemeLabel             string
+	ThemeDesc              string
+	ThemeSystem            string
+	ThemeLight             string
+	ThemeDark              string
+
+	// AI Sidebar & Provider Dialog
+	AITitle             string
+	AINewChat           string
+	AISettings          string
+	AIClose             string
+	AINoProvider        string
+	AIDocChip           string
+	AISelChip           string
+	AIAutoChip          string
+	AIClearSel          string
+	AISelCountFmt       string
+	AIRoleUser          string
+	AIRoleAssistant     string
+	AIStatusStreaming   string
+	AIStatusAborted     string
+	AIStatusError       string
+	AIContextAttached   string
+	AIToolShowDetails   string
+	AIToolHideDetails   string
+	AIToolRunning       string
+	AIToolSucceeded     string
+	AIToolFailed        string
+	AIProposalPending   string
+	AIProposalAccepted  string
+	AIProposalRejected  string
+	AIProposalOpenDiff  string
+	AIInputPlaceholder  string
+	AIStop              string
+	AISend              string
+	AIProviderTitle     string
+	AIProviderDesc      string
+	AIProviderName      string
+	AIProviderType      string
+	AIProviderBaseURL   string
+	AIProviderModel     string
+	AIProviderTemp      string
+	AIProviderMaxTokens string
+	AIProviderAPIKey    string
+	AIProviderSave      string
+	AIProviderNew       string
+	AIProviderListTitle string
+	AIProviderAutoApply string
+	AIProviderEdit      string
+	AIProviderUse       string
+	AIProviderDelete    string
+	AIAutoApplyOn       string
+	AIAutoApplyOff      string
+
+	// Other Dialogs
+	ConflictsTitle       string
+	ConflictsDesc        string
+	OpenMerge            string
+	ProposalsTitle       string
+	ProposalsDesc        string
+	Review               string
+	NodeActionsTitle     string
+	NodeTitleLabel       string
+	NodeParentLabel      string
+	NodeSortLabel        string
+	Rename               string
+	Move                 string
+	SetSort              string
+	TrashTitle           string
+	TrashDesc            string
+	RestorePrefix        string
+	EmptyTrash           string
+	PurgeExpired         string
+	ImportTitle          string
+	ImportDesc           string
+	ImportBtn            string
+	ExportTitle          string
+	ExportDesc           string
+	ExportOutLabel       string
+	RestoreTitle         string
+	RestoreAncestors     string
+	RestoreToRoot        string
+	KeepLocal            string
+	AcceptRemoteDelete   string
+	ConfirmMerge         string
+	ConflictMergeTitle   string
+	ProposalReviewTitle  string
+	AcceptProposal       string
+}
+
+var zhCNTexts = UITexts{
+	Close:  "关闭",
+	Cancel: "取消",
+	Browse: "浏览...",
+	Delete: "删除",
+	Accept: "接受",
+	Reject: "拒绝",
+	Save:   "保存",
+	Or:     "或",
+
+	ToggleSidebar:     "收起侧栏",
+	ExpandSidebar:     "展开侧栏",
+	Search:            "快速切换 / 搜索 (⌘P)",
+	NewNote:           "新建文档",
+	NewFolder:         "新建文件夹",
+	ImportEllipsis:    "导入...",
+	ExportEllipsis:    "导出...",
+	SyncNow:           "立即同步",
+	Conflicts:         "同步冲突",
+	Proposals:         "待审提案",
+	Trash:             "回收站",
+	AIChat:            "AI 助手",
+	VaultSettings:     "设置",
+	ExplorerTitle:     "文件浏览",
+	CollapseExpandAll: "全部折叠 / 展开",
+	NodeActions:       "节点操作",
+	SwitchVault:       "切换仓库",
+	NoVaultShort:      "未打开仓库",
+	NoFolderOpen:      "尚未打开目录",
+	WelcomeSidebarTip: "请在右侧打开或新建本地仓库",
+	EmptyVault:          "空仓库",
+	NotePlaceholder:     "输入文档标题...",
+	FolderPlaceholder:   "输入文件夹名称...",
+	CreateNote:          "创建文档",
+	CreateFolder:        "创建文件夹",
+	CreateInRoot:        "将创建在根目录",
+	CreateInFolderFmt:   "将创建在 “%s/” 下",
+	UntitledNote:        "未命名",
+	UntitledFolder:      "未命名文件夹",
+	DocTitlePlaceholder: "未命名",
+
+	CtxNewNoteHere:   "在此新建文档",
+	CtxNewFolderHere: "在此新建文件夹",
+	CtxRename:        "重命名",
+	CtxNodeActions:   "重命名 / 移动 / 排序...",
+	CtxDelete:        "移至回收站",
+
+	NewTab:             "新建标签",
+	ToggleView:         "切换视图",
+	ToggleAISidebar:    "开关 AI 侧栏",
+	CloseTabPrefix:     "关闭 ",
+	NoFileOpen:         "未打开文件",
+	CreateNewNoteHint:  "新建文档 (⌘T)",
+	GoToFileHint:       "快速切换 / 搜索 (⌘P)",
+	StatusShortcutHint: "⌘P 搜索 · ⌘T 新建 · ⌘S 保存",
+	Backlinks:          "双链",
+	DocMoreActions:     "文档操作",
+	ExportDoc:          "导出...",
+	DocAiSubmenu:       "整篇文档 AI 操作",
+	DocAiRewrite:       "全文重写 / 改写",
+	DocAiPolish:        "全文润色",
+	DocAiExpand:        "全文扩写",
+	DocAiShorten:       "全文精简",
+	DocAiTone:          "全文调整语气",
+	DocAiFixGrammar:    "全文语法纠错",
+	DocAiStructurize:   "全文结构化排版",
+	DocAiDraft:         "全文按指令重写",
+
+	WelcomeTitle:      "欢迎使用 Gota",
+	WelcomeSubtitle:   "本地优先的知识库与富文本写作空间",
+	OpenFolderTitle:   "打开本地文件夹",
+	OpenFolderDesc:    "选择已有目录作为 Gota 仓库。",
+	OpenBtn:           "打开...",
+	CreateVaultTitle:  "新建仓库",
+	CreateVaultDesc:   "选择一个空目录初始化新的知识库。",
+	CreateBtn:         "创建...",
+	EnterPathManually: "手动输入路径",
+
+	SyncNotConfigured: "未配置同步",
+
+	PaletteTitle:       "快速切换",
+	PalettePlaceholder: "输入标题或正文关键词搜索...",
+	PaletteEmpty:       "没有匹配的文档",
+
+	SettingsTitle:         "设置",
+	SettingsNavVault:      "仓库",
+	SettingsNavSync:       "WebDAV 同步",
+	SettingsNavExport:     "导出与 Typst",
+	SettingsNavGC:         "存储清理",
+	SettingsNavAppearance: "外观与语言",
+
+	VaultSectionDesc:    "创建新仓库，或切换当前唯一激活的本地仓库目录。",
+	VaultPathLabel:      "仓库目录路径",
+	VaultPathHint:       "/path/to/your/vault",
+	CreateVaultBtn:      "新建仓库",
+	SwitchVaultBtn:      "切换仓库",
+	WebDAVSectionTitle:  "WebDAV 同步",
+	WebDAVURLLabel:      "WebDAV 地址",
+	WebDAVUserLabel:     "用户名",
+	WebDAVPasswordLabel: "密码（仅保存在系统钥匙串，不写入配置文件）",
+	WebDAVSaveBtn:       "保存并绑定",
+	WebDAVConfirmBtn:    "确认覆盖绑定",
+	TypstSectionTitle:   "Typst PDF 导出",
+	TypstBinLabel:       "Typst 可执行文件路径（留空自动探测）",
+	TypstBinHint:        "自动探测 PATH / Homebrew",
+	TypstSaveBtn:        "保存路径",
+	TypstProbeBtn:       "重新探测",
+	TypstDownloadBtn:    "下载 Typst",
+	GCSectionTitle:      "未引用资源清理",
+	GCSectionDesc:       "仅清理在当前文档、回收站、提案与冲突中均未引用且超过安全保留期的本地/远端资源。",
+	GCSafetyDaysLabel:   "安全保留期（天）",
+	GCSaveDaysBtn:       "保存保留期",
+	GCCleanupBtn:        "立即清理",
+
+	AppearanceSectionTitle: "外观与语言",
+	LanguageLabel:          "界面语言",
+	LanguageDesc:           "即时切换桌面界面显示语言。",
+	LanguageZH:             "简体中文",
+	LanguageEN:             "English",
+	ThemeLabel:             "主题模式",
+	ThemeDesc:              "选择浅色、深色或跟随系统外观。",
+	ThemeSystem:            "跟随系统",
+	ThemeLight:             "浅色",
+	ThemeDark:              "深色",
+
+	AITitle:             "AI 助手",
+	AINewChat:           "新对话",
+	AISettings:          "AI 设置",
+	AIClose:             "关闭 AI",
+	AINoProvider:        "未配置模型服务，点击右上角设置添加",
+	AIDocChip:           "当前文档",
+	AISelChip:           "选中块",
+	AIAutoChip:          "自动应用",
+	AIClearSel:          "清除",
+	AISelCountFmt:       "已选 %d 块",
+	AIRoleUser:          "你",
+	AIRoleAssistant:     "AI",
+	AIStatusStreaming:   "生成中...",
+	AIStatusAborted:     "已停止",
+	AIStatusError:       "出错",
+	AIContextAttached:   "已附带当前文档 · v%d",
+	AIToolShowDetails:   "查看详情",
+	AIToolHideDetails:   "收起详情",
+	AIToolRunning:       "执行中",
+	AIToolSucceeded:     "已完成",
+	AIToolFailed:        "失败",
+	AIProposalPending:   "待审阅提案",
+	AIProposalAccepted:  "已接受",
+	AIProposalRejected:  "已拒绝",
+	AIProposalOpenDiff:  "打开 Diff 审阅",
+	AIInputPlaceholder:  "向 AI 提问或让它协助改写当前笔记...",
+	AIStop:              "停止",
+	AISend:              "发送",
+	AIProviderTitle:     "AI 模型服务设置",
+	AIProviderDesc:      "支持多组 OpenAI 兼容接口（含 Ollama）与 Anthropic Messages。API Key 仅保存在系统钥匙串。",
+	AIProviderName:      "服务名称",
+	AIProviderType:      "协议类型",
+	AIProviderBaseURL:   "API Base URL（留空使用默认值）",
+	AIProviderModel:     "模型名称",
+	AIProviderTemp:      "温度（0–2）",
+	AIProviderMaxTokens: "最大输出 Token",
+	AIProviderAPIKey:    "API Key（留空保留现有密钥）",
+	AIProviderSave:      "保存服务",
+	AIProviderNew:       "新增服务",
+	AIProviderListTitle: "已配置的服务",
+	AIProviderAutoApply: "自动应用修改",
+	AIProviderEdit:      "编辑",
+	AIProviderUse:       "启用",
+	AIProviderDelete:    "删除",
+	AIAutoApplyOn:       "已开启",
+	AIAutoApplyOff:      "已关闭",
+
+	ConflictsTitle:      "同步冲突",
+	ConflictsDesc:       "远端副本已暂存在 .vault/conflicts 下，本地文件保持未动。",
+	OpenMerge:           "打开合并",
+	ProposalsTitle:      "待审阅提案",
+	ProposalsDesc:       "AI 或外部 Agent 的修改暂存在 .vault/proposals 中，可逐块对比后采纳。",
+	Review:              "审阅",
+	NodeActionsTitle:    "节点操作",
+	NodeTitleLabel:      "标题",
+	NodeParentLabel:     "父节点 ID（留空为根目录）",
+	NodeSortLabel:       "排序值",
+	Rename:              "重命名",
+	Move:                "移动",
+	SetSort:             "设置排序",
+	TrashTitle:          "回收站",
+	TrashDesc:           "已删除的内容将保留 30 天以便恢复。",
+	RestorePrefix:       "恢复 ",
+	EmptyTrash:          "清空回收站",
+	PurgeExpired:        "清理过期项",
+	ImportTitle:         "离线导入",
+	ImportDesc:          "导入 .docx、.md 或 .dfpkg 到当前选中节点（或仓库根目录）。",
+	ImportBtn:           "开始导入",
+	ExportTitle:         "离线导出",
+	ExportDesc:          "将选中文档/文件夹（或当前标签页）导出到目标文件或目录。",
+	ExportOutLabel:      "输出路径",
+	RestoreTitle:        "从回收站恢复",
+	RestoreAncestors:    "同时恢复父目录",
+	RestoreToRoot:       "恢复到根目录",
+	KeepLocal:           "保留本地并推送",
+	AcceptRemoteDelete:  "接受远端删除",
+	ConfirmMerge:        "确认合并",
+	ConflictMergeTitle:  "冲突合并",
+	ProposalReviewTitle: "提案审阅",
+	AcceptProposal:      "接受提案",
+}
+
+var enUSTexts = UITexts{
+	Close:  "Close",
+	Cancel: "Cancel",
+	Browse: "Browse...",
+	Delete: "Delete",
+	Accept: "Accept",
+	Reject: "Reject",
+	Save:   "Save",
+	Or:     "or",
+
+	ToggleSidebar:     "Toggle Sidebar",
+	ExpandSidebar:     "Expand Sidebar",
+	Search:            "Quick Switcher / Search (⌘P)",
+	NewNote:           "New Note",
+	NewFolder:         "New Folder",
+	ImportEllipsis:    "Import...",
+	ExportEllipsis:    "Export...",
+	SyncNow:           "Sync Now",
+	Conflicts:         "Conflicts",
+	Proposals:         "Proposals",
+	Trash:             "Trash",
+	AIChat:            "AI Assistant",
+	VaultSettings:     "Settings",
+	ExplorerTitle:     "Explorer",
+	CollapseExpandAll: "Collapse / Expand All",
+	NodeActions:       "Node Actions",
+	SwitchVault:       "Switch Vault",
+	NoVaultShort:      "No vault",
+	NoFolderOpen:      "No folder open",
+	WelcomeSidebarTip: "Open or create a local vault on the right",
+	EmptyVault:          "Empty vault",
+	NotePlaceholder:     "Note title...",
+	FolderPlaceholder:   "Folder name...",
+	CreateNote:          "Create Note",
+	CreateFolder:        "Create Folder",
+	CreateInRoot:        "Creates in vault root",
+	CreateInFolderFmt:   "Creates in \"%s/\"",
+	UntitledNote:        "Untitled",
+	UntitledFolder:      "Untitled folder",
+	DocTitlePlaceholder: "Untitled",
+
+	CtxNewNoteHere:   "New Note Here",
+	CtxNewFolderHere: "New Folder Here",
+	CtxRename:        "Rename",
+	CtxNodeActions:   "Rename / Move / Sort...",
+	CtxDelete:        "Move to Trash",
+
+	NewTab:             "New Tab",
+	ToggleView:         "Toggle View",
+	ToggleAISidebar:    "Toggle AI Sidebar",
+	CloseTabPrefix:     "Close ",
+	NoFileOpen:         "No file is open",
+	CreateNewNoteHint:  "Create new note (⌘T)",
+	GoToFileHint:       "Go to file / Search (⌘P)",
+	StatusShortcutHint: "⌘P Search · ⌘T New · ⌘S Save",
+	Backlinks:          "Backlinks",
+	DocMoreActions:     "Document Actions",
+	ExportDoc:          "Export...",
+	DocAiSubmenu:       "Whole-document AI",
+	DocAiRewrite:       "Rewrite Document",
+	DocAiPolish:        "Polish Document",
+	DocAiExpand:        "Expand Document",
+	DocAiShorten:       "Shorten Document",
+	DocAiTone:          "Adjust Tone",
+	DocAiFixGrammar:    "Fix Grammar",
+	DocAiStructurize:   "Structurize Layout",
+	DocAiDraft:         "Rewrite by Instruction",
+
+	WelcomeTitle:      "Welcome to Gota",
+	WelcomeSubtitle:   "Local-first knowledge base with rich-text editing",
+	OpenFolderTitle:   "Open folder as vault",
+	OpenFolderDesc:    "Choose an existing local folder as your Gota vault.",
+	OpenBtn:           "Open...",
+	CreateVaultTitle:  "Create new vault",
+	CreateVaultDesc:   "Pick an empty folder to initialize a fresh vault.",
+	CreateBtn:         "Create...",
+	EnterPathManually: "Enter path manually",
+
+	SyncNotConfigured: "Sync not configured",
+
+	PaletteTitle:       "Quick Switcher",
+	PalettePlaceholder: "Search note titles or content...",
+	PaletteEmpty:       "No matching notes",
+
+	SettingsTitle:         "Settings",
+	SettingsNavVault:      "Vault",
+	SettingsNavSync:       "WebDAV Sync",
+	SettingsNavExport:     "Export & Typst",
+	SettingsNavGC:         "Storage GC",
+	SettingsNavAppearance: "Appearance",
+
+	VaultSectionDesc:    "Create a new vault or switch the single active local vault directory.",
+	VaultPathLabel:      "Vault path",
+	VaultPathHint:       "/path/to/your/vault",
+	CreateVaultBtn:      "Create Vault",
+	SwitchVaultBtn:      "Switch Vault",
+	WebDAVSectionTitle:  "WebDAV Sync",
+	WebDAVURLLabel:      "WebDAV URL",
+	WebDAVUserLabel:     "Username",
+	WebDAVPasswordLabel: "Password (stored in OS Keychain only)",
+	WebDAVSaveBtn:       "Save & Bind",
+	WebDAVConfirmBtn:    "Confirm Binding",
+	TypstSectionTitle:   "Typst PDF Export",
+	TypstBinLabel:       "Typst binary path (empty = auto-detect)",
+	TypstBinHint:        "Auto-detect PATH / Homebrew",
+	TypstSaveBtn:        "Save Path",
+	TypstProbeBtn:       "Probe Again",
+	TypstDownloadBtn:    "Download Typst",
+	GCSectionTitle:      "Unreferenced Asset Cleanup",
+	GCSectionDesc:       "Removes only assets unreferenced in active/trash docs, proposals and conflicts past the safety window.",
+	GCSafetyDaysLabel:   "Safety window (days)",
+	GCSaveDaysBtn:       "Save Window",
+	GCCleanupBtn:        "Clean Up Now",
+
+	AppearanceSectionTitle: "Appearance & Language",
+	LanguageLabel:          "Language",
+	LanguageDesc:           "Switch the desktop UI language immediately.",
+	LanguageZH:             "简体中文",
+	LanguageEN:             "English",
+	ThemeLabel:             "Theme",
+	ThemeDesc:              "Choose Light, Dark, or follow system appearance.",
+	ThemeSystem:            "System",
+	ThemeLight:             "Light",
+	ThemeDark:              "Dark",
+
+	AITitle:             "AI Assistant",
+	AINewChat:           "New Chat",
+	AISettings:          "AI Settings",
+	AIClose:             "Close AI",
+	AINoProvider:        "No provider configured. Open Settings to add one.",
+	AIDocChip:           "Current doc",
+	AISelChip:           "Selection",
+	AIAutoChip:          "Auto-apply",
+	AIClearSel:          "Clear",
+	AISelCountFmt:       "%d blocks",
+	AIRoleUser:          "You",
+	AIRoleAssistant:     "AI",
+	AIStatusStreaming:   "Generating...",
+	AIStatusAborted:     "Stopped",
+	AIStatusError:       "Error",
+	AIContextAttached:   "Doc context attached · v%d",
+	AIToolShowDetails:   "Show details",
+	AIToolHideDetails:   "Hide details",
+	AIToolRunning:       "Running",
+	AIToolSucceeded:     "Done",
+	AIToolFailed:        "Failed",
+	AIProposalPending:   "Pending proposal",
+	AIProposalAccepted:  "Accepted",
+	AIProposalRejected:  "Rejected",
+	AIProposalOpenDiff:  "Review Diff",
+	AIInputPlaceholder:  "Ask AI about your notes...",
+	AIStop:              "Stop",
+	AISend:              "Send",
+	AIProviderTitle:     "AI Provider Settings",
+	AIProviderDesc:      "Configure OpenAI-Compatible (incl. Ollama) or Anthropic providers. Keys live only in OS Keychain.",
+	AIProviderName:      "Provider name",
+	AIProviderType:      "Protocol",
+	AIProviderBaseURL:   "Base URL (empty = default)",
+	AIProviderModel:     "Model",
+	AIProviderTemp:      "Temperature (0–2)",
+	AIProviderMaxTokens: "Max tokens",
+	AIProviderAPIKey:    "API Key (blank keeps existing key)",
+	AIProviderSave:      "Save Provider",
+	AIProviderNew:       "New Provider",
+	AIProviderListTitle: "Configured providers",
+	AIProviderAutoApply: "Auto-apply edits",
+	AIProviderEdit:      "Edit",
+	AIProviderUse:       "Use",
+	AIProviderDelete:    "Delete",
+	AIAutoApplyOn:       "ON",
+	AIAutoApplyOff:      "OFF",
+
+	ConflictsTitle:      "Sync Conflicts",
+	ConflictsDesc:       "Remote copies are staged under .vault/conflicts; local files stay untouched.",
+	OpenMerge:           "Open Merge",
+	ProposalsTitle:      "Pending Proposals",
+	ProposalsDesc:       "Agent edits are staged under .vault/proposals. Review block-by-block before applying.",
+	Review:              "Review",
+	NodeActionsTitle:    "Node Actions",
+	NodeTitleLabel:      "Title",
+	NodeParentLabel:     "Parent ID (empty = root)",
+	NodeSortLabel:       "Sort order",
+	Rename:              "Rename",
+	Move:                "Move",
+	SetSort:             "Set Sort",
+	TrashTitle:          "Trash",
+	TrashDesc:           "Deleted items remain recoverable for 30 days.",
+	RestorePrefix:       "Restore ",
+	EmptyTrash:          "Empty Trash",
+	PurgeExpired:        "Purge Expired",
+	ImportTitle:         "Offline Import",
+	ImportDesc:          "Import .docx, .md, or .dfpkg into the selected node (or vault root).",
+	ImportBtn:           "Import",
+	ExportTitle:         "Offline Export",
+	ExportDesc:          "Export the selected document/folder (or active tab) to a file or directory.",
+	ExportOutLabel:      "Output path",
+	RestoreTitle:        "Restore from Trash",
+	RestoreAncestors:    "Restore Ancestors",
+	RestoreToRoot:       "Attach to Root",
+	KeepLocal:           "Keep Local (Push)",
+	AcceptRemoteDelete:  "Accept Remote Deletion",
+	ConfirmMerge:        "Confirm Merge",
+	ConflictMergeTitle:  "Conflict Merge",
+	ProposalReviewTitle: "Proposal Review",
+	AcceptProposal:      "Accept Proposal",
+}
+
+func textsForLocale(locale string) UITexts {
+	if locale == LocaleEN {
+		return enUSTexts
+	}
+	return zhCNTexts
+}
+
+// T returns the localized string table reactively bound to st.Locale.
+func (st *ShellState) T() UITexts {
+	return textsForLocale(st.Locale.Get())
+}
+
+// SetLocale updates the active UI language ("zh-CN" or "en-US").
+func (st *ShellState) SetLocale(locale string) {
+	if locale == LocaleEN {
+		st.Locale.Set(LocaleEN)
+		return
+	}
+	st.Locale.Set(LocaleZH)
+}
+
+// SetThemeMode updates the active appearance mode ("system", "light", or "dark").
+func (st *ShellState) SetThemeMode(mode string) {
+	switch mode {
+	case ThemeModeLight, ThemeModeDark:
+		st.ThemeMode.Set(mode)
+	default:
+		st.ThemeMode.Set(ThemeModeSystem)
+	}
+}

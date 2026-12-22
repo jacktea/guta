@@ -215,8 +215,8 @@ func TestDesktopPaletteSearchBridgeLinksAndScrollWiring(t *testing.T) {
 	state.WebView.Set(testWV)
 	tt := ui.NewTester(desktop.ShellView(state), 960, 640)
 	tt.Frame()
-	if err := tt.Click("Search (Mod-p)"); err != nil {
-		t.Fatalf("Click Search (Mod-p): %v", err)
+	if err := tt.Click("快速切换 / 搜索 (⌘P)"); err != nil {
+		t.Fatalf("Click Search: %v", err)
 	}
 	tt.Frame()
 	if !state.PaletteOpen.Peek() {

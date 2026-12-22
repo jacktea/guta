@@ -1,20 +1,22 @@
 package desktop_test
 
 import (
+	"context"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/gota/internal/desktop"
 )
 
 func TestShellNativeSidebarFocusAndHostShortcuts(t *testing.T) {
-	t.Parallel()
-
+	ui.TakeTurn(t)
 	state := desktop.NewShellState(nil)
 	tt := ui.NewTester(desktop.ShellView(state), 960, 640)
 
-	if err := tt.Focus("Sample Note"); err != nil {
+	if err := tt.Focus("快速切换 / 搜索 (⌘P)"); err != nil {
 		t.Fatalf("Focus sidebar item failed: %v", err)
 	}
 
@@ -37,4 +39,475 @@ func TestShellNativeSidebarFocusAndHostShortcuts(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("ShortcutHistory = %v, want %v", got, want)
 	}
+}
+
+func TestObsidianShellDefaultsWelcomeI18nAndSidebarToggle(t *testing.T) {
+	ui.TakeTurn(t)
+	state := desktop.NewShellState(nil)
+	if !state.LeftSidebarOpen.Peek() {
+		t.Fatal("expected left explorer sidebar open by default")
+	}
+	if state.AISidebarOpen.Peek() {
+		t.Fatal("expected right AI sidebar collapsed by default to maximize editor width")
+	}
+	if state.Locale.Peek() != desktop.LocaleZH {
+		t.Fatalf("default Locale = %q, want %q", state.Locale.Peek(), desktop.LocaleZH)
+	}
+
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+	if !tt.HasText("欢迎使用 Gota") || !tt.HasText("打开本地文件夹") || !tt.HasText("新建仓库") {
+		t.Fatalf("expected zh-CN welcome empty state, got texts=%v", tt.Texts())
+	}
+	// Sidebar should not duplicate primary Open/Create buttons on welcome screen.
+	if tt.HasText("Open Folder...") {
+		t.Fatal("unexpected duplicate Open Folder CTA in sidebar during welcome state")
+	}
+
+	// Switch live to English.
+	state.SetLocale(desktop.LocaleEN)
+	tt.Frame()
+	if !tt.HasText("Welcome to Gota") || !tt.HasText("Open folder as vault") || !tt.HasText("Create new vault") {
+		t.Fatalf("expected en-US welcome state after locale switch, got texts=%v", tt.Texts())
+	}
+	state.SetLocale(desktop.LocaleZH)
+	tt.Frame()
+
+	// Toggle sidebar collapse & expand.
+	if err := tt.Click("收起侧栏"); err != nil {
+		t.Fatalf("Click 收起侧栏: %v", err)
+	}
+	tt.Frame()
+	if state.LeftSidebarOpen.Peek() {
+		t.Fatal("expected left sidebar to collapse after clicking 收起侧栏")
+	}
+	if err := tt.Click("展开侧栏"); err != nil {
+		t.Fatalf("Click 展开侧栏: %v", err)
+	}
+	tt.Frame()
+	if !state.LeftSidebarOpen.Peek() {
+		t.Fatal("expected left sidebar to re-expand after clicking 展开侧栏")
+	}
+}
+
+func TestObsidianShellFolderPickerAndCollapsibleTree(t *testing.T) {
+	ui.TakeTurn(t)
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	root := filepath.Join(t.TempDir(), "picker-vault")
+	state.FolderPicker = func(title, defaultPath string) (string, error) {
+		return root, nil
+	}
+
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+	if err := tt.Click("创建..."); err != nil {
+		t.Fatalf("Click 创建...: %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for state.VaultPath.Peek() != root {
+		if time.Now().After(deadline) {
+			t.Fatalf("VaultPath = %q, want %q", state.VaultPath.Peek(), root)
+		}
+		time.Sleep(15 * time.Millisecond)
+		tt.Frame()
+	}
+
+	folder, err := state.CreateFolder(ctx, "", "Notes")
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	if _, err := state.CreateDocument(ctx, folder.ID, "Child Note", nil); err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasExactText("Notes") || !tt.HasExactText("Child Note") {
+		t.Fatalf("expected expanded folder and child note; texts=%v", tt.Texts())
+	}
+
+	state.ToggleFolderExpanded(folder.ID)
+	tt.Frame()
+	if tt.HasExactText("Child Note") {
+		t.Fatalf("expected Child Note hidden when parent folder is collapsed; texts=%v", tt.Texts())
+	}
+	if !tt.HasExactText("Notes") {
+		t.Fatal("expected collapsed folder row to remain visible")
+	}
+
+	state.ExpandAllFolders()
+	tt.Frame()
+	if !tt.HasExactText("Child Note") {
+		t.Fatal("expected Child Note visible after ExpandAllFolders")
+	}
+}
+
+func TestSettingsModalTabsAndAppearanceControls(t *testing.T) {
+	ui.TakeTurn(t)
+	state := desktop.NewShellState(nil)
+	state.OpenSettingsTab(desktop.SettingsTabAppearance)
+
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+	if !tt.HasText("外观与语言") || !tt.HasText("界面语言") || !tt.HasText("主题模式") {
+		t.Fatalf("expected Appearance settings controls; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("English"); err != nil {
+		t.Fatalf("Click English: %v", err)
+	}
+	tt.Frame()
+	if state.Locale.Peek() != desktop.LocaleEN || !tt.HasText("Appearance & Language") {
+		t.Fatalf("expected English settings after switching locale; locale=%q texts=%v", state.Locale.Peek(), tt.Texts())
+	}
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatalf("Click Dark: %v", err)
+	}
+	tt.Frame()
+	if state.ThemeMode.Peek() != desktop.ThemeModeDark {
+		t.Fatalf("ThemeMode = %q, want %q", state.ThemeMode.Peek(), desktop.ThemeModeDark)
+	}
+}
+
+func TestOpenOrInitVaultAutoInitializesPlainDirectoryWhenEmpty(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	dir := t.TempDir()
+
+	meta, err := state.OpenOrInitVault(ctx, dir)
+	if err != nil {
+		t.Fatalf("OpenOrInitVault(empty plain dir) failed: %v", err)
+	}
+	if meta.VaultID == "" || state.VaultPath.Peek() != dir {
+		t.Fatalf("unexpected vault meta=%+v path=%q", meta, state.VaultPath.Peek())
+	}
+}
+
+func TestUntitledDocumentHeaderRenameAndInlineFolderRename(t *testing.T) {
+	ui.TakeTurn(t)
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+
+	// Toggle view button must not appear in the editor tab bar.
+	if tt.HasText("切换视图") || tt.HasText("Toggle View") {
+		t.Fatalf("unexpected Toggle View button in tab bar; texts=%v", tt.Texts())
+	}
+
+	// Create two untitled documents directly (no modal/form).
+	tab1, err := state.CreateUntitledDocument(ctx, "")
+	if err != nil {
+		t.Fatalf("CreateUntitledDocument #1: %v", err)
+	}
+	tab2, err := state.CreateUntitledDocument(ctx, "")
+	if err != nil {
+		t.Fatalf("CreateUntitledDocument #2: %v", err)
+	}
+	if tab1.Title != "未命名" || tab2.Title != "未命名 1" {
+		t.Fatalf("untitled names = (%q, %q), want (未命名, 未命名 1)", tab1.Title, tab2.Title)
+	}
+
+	// Confirm legacy Node Actions dialog trigger is removed.
+	if tt.HasText("节点操作") || tt.HasText("Node Actions") {
+		t.Fatalf("unexpected legacy Node Actions button; texts=%v", tt.Texts())
+	}
+
+	// Editing the editor top title input updates both the tree and the active tab.
+	state.DocTitleInput.Set("架构笔记")
+	state.CommitDocTitleNow()
+	tt.Frame()
+	if !tt.HasExactText("架构笔记") {
+		t.Fatalf("expected renamed note title in tree/tabs; texts=%v", tt.Texts())
+	}
+	tabs, _ := state.ListTabs(ctx)
+	var activeTitle string
+	for _, tab := range tabs {
+		if tab.ID == tab2.ID {
+			activeTitle = tab.Title
+		}
+	}
+	if activeTitle != "架构笔记" {
+		t.Fatalf("active tab title = %q, want 架构笔记", activeTitle)
+	}
+
+	// Breadcrumb nav bar displays active document and Backlinks/More actions.
+	if !tt.HasText("双链") || !tt.HasText("文档操作") {
+		t.Fatalf("expected Backlinks and Document Actions in nav bar; texts=%v", tt.Texts())
+	}
+
+	// Create folder directly in tree and commit inline rename (no quick-create dialog card).
+	folder, err := state.CreateUntitledFolder(ctx, "")
+	if err != nil {
+		t.Fatalf("CreateUntitledFolder: %v", err)
+	}
+	tt.Frame()
+	if state.RenamingNodeID.Peek() != folder.ID {
+		t.Fatalf("RenamingNodeID = %q, want %q", state.RenamingNodeID.Peek(), folder.ID)
+	}
+	if tt.HasText("将创建在") || tt.HasText("创建文件夹") {
+		t.Fatalf("unexpected legacy folder creation form; texts=%v", tt.Texts())
+	}
+	state.RenamingTitle.Set("项目资料")
+	state.CommitInlineRename()
+	tt.Frame()
+	if state.RenamingNodeID.Peek() != "" {
+		t.Fatalf("expected inline rename to exit after commit, got %q", state.RenamingNodeID.Peek())
+	}
+	if !tt.HasExactText("项目资料") {
+		t.Fatalf("expected renamed folder in tree; texts=%v", tt.Texts())
+	}
+
+	// Drag-and-drop move and reorder in the document tree (replaces Node Actions dialog).
+	if err := state.MoveAndOrderNode(ctx, tab1.DocID, folder.ID, desktop.TreeDropInside); err != nil {
+		t.Fatalf("MoveAndOrderNode(inside): %v", err)
+	}
+	tt.Frame()
+	if err := state.MoveAndOrderNode(ctx, tab2.DocID, tab1.DocID, desktop.TreeDropBefore); err != nil {
+		t.Fatalf("MoveAndOrderNode(before): %v", err)
+	}
+	tt.Frame()
+	items := state.TreeItems.Peek()
+	var childIDs []string
+	for _, it := range items {
+		if it.ParentID == folder.ID {
+			childIDs = append(childIDs, it.ID)
+		}
+	}
+	if !slices.Equal(childIDs, []string{tab2.DocID, tab1.DocID}) {
+		t.Fatalf("folder children order = %v, want [%s %s]", childIDs, tab2.DocID, tab1.DocID)
+	}
+	// Dropping a folder into its own descendant must be ignored safely.
+	if err := state.MoveAndOrderNode(ctx, folder.ID, tab2.DocID, desktop.TreeDropInside); err != nil {
+		t.Fatalf("MoveAndOrderNode(cycle) should be ignored, got err: %v", err)
+	}
+	// Dropping a node to root appends it back to vault root.
+	if err := state.MoveAndOrderNode(ctx, tab2.DocID, "", desktop.TreeDropRoot); err != nil {
+		t.Fatalf("MoveAndOrderNode(root): %v", err)
+	}
+	tt.Frame()
+	for _, it := range state.TreeItems.Peek() {
+		if it.ID == tab2.DocID && it.ParentID != "" {
+			t.Fatalf("expected %s at root after TreeDropRoot, got parent %q", tab2.DocID, it.ParentID)
+		}
+	}
+}
+
+func TestDeleteNodeClosesTabAndPreventsDeletedNodeFlushError(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	folder, err := state.CreateFolder(ctx, "", "Docs")
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	doc, err := state.CreateDocument(ctx, folder.ID, "Open Doc", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	if _, err := state.OpenTab(ctx, doc.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	// Mark active tab dirty as if the user edited before deleting.
+	if err := state.NotifyEditorDirty(ctx, doc.ID); err != nil {
+		t.Fatalf("NotifyEditorDirty: %v", err)
+	}
+
+	// Deleting the parent folder cascade-deletes the open document and must close its tab.
+	if _, err := state.DeleteNode(ctx, folder.ID); err != nil {
+		t.Fatalf("DeleteNode(folder): %v", err)
+	}
+	if state.HasOpenTabs() {
+		t.Fatalf("expected open tab for deleted descendant doc to be closed")
+	}
+	if _, err := state.OnWindowBlur(ctx); err != nil {
+		t.Fatalf("OnWindowBlur after deleting open doc failed: %v", err)
+	}
+}
+
+func TestEmptyParagraphDoesNotMarkNewEmptyDocumentDirty(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	doc, err := state.CreateDocument(ctx, "", "Blank", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	rt := &fakeEditorRuntime{}
+	state.SetEditorRuntime(rt)
+	if _, err := state.OpenTab(ctx, doc.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	rt.mu.Lock()
+	rt.buf = desktop.EditorBuffer{
+		DocID: doc.ID,
+		Dirty: false,
+		Kdoc: map[string]any{
+			"schema":  "kdoc",
+			"version": float64(1),
+			"type":    "document",
+			"content": []any{
+				map[string]any{
+					"type":    "paragraph",
+					"id":      "p-initial",
+					"content": []any{},
+				},
+			},
+		},
+	}
+	rt.mu.Unlock()
+	status, err := state.ProbeDirtyBuffer(ctx)
+	if err != nil {
+		t.Fatalf("ProbeDirtyBuffer: %v", err)
+	}
+	if status.Dirty {
+		t.Fatalf("expected normalized single empty paragraph not to mark blank document dirty")
+	}
+}
+
+func waitForCondition(t *testing.T, tt *ui.Tester, desc string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", desc)
+}
+
+func siblingIDs(state *desktop.ShellState, parentID string) []string {
+	var ids []string
+	for _, it := range state.TreeItems.Peek() {
+		if it.ParentID == parentID {
+			ids = append(ids, it.ID)
+		}
+	}
+	return ids
+}
+
+func TestTreeDragReorderSameLevelNoFlicker(t *testing.T) {
+	ui.TakeTurn(t)
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	iptv, err := state.CreateDocument(ctx, "", "IPTV", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument(IPTV): %v", err)
+	}
+	firstDoc, err := state.CreateDocument(ctx, "", "第一篇文档", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument(第一篇文档): %v", err)
+	}
+	folder, err := state.CreateFolder(ctx, "", "目录A")
+	if err != nil {
+		t.Fatalf("CreateFolder(目录A): %v", err)
+	}
+	child1, err := state.CreateDocument(ctx, folder.ID, "子文档1", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument(子文档1): %v", err)
+	}
+	child2, err := state.CreateDocument(ctx, folder.ID, "子文档2", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument(子文档2): %v", err)
+	}
+
+	tt := ui.NewTester(desktop.ShellView(state), 1024, 720)
+	tt.Frame()
+
+	iptvRect, ok := tt.Find("IPTV")
+	if !ok {
+		t.Fatalf("IPTV row not found")
+	}
+	firstRect, ok := tt.Find("第一篇文档")
+	if !ok {
+		t.Fatalf("第一篇文档 row not found")
+	}
+
+	// Drag 第一篇文档 onto the upper part of IPTV (even the top 2px edge where
+	// an in-flow drop indicator previously pushed the row down and caused flicker).
+	from := ui.Point{X: firstRect.X + firstRect.W/2, Y: firstRect.Y + firstRect.H/2}
+	hoverTop := ui.Point{X: iptvRect.X + iptvRect.W/2, Y: iptvRect.Y + 2}
+	tt.MoveTo(from)
+	tt.PressButton(from, 0, 1)
+	tt.MoveTo(hoverTop)
+	for i := range 5 {
+		tt.Frame()
+		gotRect, ok := tt.Find("IPTV")
+		if !ok {
+			t.Fatalf("frame %d: IPTV row disappeared during drag", i)
+		}
+		if gotRect != iptvRect {
+			t.Fatalf("frame %d: IPTV bounds shifted during drag: got %+v, want %+v", i, gotRect, iptvRect)
+		}
+		if state.DropTargetID.Peek() != iptv.ID || state.DropZone.Peek() != string(desktop.TreeDropBefore) {
+			t.Fatalf("frame %d: drop indicator unstable: target=%q zone=%q, want target=%q zone=before",
+				i, state.DropTargetID.Peek(), state.DropZone.Peek(), iptv.ID)
+		}
+	}
+	tt.ReleaseButton(hoverTop, 0)
+	waitForCondition(t, tt, "第一篇文档 reordered before IPTV at root", func() bool {
+		return slices.Equal(siblingIDs(state, ""), []string{firstDoc.ID, iptv.ID, folder.ID})
+	})
+	if got := siblingIDs(state, iptv.ID); len(got) != 0 {
+		t.Fatalf("expected IPTV to stay childless, got children %v", got)
+	}
+
+	// Now reorder two siblings inside 目录A: drag 子文档2 above 子文档1.
+	c1Rect, ok := tt.Find("子文档1")
+	if !ok {
+		t.Fatalf("子文档1 row not found")
+	}
+	c2Rect, ok := tt.Find("子文档2")
+	if !ok {
+		t.Fatalf("子文档2 row not found")
+	}
+	fromC2 := ui.Point{X: c2Rect.X + c2Rect.W/2, Y: c2Rect.Y + c2Rect.H/2}
+	toAboveC1 := ui.Point{X: c1Rect.X + c1Rect.W/2, Y: c1Rect.Y + c1Rect.H*0.2}
+	tt.MoveTo(fromC2)
+	tt.PressButton(fromC2, 0, 1)
+	tt.MoveTo(toAboveC1)
+	for i := range 3 {
+		tt.Frame()
+		if state.DropTargetID.Peek() != child1.ID || state.DropZone.Peek() != string(desktop.TreeDropBefore) {
+			t.Fatalf("frame %d: nested drop unstable: target=%q zone=%q", i, state.DropTargetID.Peek(), state.DropZone.Peek())
+		}
+	}
+	tt.ReleaseButton(toAboveC1, 0)
+	waitForCondition(t, tt, "子文档2 reordered before 子文档1 inside 目录A", func() bool {
+		return slices.Equal(siblingIDs(state, folder.ID), []string{child2.ID, child1.ID})
+	})
+
+	// Drag IPTV onto the center of 目录A to move it inside the folder.
+	iptvRect, ok = tt.Find("IPTV")
+	if !ok {
+		t.Fatalf("IPTV row not found")
+	}
+	folderRect, ok := tt.Find("目录A")
+	if !ok {
+		t.Fatalf("目录A row not found")
+	}
+	fromIPTV := ui.Point{X: iptvRect.X + iptvRect.W/2, Y: iptvRect.Y + iptvRect.H/2}
+	toFolderMid := ui.Point{X: folderRect.X + folderRect.W/2, Y: folderRect.Y + folderRect.H/2}
+	tt.MoveTo(fromIPTV)
+	tt.PressButton(fromIPTV, 0, 1)
+	tt.MoveTo(toFolderMid)
+	tt.Frame()
+	if state.DropTargetID.Peek() != folder.ID || state.DropZone.Peek() != string(desktop.TreeDropInside) {
+		t.Fatalf("folder center drop got target=%q zone=%q, want %q inside", state.DropTargetID.Peek(), state.DropZone.Peek(), folder.ID)
+	}
+	tt.ReleaseButton(toFolderMid, 0)
+	waitForCondition(t, tt, "IPTV moved inside 目录A", func() bool {
+		return slices.Equal(siblingIDs(state, folder.ID), []string{child2.ID, child1.ID, iptv.ID})
+	})
 }

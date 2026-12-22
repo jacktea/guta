@@ -36,6 +36,8 @@ export interface HostDocumentPayload {
   kdoc?: Record<string, unknown> | null;
   /** Optional hot-refresh options overriding the default replaceDocument options. */
   replace?: ReplaceDocumentOptionsLike;
+  /** Optional flag asking the frontend to focus and select the inline document title. */
+  focus_title?: boolean;
   /** Active merge view payload for sync conflict resolution (content conflicts only). */
   conflict_merge?: ConflictMergePayload | null;
   /** Active proposal review merge payload (KdocDiffView merge mode). */
@@ -99,6 +101,8 @@ export interface EditorHostControllerOptions {
   setScrollTop: (top: number) => void;
   notifyDirty?: (docId: string) => void;
   onStateChange?: (snapshot: EditorHostSnapshot) => void;
+  onToggleLinksPanel?: () => void;
+  onFocusTitle?: (selectAll: boolean) => void;
 }
 
 export interface EditorHostController {
@@ -113,6 +117,9 @@ export interface EditorHostController {
   noteEditorReady(): void;
   ackSaved(payload: AckSavedPayload): void;
   clearDocument(): void;
+  toggleLinksPanel(): boolean;
+  focusTitle(selectAll?: boolean): boolean;
+  updateTitle(title: string): void;
   getSnapshot(): EditorHostSnapshot;
   isDirty(): boolean;
   getActiveDocId(): string;
@@ -136,12 +143,34 @@ export interface GotaEditorHostWindowApi extends EditorHostController {
   __kind: "gota-editor-host";
 }
 
-const EMPTY_KDOC: Record<string, unknown> = {
+export const EMPTY_EDITOR_KDOC: Record<string, unknown> = {
   schema: "kdoc",
   version: 1,
   type: "document",
-  content: [],
+  content: [
+    {
+      type: "paragraph",
+      id: "p-initial",
+      content: [],
+    },
+  ],
 };
+
+// KdocEditor's replaceKdocDocumentInEditor rejects documents with empty content arrays
+// (returning false and leaving the previous document visible). Normalizing empty KDoc
+// payloads to a single empty paragraph guarantees new/blank notes open truly empty.
+export function normalizeKdocForEditor(
+  kdoc: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!kdoc || typeof kdoc !== "object") {
+    return EMPTY_EDITOR_KDOC;
+  }
+  const content = (kdoc as { content?: unknown }).content;
+  if (!Array.isArray(content) || content.length === 0) {
+    return EMPTY_EDITOR_KDOC;
+  }
+  return kdoc;
+}
 
 export function createEditorHostController(
   options: EditorHostControllerOptions,
@@ -233,7 +262,7 @@ export function createEditorHostController(
     suppressChanges = true;
     let replaced = false;
     try {
-      replaced = editor.replaceDocument(payload.kdoc ?? EMPTY_KDOC, replaceOptions);
+      replaced = editor.replaceDocument(normalizeKdocForEditor(payload.kdoc), replaceOptions);
     } finally {
       suppressChanges = false;
     }
@@ -246,6 +275,9 @@ export function createEditorHostController(
       options.setScrollTop(Number.isFinite(payload.scroll_top) ? payload.scroll_top : 0);
     }
     emitState(true);
+    if (payload.focus_title) {
+      options.onFocusTitle?.(true);
+    }
     return true;
   }
 
@@ -303,7 +335,7 @@ export function createEditorHostController(
       suppressChanges = true;
       let replaced = false;
       try {
-        replaced = editor.replaceDocument(payload.kdoc ?? EMPTY_KDOC, {
+        replaced = editor.replaceDocument(normalizeKdocForEditor(payload.kdoc), {
           preserveSelection: true,
           addToHistory: false,
           emitUpdate: false,
@@ -364,6 +396,24 @@ export function createEditorHostController(
       mergeDecisions = {};
       proposalMerge = null;
       proposalMergeDecisions = {};
+      emitState(true);
+    },
+
+    toggleLinksPanel(): boolean {
+      if (!options.onToggleLinksPanel) return false;
+      options.onToggleLinksPanel();
+      return true;
+    },
+
+    focusTitle(selectAll = true): boolean {
+      if (!options.onFocusTitle) return false;
+      options.onFocusTitle(selectAll);
+      return true;
+    },
+
+    updateTitle(title: string): void {
+      if (activeDocId === "" || title === activeTitle) return;
+      activeTitle = title;
       emitState(true);
     },
 

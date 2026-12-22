@@ -39,7 +39,8 @@ func main() {
 
 	assetStore, sampleAsset := desktop.NewMemoryAssetStore()
 	shellState := desktop.NewShellState(nil)
-	shellState.AISidebarOpen.Set(true)
+	// Keep the right AI sidebar collapsed on startup so the editor owns the window width.
+	shellState.AISidebarOpen.Set(false)
 	// Production credentials live in the macOS Keychain (in-memory off macOS).
 	shellState.SetSecretStore(secretstore.PlatformStore("Gota"))
 	// Persist the active vault in local app support (never inside the synced vault)
@@ -97,16 +98,59 @@ func main() {
 	app.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Gota",
-			Width:     1120,
-			Height:    760,
-			MinWidth:  640,
+			Width:     1200,
+			Height:    780,
+			MinWidth:  720,
 			MinHeight: 480,
 			Hidden:    *spikeVerify,
 			Content:   ui.View(desktop.ShellView(shellState)),
 		})
 
+		// Wire native OS directory/file pickers for vault selection and offline import/export.
+		shellState.FolderPicker = func(title, defaultPath string) (string, error) {
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+				Parent:            win,
+				Title:             title,
+				DefaultPath:       defaultPath,
+				Directory:         true,
+				CreateDirectories: true,
+			})
+			if err != nil || len(paths) == 0 {
+				return "", err
+			}
+			return paths[0], nil
+		}
+		shellState.FilePicker = func(title, defaultPath string, extensions []string) (string, error) {
+			var filters []mygo.FileFilter
+			if len(extensions) > 0 {
+				filters = []mygo.FileFilter{{Name: "Supported Documents", Extensions: extensions}}
+			}
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+				Parent:      win,
+				Title:       title,
+				DefaultPath: defaultPath,
+				Filters:     filters,
+			})
+			if err != nil || len(paths) == 0 {
+				return "", err
+			}
+			return paths[0], nil
+		}
+		shellState.SavePicker = func(title, defaultPath string) (string, error) {
+			return mygo.Dialog.Save(mygo.SaveDialogOptions{
+				Parent:            win,
+				Title:             title,
+				DefaultPath:       defaultPath,
+				CreateDirectories: true,
+			})
+		}
+
+		wvURL := "/?asset=" + sampleAsset.SHA256
+		if *spikeVerify {
+			wvURL += "&spike=1"
+		}
 		wv, err := win.NewWebView(mygo.WebViewOptions{
-			URL: "/?asset=" + sampleAsset.SHA256,
+			URL: wvURL,
 		})
 		if err != nil {
 			log.Printf("create main ui.WebView: %v", err)
@@ -144,8 +188,13 @@ func main() {
 			e.PreventDefault()
 			go func() {
 				if _, err := shellState.FlushActive(context.Background()); err != nil {
-					log.Printf("flush before close failed: %v", err)
-					return
+					if !errors.Is(err, vault.ErrNodeDeleted) &&
+						!errors.Is(err, vault.ErrNotFound) &&
+						!errors.Is(err, gotaapp.ErrNoActiveVault) {
+						log.Printf("flush before close failed: %v", err)
+					} else {
+						log.Printf("ignoring deleted/missing node during close: %v", err)
+					}
 				}
 				closing.Store(true)
 				win.Close()

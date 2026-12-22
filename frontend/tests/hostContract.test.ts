@@ -19,8 +19,10 @@ import {
   isValidDrawingId,
 } from "../src/editorConfig.ts";
 import {
+  EMPTY_EDITOR_KDOC,
   createEditorHostController,
   fetchDrawingPreviewViaBridge,
+  normalizeKdocForEditor,
   uploadAssetViaBridge,
   type EditorHandleLike,
 } from "../src/editorHost.ts";
@@ -1236,10 +1238,15 @@ test("App [[ picker inserts documentLink mark, links panel navigates, and scroll
     );
 
     // Document links panel renders outlinks/backlinks and navigates via bridge.
-    const toggle = container.querySelector("[data-testid='toggle-links-panel']") as unknown as HTMLElement;
-    assert.ok(toggle);
+    // Floating links toggle is removed in favor of the host nav bar button; toggle via window.__gotaHost.
+    assert.equal(
+      container.querySelector("[data-testid='toggle-links-panel']"),
+      null,
+      "floating toggle-links-panel button must not obstruct editor canvas",
+    );
     await act(async () => {
-      toggle.click();
+      const api = (win as unknown as { __gotaHost: { toggleLinksPanel: () => boolean } }).__gotaHost;
+      assert.equal(api.toggleLinksPanel(), true);
       await new Promise((resolve) => setTimeout(resolve, 40));
     });
     const panel = container.querySelector("[data-testid='document-links-panel']");
@@ -2027,6 +2034,63 @@ test("App reports selected editor block IDs to Go host for AI context", async ()
     const selectionCall = selectionCalls[selectionCalls.length - 1];
     assert.ok(selectionCall, "expected selectionchange to report block IDs to Go host");
     assert.deepEqual(selectionCall!.args, ["doc-a", ["p1"]]);
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    (win as unknown as { mygo?: unknown }).mygo = previousMygo;
+  }
+});
+
+test("normalizeKdocForEditor ensures empty documents replace with a blank paragraph instead of failing", async () => {
+  assert.deepEqual(normalizeKdocForEditor(null), EMPTY_EDITOR_KDOC);
+  assert.deepEqual(
+    normalizeKdocForEditor({ schema: "kdoc", version: 1, type: "document", content: [] }),
+    EMPTY_EDITOR_KDOC,
+  );
+  const nonEmpty = {
+    schema: "kdoc",
+    version: 1,
+    type: "document",
+    content: [{ type: "paragraph", id: "p1", content: [{ type: "text", text: "Hi" }] }],
+  };
+  assert.equal(normalizeKdocForEditor(nonEmpty), nonEmpty);
+
+  const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
+  (win as unknown as { mygo: unknown }).mygo = {
+    call: async (method: string) => {
+      if (method === "HostBridge.GetActiveDocument") {
+        return {
+          has_document: true,
+          tab_id: "tab-empty",
+          doc_id: "doc-empty",
+          title: "未命名",
+          view_mode: "editor",
+          scroll_top: 0,
+          rev: 1,
+          content_hash: "sha256:empty",
+          kdoc: { schema: "kdoc", version: 1, type: "document", content: [] },
+        };
+      }
+      return null;
+    },
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const root = createRoot(container as unknown as HTMLElement);
+  try {
+    await act(async () => {
+      root.render(React.createElement(App));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+    const text = container.textContent ?? "";
+    assert.ok(
+      !text.includes("Gota Desktop Bootstrap Spike"),
+      `empty document must not display bootstrap spike content, got: ${text}`,
+    );
   } finally {
     await act(async () => {
       root.unmount();

@@ -709,11 +709,11 @@ func TestDesktopAISidebarNativeUIModelAndHostBridge(t *testing.T) {
 		t.Fatalf("GetAISnapshot = %+v err=%v", snap, err)
 	}
 
-	// Native right sidebar UI rendered via ShellView.
+	// Native right sidebar UI rendered via ShellView (default locale: zh-CN).
 	f.state.AISidebarOpen.Set(true)
 	tt := ui.NewTester(desktop.ShellView(f.state), 1280, 800)
 	tt.Frame()
-	if !tt.HasText("AI Assistant") || !tt.HasText("Send") || !tt.HasText("Stop") {
+	if !tt.HasText("AI 助手") || !tt.HasText("发送") || !tt.HasText("停止") {
 		t.Fatalf("AI sidebar controls missing: %v", tt.Texts())
 	}
 	if !tt.HasText("Hello from bridge") || !tt.HasText("UI reply") {
@@ -722,39 +722,39 @@ func TestDesktopAISidebarNativeUIModelAndHostBridge(t *testing.T) {
 	if !tt.HasText("Mock OpenAI") {
 		t.Fatalf("provider selector missing: %v", tt.Texts())
 	}
-	if !tt.HasText("blocks: p1") {
-		t.Fatalf("selected block context not shown in native sidebar: %v", tt.Texts())
+	if !tt.HasText("已选 1 块") {
+		t.Fatalf("selected block context count not shown in native sidebar: %v", tt.Texts())
 	}
-	if err := tt.Click("Toggle Attach Selection"); err != nil {
-		t.Fatalf("Click Toggle Attach Selection: %v", err)
+	if err := tt.Click("已选 1 块"); err != nil {
+		t.Fatalf("Click selection toggle: %v", err)
 	}
 	tt.Frame()
 	if f.state.AIAttachSelection.Peek() {
-		t.Fatal("Toggle Attach Selection did not update signal")
+		t.Fatal("selection toggle did not update signal")
 	}
-	if err := tt.Click("Clear Selection"); err != nil {
-		t.Fatalf("Click Clear Selection: %v", err)
+	if err := tt.Click("清除"); err != nil {
+		t.Fatalf("Click clear selection: %v", err)
 	}
 	tt.Frame()
 	if len(f.state.AISelectedBlocks()) != 0 {
-		t.Fatalf("Clear Selection did not clear blocks: %v", f.state.AISelectedBlocks())
+		t.Fatalf("clear selection did not clear blocks: %v", f.state.AISelectedBlocks())
 	}
-	if err := tt.Click("Toggle Document Context"); err != nil {
-		t.Fatalf("Click Toggle Document Context: %v", err)
+	if err := tt.Click("当前文档"); err != nil {
+		t.Fatalf("Click document context toggle: %v", err)
 	}
 	tt.Frame()
 	if f.state.AIAttachDocument.Peek() {
-		t.Fatal("Toggle Document Context did not update signal")
+		t.Fatal("document context toggle did not update signal")
 	}
-	if err := tt.Click("AI Settings"); err != nil {
-		t.Fatalf("Click AI Settings: %v", err)
+	if err := tt.Click("AI 设置"); err != nil {
+		t.Fatalf("Click AI 设置: %v", err)
 	}
 	tt.Frame()
-	if !f.state.AIProviderDialogOpen.Peek() || !tt.HasText("AI Provider Settings") {
+	if !f.state.AIProviderDialogOpen.Peek() || !tt.HasText("AI 模型服务设置") {
 		t.Fatalf("AI provider settings dialog did not open; open=%v texts=%v", f.state.AIProviderDialogOpen.Peek(), tt.Texts())
 	}
-	if err := tt.Click("Close"); err != nil {
-		t.Fatalf("Click Close: %v", err)
+	if err := tt.Click("关闭"); err != nil {
+		t.Fatalf("Click 关闭: %v", err)
 	}
 	tt.Frame()
 	if f.state.AIProviderDialogOpen.Peek() {
@@ -763,8 +763,8 @@ func TestDesktopAISidebarNativeUIModelAndHostBridge(t *testing.T) {
 
 	// Sending from the native UI launches a turn and streams into the message list.
 	f.state.AIInput.Set("Native send")
-	if err := tt.Click("Send"); err != nil {
-		t.Fatalf("Click Send: %v", err)
+	if err := tt.Click("发送"); err != nil {
+		t.Fatalf("Click 发送: %v", err)
 	}
 	eventually(t, 3*time.Second, "native UI send completes", func() bool {
 		tt.Frame()

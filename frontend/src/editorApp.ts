@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   KdocEditor,
+  type KdocAiAction,
   type KdocEditorHandle,
 } from "@docfabric/kdoc-editor-bundle";
 import {
@@ -20,6 +21,7 @@ import {
   isValidSha256AssetId,
 } from "./editorConfig.ts";
 import {
+  EMPTY_EDITOR_KDOC,
   createEditorHostController,
   fetchDrawingPreviewViaBridge,
   uploadAssetViaBridge,
@@ -53,6 +55,17 @@ import {
   renderLinkPickerDialog,
 } from "./editorLinkPanels.ts";
 import { renderDiffPanel } from "./editorDiffPanel.ts";
+import {
+  createAiAuthoringBridge,
+  type AiAuthoringHostApi,
+} from "./aiAuthoring.ts";
+import { DocumentAiModal } from "./editorDocAiModal.ts";
+
+declare global {
+  interface Window {
+    __gotaAiAuthoring?: AiAuthoringHostApi;
+  }
+}
 
 export function App() {
   const params = useMemo(
@@ -60,6 +73,7 @@ export function App() {
     [],
   );
   const isMermaidWorker = params.get("mode") === "mermaid";
+  const isSpikeMode = params.get("spike") === "1";
   const paramAsset = params.get("asset");
   const initialAssetId = isValidSha256AssetId(paramAsset ?? undefined)
     ? paramAsset!
@@ -81,6 +95,18 @@ export function App() {
   const [linksPanelOpen, setLinksPanelOpen] = useState(false);
   const [linksData, setLinksData] = useState<DocumentLinksPayload>(EMPTY_LINKS);
   const [linksError, setLinksError] = useState("");
+  const [titleDraft, setTitleDraft] = useState("");
+  const [docAiState, setDocAiState] = useState<{
+    open: boolean;
+    action: KdocAiAction;
+    kdoc: Record<string, unknown>;
+  }>({ open: false, action: "rewrite", kdoc: EMPTY_EDITOR_KDOC });
+
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleTimerRef = useRef<number | null>(null);
+  const titleDocIdRef = useRef("");
+  const titleLastAppliedRef = useRef("");
+  const titleFocusPendingRef = useRef<boolean | null>(null);
 
   const linkPickerOpenRef = useRef(false);
   const linkPickerSeqRef = useRef(0);
@@ -114,10 +140,56 @@ export function App() {
       onStateChange: () => {
         forceRender();
       },
+      onToggleLinksPanel: () => {
+        setLinksPanelOpen((open) => !open);
+      },
+      onFocusTitle: (selectAll: boolean) => {
+        titleFocusPendingRef.current = selectAll;
+        const focusNow = () => {
+          const el = titleInputRef.current;
+          if (!el) return false;
+          el.focus();
+          if (selectAll) el.select();
+          titleFocusPendingRef.current = null;
+          return true;
+        };
+        if (!focusNow() && typeof window !== "undefined") {
+          window.setTimeout(focusNow, 30);
+        }
+      },
     });
   }
   const controller = controllerRef.current;
   const snapshot = controller.getSnapshot();
+
+  const aiAuthoringBridge = useMemo(
+    () =>
+      createAiAuthoringBridge({
+        getActiveDocId: () => controller.getActiveDocId(),
+        locale: "zh-CN",
+        onOpenDocumentAi: (action) => {
+          const live =
+            (editorRef.current?.getKdoc() as unknown as Record<string, unknown> | null) ??
+            EMPTY_EDITOR_KDOC;
+          setDocAiState({
+            open: true,
+            action,
+            kdoc: live,
+          });
+        },
+      }),
+    [controller],
+  );
+
+  useEffect(() => {
+    if (isMermaidWorker) return;
+    window.__gotaAiAuthoring = aiAuthoringBridge.api;
+    return () => {
+      if (window.__gotaAiAuthoring === aiAuthoringBridge.api) {
+        delete window.__gotaAiAuthoring;
+      }
+    };
+  }, [aiAuthoringBridge, isMermaidWorker]);
 
   const runLinkSearch = async (query: string) => {
     const seq = ++linkPickerSeqRef.current;
@@ -410,6 +482,59 @@ export function App() {
 
   const activeDocId = snapshot.doc_id;
   const activeRev = snapshot.rev;
+
+  // Keep the inline document title input synced with the active host document.
+  useEffect(() => {
+    if (titleTimerRef.current !== null && titleDocIdRef.current !== activeDocId) {
+      window.clearTimeout(titleTimerRef.current);
+      titleTimerRef.current = null;
+    }
+    titleDocIdRef.current = activeDocId;
+    titleLastAppliedRef.current = snapshot.title;
+    setTitleDraft(snapshot.title);
+    if (titleFocusPendingRef.current !== null && titleInputRef.current && activeDocId) {
+      const selectAll = titleFocusPendingRef.current;
+      titleFocusPendingRef.current = null;
+      titleInputRef.current.focus();
+      if (selectAll) titleInputRef.current.select();
+    }
+  }, [activeDocId, snapshot.title]);
+
+  const commitTitleRename = (docId: string, rawTitle: string) => {
+    if (titleTimerRef.current !== null) {
+      window.clearTimeout(titleTimerRef.current);
+      titleTimerRef.current = null;
+    }
+    if (!docId) return;
+    const trimmed = rawTitle.trim();
+    if (!trimmed) {
+      setTitleDraft(titleLastAppliedRef.current);
+      return;
+    }
+    if (trimmed === titleLastAppliedRef.current) return;
+    titleLastAppliedRef.current = trimmed;
+    controller.updateTitle(trimmed);
+    void window.mygo?.call("HostBridge.RenameNode", docId, trimmed).catch(() => {
+      // Host bridge unavailable in standalone preview.
+    });
+  };
+
+  const handleTitleChange = (value: string) => {
+    setTitleDraft(value);
+    const docId = titleDocIdRef.current;
+    if (!docId) return;
+    if (titleTimerRef.current !== null) {
+      window.clearTimeout(titleTimerRef.current);
+      titleTimerRef.current = null;
+    }
+    const trimmed = value.trim();
+    if (!trimmed || trimmed === titleLastAppliedRef.current) return;
+    titleTimerRef.current = window.setTimeout(() => {
+      titleTimerRef.current = null;
+      if (titleDocIdRef.current !== docId) return;
+      commitTitleRename(docId, trimmed);
+    }, 250);
+  };
   const conflictMerge = controller.getConflictMergePayload();
   const mergeDecisions = controller.getConflictMergeDecisions();
   const mergeResult = conflictMerge?.kind === "content"
@@ -528,9 +653,9 @@ export function App() {
     [bridgeCall],
   );
 
-  const sampleDoc = useMemo(
-    () => createSpikeSampleDocument(assetId),
-    [assetId],
+  const initialDoc = useMemo(
+    () => (isSpikeMode ? createSpikeSampleDocument(assetId) : EMPTY_EDITOR_KDOC),
+    [assetId, isSpikeMode],
   );
 
   if (isMermaidWorker) {
@@ -570,17 +695,48 @@ export function App() {
     },
     createElement(
       "div",
-      { style: { display: showDiff ? "none" : "block" } },
+      {
+        className: "gota-doc-surface",
+        style: { display: showDiff ? "none" : "block" },
+      },
+      snapshot.has_document
+        ? createElement(
+            "div",
+            { className: "gota-doc-title-wrap" },
+            createElement("input", {
+              ref: titleInputRef,
+              type: "text",
+              className: "gota-doc-title-input",
+              "data-testid": "doc-title-input",
+              placeholder: "未命名",
+              value: titleDraft,
+              onChange: (ev: { target: { value: string } }) =>
+                handleTitleChange(ev.target.value),
+              onBlur: (ev: { target: { value: string } }) =>
+                commitTitleRename(titleDocIdRef.current, ev.target.value),
+              onKeyDown: (ev: KeyboardEvent) => {
+                if (ev.isComposing) return;
+                if (ev.key === "Enter") {
+                  ev.preventDefault();
+                  commitTitleRename(titleDocIdRef.current, titleDraft);
+                  const pm = hostRef.current?.querySelector(".ProseMirror") as HTMLElement | null;
+                  pm?.focus();
+                }
+              },
+            }),
+          )
+        : null,
       createElement(KdocEditor, {
         key: assetId,
         ref: editorRef,
-        defaultValue: sampleDoc,
+        defaultValue: initialDoc,
         imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
         allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
         resourceAdapter,
         previewHost: previewHostRef,
         insertKinds: GOTA_INSERT_KINDS,
         ignoredShortcuts: [...GOTA_HOST_SHORTCUTS],
+        aiAssistant: aiAuthoringBridge.assistant,
         onKdocChange: (kdoc: unknown) => {
           controller.handleKdocChange(kdoc);
         },
@@ -621,20 +777,6 @@ export function App() {
       proposalMergeDecisions,
       proposalMergeResult,
     }),
-    createElement(
-      "div",
-      { className: "gota-links-toggle-wrap" },
-      createElement(
-        "button",
-        {
-          type: "button",
-          className: "gota-links-toggle",
-          "data-testid": "toggle-links-panel",
-          onClick: () => setLinksPanelOpen((open) => !open),
-        },
-        linksPanelOpen ? "隐藏双链" : "双链",
-      ),
-    ),
     linksPanelOpen
       ? renderDocumentLinksPanel({
           linksData,
@@ -650,6 +792,24 @@ export function App() {
         })
       : null,
     linkPickerElement,
+    createElement(DocumentAiModal, {
+      open: docAiState.open,
+      initialAction: docAiState.action,
+      title: snapshot.title,
+      currentKdoc: docAiState.kdoc,
+      assistant: aiAuthoringBridge.assistant,
+      resourceAdapter,
+      previewHost: previewHostRef,
+      onApply: (nextKdoc, mode) => {
+        editorRef.current?.replaceDocument(nextKdoc, {
+          preserveSelection: mode === "append",
+          addToHistory: true,
+          emitUpdate: true,
+        });
+        setDocAiState((prev) => ({ ...prev, open: false }));
+      },
+      onClose: () => setDocAiState((prev) => ({ ...prev, open: false })),
+    }),
   );
 }
 

@@ -118,7 +118,7 @@ function kdocSideInput(label: string, kdoc: Record<string, unknown>): KdocDiffSi
   };
 }
 
-function computeMergedKdoc(
+export function computeMergedKdoc(
   leftLabel: string,
   leftKdoc: Record<string, unknown>,
   rightLabel: string,

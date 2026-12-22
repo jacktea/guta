@@ -284,6 +284,7 @@ func (st *ShellState) CreateVault(ctx context.Context, root string) (vault.Meta,
 
 // CreateVaultWithOptions creates and activates a new vault.
 func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, opts ...vault.Option) (vault.Meta, error) {
+	st.flushPendingDocTitle(ctx)
 	if _, err := st.FlushActive(ctx); err != nil {
 		return vault.Meta{}, err
 	}
@@ -311,6 +312,7 @@ func (st *ShellState) OpenVault(ctx context.Context, root string) (vault.Meta, e
 
 // OpenVaultWithOptions opens an existing vault with explicit options.
 func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opts ...vault.Option) (vault.Meta, error) {
+	st.flushPendingDocTitle(ctx)
 	if _, err := st.FlushActive(ctx); err != nil {
 		return vault.Meta{}, err
 	}
@@ -343,6 +345,7 @@ func (st *ShellState) SwitchVault(ctx context.Context, root string) (vault.Meta,
 
 // CloseVault closes the active vault and clears workspace state.
 func (st *ShellState) CloseVault() error {
+	st.flushPendingDocTitle(context.Background())
 	if _, err := st.FlushActive(context.Background()); err != nil {
 		return err
 	}
@@ -414,6 +417,7 @@ func (st *ShellState) RenameNode(ctx context.Context, id, title string) (vault.N
 		st.setStatusError(err)
 		return vault.Node{}, err
 	}
+	st.syncRenamedTab(node.ID, node.Title, node.Rev)
 	if err := st.refresh(ctx, node.ID, "Renamed: "+node.Title); err != nil {
 		return vault.Node{}, err
 	}
@@ -479,6 +483,9 @@ func (st *ShellState) DeleteNode(ctx context.Context, id string) (vault.DeleteRe
 		st.setStatusError(err)
 		return vault.DeleteResult{}, err
 	}
+	// Immediately drop tabs referencing any deleted node so blur/close flushes
+	// never fail with vault: node is deleted.
+	st.removeTabsForDeletedNodes(ctx, res.NodeIDs)
 	if err := st.refresh(ctx, "", fmt.Sprintf("Moved to trash: %d node(s)", len(res.NodeIDs))); err != nil {
 		return vault.DeleteResult{}, err
 	}

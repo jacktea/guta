@@ -54,10 +54,11 @@ type Service struct {
 	settingsPath  string
 	settings      llm.Settings
 
-	messages       []Message
-	generating     bool
-	cancel         context.CancelFunc
-	attachDocument bool
+	messages        []Message
+	generating      bool
+	cancel          context.CancelFunc
+	activeAuthoring map[string]context.CancelFunc
+	attachDocument  bool
 	statusMessage  string
 	lastError      string
 	subscribers    []func(Event)

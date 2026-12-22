@@ -1,6 +1,8 @@
 # Gota 本地优先个人知识库 — 架构与协议设计
 
 > 本文档已于 2026-12-21 完成架构评审并定稿核心设计决策。
+>
+> **演进文档**：多类型文档（PDF、Office、原生 Markdown、自研画板）与插件化架构设计见 [multi-format-plugin-architecture.md](./multi-format-plugin-architecture.md)，领域术语见 [GLOSSARY.md](../GLOSSARY.md)，核心取舍见 [docs/adr/](./adr/)。
 
 ## 1. 项目定位、技术选型与平台边界
 

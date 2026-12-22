@@ -29,6 +29,7 @@ type ActiveDocument struct {
 	Rev           int64                   `json:"rev"`
 	ContentHash   string                  `json:"content_hash"`
 	Kdoc          map[string]any          `json:"kdoc,omitempty"`
+	FocusTitle    bool                    `json:"focus_title,omitempty"`
 	Replace       *ReplaceDocumentOptions `json:"replace,omitempty"`
 	ConflictMerge *ConflictMergePayload   `json:"conflict_merge,omitempty"`
 	ProposalMerge *ProposalMergePayload   `json:"proposal_merge,omitempty"`
@@ -290,6 +291,16 @@ return host.getProposalMergeResult();
 		return ProposalMergeState{}, fmt.Errorf("desktop: decode proposal merge state: %w", err)
 	}
 	return state, nil
+}
+
+// ToggleLinksPanel toggles the backlinks/outlinks side panel inside the WebView.
+func (r *PageEditorRuntime) ToggleLinksPanel(ctx context.Context) error {
+	_, err := r.eval(ctx, `
+const host = window.__gotaHost;
+if (!host || typeof host.toggleLinksPanel !== "function") return false;
+return host.toggleLinksPanel();
+`)
+	return err
 }
 
 // Clear tells the frontend no document is active in the reused editor.

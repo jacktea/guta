@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -65,7 +64,6 @@ type ShellState struct {
 	SelectedNodeID    *ui.Signal[string]
 	TrashOpen         *ui.Signal[bool]
 	SettingsOpen      *ui.Signal[bool]
-	NodeActionsOpen   *ui.Signal[bool]
 	VaultPathInput    *ui.Signal[string]
 	NewItemTitle      *ui.Signal[string]
 	NodeTitleInput    *ui.Signal[string]
@@ -121,6 +119,30 @@ type ShellState struct {
 	AssetGCSafetyDaysInput *ui.Signal[string]
 	AssetGCReport          *ui.Signal[string]
 
+	// Obsidian-style workspace layout & i18n state.
+	Locale            *ui.Signal[string]
+	ThemeMode         *ui.Signal[string]
+	SettingsTab       *ui.Signal[string]
+	ExpandedToolCards *ui.Signal[[]string]
+	LeftSidebarOpen   *ui.Signal[bool]
+	LeftSidebarWidth  *ui.Signal[float32]
+	AISidebarWidth    *ui.Signal[float32]
+	CollapsedFolders  *ui.Signal[[]string]
+	QuickCreateMode   *ui.Signal[string]
+	DocTitleInput     *ui.Signal[string]
+	DocTitleFocusReq  *ui.Signal[int]
+	RenamingNodeID    *ui.Signal[string]
+	RenamingTitle     *ui.Signal[string]
+	LinksPanelOpen    *ui.Signal[bool]
+	DraggingNodeID    *ui.Signal[string]
+	DropTargetID      *ui.Signal[string]
+	DropZone          *ui.Signal[string]
+
+	// Optional native file/folder pickers (wired in cmd/gota/main.go).
+	FolderPicker func(title, defaultPath string) (string, error)
+	FilePicker   func(title, defaultPath string, extensions []string) (string, error)
+	SavePicker   func(title, defaultPath string) (string, error)
+
 	// Built-in AI sidebar state/signals (BYOK providers, streaming chat, tools).
 	AISidebarOpen              *ui.Signal[bool]
 	AIProviders                *ui.Signal[[]llm.ProviderConfig]
@@ -171,6 +193,19 @@ type ShellState struct {
 	watcher         *vault.Watcher
 	watcherDebounce time.Duration
 	watcherWarnings []vault.ExternalWarning
+
+	docTitleMu          sync.Mutex
+	docTitleDocID       string
+	docTitleLastApplied string
+	docTitleTimer       *time.Timer
+	docTitleGen         uint64
+	docTitleFocusSeen   int
+	docTitleSelectAll   bool
+
+	renamingMu            sync.Mutex
+	renamingOriginal      string
+	renamingDone          bool
+	renamingSelectPending bool
 }
 
 func searchResultsEqual(a, b []vault.SearchResult) bool {
@@ -213,7 +248,6 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		SelectedNodeID:      ui.NewSignal(""),
 		TrashOpen:           ui.NewSignal(false),
 		SettingsOpen:        ui.NewSignal(false),
-		NodeActionsOpen:     ui.NewSignal(false),
 		VaultPathInput:      ui.NewSignal(""),
 		NewItemTitle:        ui.NewSignal(""),
 		NodeTitleInput:      ui.NewSignal(""),
@@ -268,6 +302,24 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		ProposalMergePanel:     ui.NewSignal[*ProposalMergePayload](nil),
 		AssetGCSafetyDaysInput: ui.NewSignal(formatSafetyDays(vault.DefaultAssetGCSafetyWindow)),
 		AssetGCReport:          ui.NewSignal(""),
+
+		Locale:            ui.NewSignal(LocaleZH),
+		ThemeMode:         ui.NewSignal(ThemeModeSystem),
+		SettingsTab:       ui.NewSignal(SettingsTabVault),
+		ExpandedToolCards: ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		LeftSidebarOpen:   ui.NewSignal(true),
+		LeftSidebarWidth:  ui.NewSignal[float32](240),
+		AISidebarWidth:    ui.NewSignal[float32](300),
+		CollapsedFolders:  ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		QuickCreateMode:   ui.NewSignal(""),
+		DocTitleInput:     ui.NewSignal(""),
+		DocTitleFocusReq:  ui.NewSignal(0),
+		RenamingNodeID:    ui.NewSignal(""),
+		RenamingTitle:     ui.NewSignal(""),
+		LinksPanelOpen:    ui.NewSignal(false),
+		DraggingNodeID:    ui.NewSignal(""),
+		DropTargetID:      ui.NewSignal(""),
+		DropZone:          ui.NewSignal(""),
 
 		AISidebarOpen:              ui.NewSignal(false),
 		AIProviders:                ui.NewSignalFunc([]llm.ProviderConfig(nil), providersEqual),
@@ -402,26 +454,21 @@ func (b *HostBridge) OnHostShortcut(_ context.Context, shortcut string) string {
 }
 
 var (
-	shellFill = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
-	tabBarSt  = s.Of(s.Gap(6), s.Align(s.Center))
-	sidebarSt = s.Of(
-		s.Width(240),
-		s.Padding(12, 10),
-		s.Gap(6),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
-	)
+	shellFill  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 	headingSt  = s.Of(s.FontSize(14), s.FontWeight(s.Bold))
 	mutedSt    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	navItemSt  = s.Of(s.Padding(6, 8), s.Radius(6), s.Background(s.Palette.Background))
-	mainPaneSt = s.Of(s.Grow(1), s.MinWidth(0), s.Padding(8))
-	webViewSt  = s.Of(s.Grow(1), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	navItemSt  = s.Of(s.Padding(5, 8), s.Radius(5), s.Background(s.Palette.Background), s.Hover(s.Background(s.Palette.SurfaceHover)))
 )
 
-// ShellView builds the native MyGo UI tree containing the sidebar and single reused ui.WebView.
+// ShellView builds the Obsidian-inspired native MyGo UI tree containing the
+// 40px activity ribbon, collapsible/resizable File Explorer, edge-to-edge
+// main workspace (single reused ui.WebView), and on-demand right AI sidebar.
 func ShellView(st *ShellState) func() {
 	return func() {
+		applyObsidianTheme(st.ThemeMode.Peek())
+		ui.Effect(func() {
+			applyObsidianTheme(st.ThemeMode.Get())
+		})
 		st.BindUI(ui.Current().Post)
 		if _, err := st.ensureAIService(); err != nil {
 			st.setAIError(err)
@@ -431,415 +478,49 @@ func ShellView(st *ShellState) func() {
 			ui.Shortcut(spec.Mods, spec.Key, func() { st.TriggerShortcut(id) })
 		}
 
-		ui.Row().Style(shellFill).Children(func() {
-			ui.Column().Style(sidebarSt).Children(func() {
-				ui.Text("Gota Vault").Style(headingSt)
-				ui.Button("Search (Mod-p)").Style(navItemSt).OnClick(func() {
-					st.OpenPalette()
-				})
-				ui.Button("Sample Note").Style(navItemSt).OnClick(func() {
-					st.LastShortcut.Set("select:sample-note")
-				})
-				ui.Textf("Host shortcut: %s", st.LastShortcut).Style(mutedSt)
-
-				// Vault workspace controls.
-				ui.Text(st.VaultPath).Style(mutedSt)
-				ui.Text(st.VaultID).Style(mutedSt)
-				ui.Row().Style(s.Gap(6)).Children(func() {
-					ui.Button("Vault Settings").Style(navItemSt).OnClick(func() {
-						_, _ = st.RefreshTypstStatus(context.Background())
-						st.SettingsOpen.Set(true)
-					})
-					ui.Button("AI Chat").Style(navItemSt).OnClick(st.ToggleAISidebarFromUI)
-					ui.Button("Trash").Style(navItemSt).OnClick(func() { st.TrashOpen.Set(true) })
-				})
-				ui.Row().Style(s.Gap(6)).Children(func() {
-					ui.Button("Import...").Style(navItemSt).OnClick(func() { st.ImportDialogOpen.Set(true) })
-					ui.Button("Export...").Style(navItemSt).OnClick(func() {
-						if id := st.effectiveExportNodeID(); id != "" {
-							st.SelectedNodeID.Set(id)
-						}
-						st.ExportDialogOpen.Set(true)
-					})
-				})
-
-				// WebDAV sync status indicator, conflict indicator and manual trigger.
-				ui.Text(st.SyncStatusText).Style(mutedSt)
-				ui.Text(st.ConflictBanner).Style(mutedSt, s.FontWeight(s.Bold))
-				ui.Text(st.ProposalBanner).Style(mutedSt, s.FontWeight(s.Bold))
-				ui.Row().Style(s.Gap(6)).Children(func() {
-					ui.Button("Sync Now").Style(navItemSt).OnClick(st.SyncNowFromUI)
-					ui.Button("Conflicts").Style(navItemSt).OnClick(func() {
-						st.ConflictsOpen.Set(true)
-						go st.refreshSyncState(context.Background())
-					})
-					ui.Button("Proposals").Style(navItemSt).OnClick(func() {
-						st.ProposalsOpen.Set(true)
-						go func() { _ = st.refreshProposals(context.Background()) }()
-					})
-					ui.Button("Cleanup Assets").Style(navItemSt).OnClick(st.CleanupAssetsFromUI)
-				})
-
-				// Native directory tree: folder and document rows (Page-as-Folder supported by state).
-				ui.For(st.TreeItems, func(item TreeItem) string { return item.ID }, func(item TreeItem) {
-					rowStyle := s.Of(navItemSt, s.PaddingLeft(float32(8+item.Depth*12)))
-					label := item.Title
-					if item.HasConflict {
-						label = "⚠ " + label
-					}
-					ui.Button(label).Style(rowStyle).OnClick(func() {
-						if item.Kind == vault.NodeKindDocument {
-							st.dispatchTabAction(func() {
-								st.OpenTreeDocument(context.Background(), item.ID)
-							})
-							return
-						}
-						st.SelectNode(item.ID)
-					})
-				})
-
-				// Create controls (parent = selected node, or root when nothing selected).
-				ui.TextInput(st.NewItemTitle)
-				ui.Row().Style(s.Gap(6)).Children(func() {
-					ui.Button("New Folder").Style(navItemSt).OnClick(st.CreateFolderFromInput)
-					ui.Button("New Document").Style(navItemSt).OnClick(st.CreateDocumentFromInput)
-				})
-				ui.Row().Style(s.Gap(6)).Children(func() {
-					ui.Button("Node Actions").Style(navItemSt).OnClick(func() { st.NodeActionsOpen.Set(true) })
-					ui.Button("Delete").Style(navItemSt).OnClick(st.DeleteSelected)
-				})
-				ui.Text(st.StatusMessage).Style(mutedSt)
-				ui.Spacer()
-				ui.Text("Mod-k: Link | Mod-p: Palette").Style(mutedSt)
-			})
-			ui.Column().Style(mainPaneSt).Children(func() {
-				// Native multi-tab bar over the single reused ui.WebView.
-				ui.Row().Style(tabBarSt).Children(func() {
-					ui.For(st.Tabs, func(tab TabInfo) string { return tab.ID }, func(tab TabInfo) {
-						ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
-							label := tab.Title
-							if tab.Active {
-								label = "● " + label
-							}
-							if tab.Dirty {
-								label += " •"
-							}
-							ui.Button(label).Style(navItemSt).OnClick(func() {
-								st.ActivateTabFromUI(tab.ID)
-							})
-							ui.Button("Close " + tab.Title).Style(navItemSt).OnClick(func() {
-								st.CloseTabFromUI(tab.ID)
-							})
-						})
-					})
-					ui.Button("+").Style(navItemSt).OnClick(st.NewDocumentTabFromUI)
-					ui.Button("Toggle View").Style(navItemSt).OnClick(st.ToggleActiveTabViewFromUI)
-				})
-				ui.Show(func() bool { return st.WebView.Get() != nil }, func() {
-					ui.WebView(st.WebView.Peek()).Style(webViewSt)
-				})
-			})
-			ui.Show(func() bool { return st.AISidebarOpen.Get() }, func() {
-				aiSidebarView(st)
-			})
+		ui.Row().Style(shellFill, s.Background(s.Palette.Background)).Children(func() {
+			activityRibbonView(st)
+			ui.Split(
+				st.LeftSidebarWidth,
+				func() { fileExplorerView(st) },
+				func() {
+					ui.Split(
+						st.AISidebarWidth,
+						func() { mainWorkspaceView(st) },
+						func() { aiSidebarView(st) },
+					).
+						Second().
+						Collapsed(func() bool { return !st.AISidebarOpen.Get() }).
+						Reset(300).
+						Limits(ui.SplitLimits{FirstMin: 320, SecondMin: 260, SecondMax: 480}).
+						Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0))
+				},
+			).
+				Collapsed(func() bool { return !st.LeftSidebarOpen.Get() }).
+				Reset(240).
+				Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 420, SecondMin: 320}).
+				Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0))
 		})
 
-		ui.Dialog(st.AIProviderDialogOpen, func(ui.Element) {
+		ui.Dialog(st.AIProviderDialogOpen, func(panel ui.Element) {
+			panel.Style(s.Width(580), s.MaxWidth(580), s.Padding(0))
 			aiProviderDialogView(st)
 		})
-
-		ui.Dialog(st.PaletteOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).OverlayShortcut(ui.Cmd, ui.KeyP, func() {
-				st.TriggerShortcut("Mod-p")
-			}).Children(func() {
-				ui.Text("Command Palette (Mod-p)").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.TextInput(st.PaletteQuery).OnChange(st.PaletteQueryChanged)
-				ui.Text(st.PaletteStatus).Style(mutedSt)
-				ui.For(st.PaletteResults, func(result vault.SearchResult) string {
-					return result.MatchType + ":" + result.DocID + ":" + result.BlockID
-				}, func(result vault.SearchResult) {
-					label := result.Title
-					if result.PlainSnippet != "" && result.PlainSnippet != result.Title {
-						label = label + " — " + result.PlainSnippet
-					}
-					ui.Button(label).Style(navItemSt).OnClick(func() {
-						r := result
-						st.dispatchTabAction(func() {
-							_ = st.OpenSearchResult(context.Background(), r)
-						})
-					})
-					if result.BlockID != "" {
-						ui.Text("block: " + result.BlockID + " · top: " + result.TopLevelBlockID).Style(mutedSt)
-					}
-				})
-				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-					ui.PrimaryButton("Close").OnClick(func() { st.PaletteOpen.Set(false) })
-				})
-			})
+		ui.Dialog(st.PaletteOpen, func(panel ui.Element) {
+			panel.Style(s.Width(580), s.MaxWidth(580), s.Padding(16))
+			paletteDialogView(st)
 		})
-
-		ui.Dialog(st.SettingsOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Text("Vault Settings").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Create a new vault or switch the single active vault directory.").Style(mutedSt)
-				ui.TextInput(st.VaultPathInput)
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.PrimaryButton("Create Vault").OnClick(st.CreateVaultFromInput)
-					ui.Button("Switch Vault").OnClick(st.SwitchVaultFromInput)
-					ui.Button("Close").OnClick(func() { st.SettingsOpen.Set(false) })
-				})
-
-				ui.Text("WebDAV Sync").Style(headingSt)
-				ui.Text("WebDAV URL").Style(mutedSt)
-				ui.TextInput(st.WebDAVURLInput)
-				ui.Text("Username").Style(mutedSt)
-				ui.TextInput(st.WebDAVUsernameInput)
-				ui.Text("Password (stored in OS Keychain, never in config files)").Style(mutedSt)
-				ui.TextInput(st.WebDAVPasswordInput)
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.PrimaryButton("Save WebDAV & Bind").OnClick(st.SaveWebDAVFromUI)
-					ui.Button("Confirm Mismatch/Foreign").OnClick(st.ConfirmWebDAVBindFromUI)
-				})
-				ui.Text(st.SyncStatusText).Style(mutedSt)
-
-				ui.Text("Typst PDF Export").Style(s.FontSize(14), s.FontWeight(s.Bold))
-				ui.Text(st.TypstStatusText).Style(mutedSt)
-				ui.Text(st.TypstGuidance).Style(mutedSt)
-				ui.Text("Typst binary path (empty = auto-detect)").Style(mutedSt)
-				ui.TextInput(st.TypstBinPathInput)
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.PrimaryButton("Save Typst Path").OnClick(st.SetTypstBinPathFromInput)
-					ui.Button("Probe Typst").OnClick(func() {
-						_, _ = st.RefreshTypstStatus(context.Background())
-					})
-					ui.Button("Download Typst").OnClick(st.OpenTypstDownload)
-				})
-
-				ui.Text("Unreferenced Asset GC").Style(s.FontSize(14), s.FontWeight(s.Bold))
-				ui.Text("Only assets unreferenced in active/trash docs, proposals and conflicts older than the safety window are removed locally and remotely.").Style(mutedSt)
-				ui.Text("Safety window (days)").Style(mutedSt)
-				ui.TextInput(st.AssetGCSafetyDaysInput)
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.PrimaryButton("Save Safety Window").OnClick(st.SaveAssetGCSafetyDaysFromUI)
-					ui.Button("Cleanup Unreferenced Assets").OnClick(st.CleanupAssetsFromUI)
-				})
-				ui.Text(st.AssetGCReport).Style(mutedSt)
-			})
+		ui.Dialog(st.SettingsOpen, func(panel ui.Element) {
+			panel.Style(s.Width(760), s.MaxWidth(760), s.Padding(0))
+			settingsDialogView(st)
 		})
-
-		ui.Dialog(st.ConflictsOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Text("Sync Conflicts").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Remote copies are staged under .vault/conflicts; local files stay untouched.").Style(mutedSt)
-				ui.For(st.SyncConflicts, func(c websync.Conflict) string { return c.ID }, func(c websync.Conflict) {
-					conflict := c
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Textf("%s: %s (%s)", conflict.NodeID, conflict.Kind, conflict.CreatedAt.UTC().Format(time.RFC3339))
-						if !conflict.Resolved {
-							ui.Button("Open Merge").Style(navItemSt).OnClick(func() {
-								st.OpenConflictMergeFromUI(conflict.ID)
-							})
-						}
-					})
-				})
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.Button("Sync Now").OnClick(st.SyncNowFromUI)
-					ui.PrimaryButton("Close").OnClick(func() { st.ConflictsOpen.Set(false) })
-				})
-			})
-		})
-
-		ui.Dialog(st.ConflictMergeOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Dynamic(func() {
-					panel := st.ConflictMergePanel.Get()
-					if panel == nil {
-						return
-					}
-					ui.Text("Conflict Merge").Style(s.FontSize(16), s.FontWeight(s.Bold))
-					ui.Textf("Node: %s (%s)", panel.NodeTitle, panel.Kind).Style(mutedSt)
-					if panel.RemoteDeleted {
-						ui.Text("Remote copy was physically deleted while local changes exist. Keep local to re-publish it, or accept the remote deletion.").Style(mutedSt)
-						ui.Row().Style(s.Gap(8)).Children(func() {
-							ui.PrimaryButton("Keep Local (Push)").OnClick(st.ConfirmConflictMergeFromUI)
-							ui.Button("Accept Remote Deletion").OnClick(st.AcceptRemoteDeleteFromUI)
-							ui.Button("Cancel").OnClick(st.CancelConflictMergeFromUI)
-						})
-					} else {
-						if panel.ContentConflict {
-							ui.Text("Content conflict: resolve blocks in the KdocDiffView above (left=local, right=remote), then confirm. Invalid merged KDoc is rejected and never persisted.").Style(mutedSt)
-						} else if panel.MetadataOnly {
-							ui.Text("Metadata-only conflict: confirm the outer metadata fields below (no content diff needed).").Style(mutedSt)
-						}
-						ui.Text("Outer metadata (local vs remote)").Style(s.FontSize(14), s.FontWeight(s.Bold))
-						for _, row := range conflictFieldRows(panel) {
-							field := row
-							localMark, remoteMark := "", ""
-							switch field.Choice {
-							case app.ChoiceLocal:
-								localMark = " ✓"
-							case app.ChoiceRemote:
-								remoteMark = " ✓"
-							}
-							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-								ui.Textf("%s: local=%s | remote=%s", field.Label, field.Local, field.Remote).Style(mutedSt)
-								ui.Button("Local" + localMark).Style(navItemSt).OnClick(func() {
-									st.SetConflictChoiceFromUI(field.Key, string(app.ChoiceLocal))
-								})
-								ui.Button("Remote" + remoteMark).Style(navItemSt).OnClick(func() {
-									st.SetConflictChoiceFromUI(field.Key, string(app.ChoiceRemote))
-								})
-							})
-						}
-						ui.Row().Style(s.Gap(8)).Children(func() {
-							ui.PrimaryButton("Confirm Merge").OnClick(st.ConfirmConflictMergeFromUI)
-							ui.Button("Cancel").OnClick(st.CancelConflictMergeFromUI)
-						})
-					}
-					if panel.Error != "" {
-						ui.Text("Error: "+panel.Error).Style(mutedSt, s.FontWeight(s.Bold))
-					}
-				})
-			})
-		})
-
-		ui.Dialog(st.ProposalsOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Text("Pending Proposals").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Agent edits are staged locally under .vault/proposals. Review block-by-block in the diff view or accept/reject here.").Style(mutedSt)
-				ui.For(st.Proposals, func(p app.Proposal) string { return p.ID }, func(p app.Proposal) {
-					prop := p
-					staleMark := ""
-					if prop.Stale {
-						staleMark = " [STALE]"
-					}
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Textf("%s: %s (%s, base_rev=%d)%s", prop.ID, prop.DocTitle, prop.Kind, prop.BaseRev, staleMark)
-						ui.Button("Review").Style(navItemSt).OnClick(func() { st.OpenProposalDiffFromUI(prop.ID) })
-						ui.Button("Accept").Style(navItemSt).OnClick(func() { st.AcceptProposalFromUI(prop.ID) })
-						ui.Button("Reject").Style(navItemSt).OnClick(func() { st.RejectProposalFromUI(prop.ID) })
-					})
-				})
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.PrimaryButton("Close").OnClick(func() { st.ProposalsOpen.Set(false) })
-				})
-			})
-		})
-
-		ui.Dialog(st.ProposalDiffOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Dynamic(func() {
-					panel := st.ProposalMergePanel.Get()
-					if panel == nil {
-						return
-					}
-					ui.Text("Proposal Review").Style(s.FontSize(16), s.FontWeight(s.Bold))
-					ui.Textf("Proposal %s · %s (%s)", panel.ProposalID, panel.DocTitle, panel.Kind)
-					if panel.Stale {
-						ui.Text("Proposal base_rev is stale: KdocDiffView compares latest local document (left) with proposal target (right). Choose blocks then confirm.").Style(mutedSt)
-					} else if panel.Kind == app.ProposalKindPatch {
-						ui.Text("Review blocks in KdocDiffView (left=local, right=proposal target), then confirm to persist the merged KDoc.").Style(mutedSt)
-					} else {
-						ui.Text("Metadata-only proposal notice: accept or reject from the proposal queue.").Style(mutedSt)
-					}
-					ui.Row().Style(s.Gap(8)).Children(func() {
-						if panel.Kind == app.ProposalKindPatch {
-							ui.PrimaryButton("Confirm Merge").OnClick(st.ConfirmProposalMergeFromUI)
-						}
-						ui.Button("Accept Proposal").OnClick(func() { st.AcceptProposalFromUI(panel.ProposalID) })
-						ui.Button("Reject").OnClick(func() { st.RejectProposalFromUI(panel.ProposalID) })
-						ui.Button("Cancel").OnClick(st.CancelProposalDiffFromUI)
-					})
-				})
-			})
-		})
-
-		ui.Dialog(st.NodeActionsOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Text("Node Actions").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Title").Style(mutedSt)
-				ui.TextInput(st.NodeTitleInput)
-				ui.Text("Parent ID (empty = root)").Style(mutedSt)
-				ui.TextInput(st.MoveTargetID)
-				ui.Text("Sort order").Style(mutedSt)
-				ui.TextInput(st.SortOrderInput)
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.Button("Rename").OnClick(st.RenameSelectedFromInput)
-					ui.Button("Move").OnClick(st.MoveSelectedFromInput)
-					ui.Button("Set Sort").OnClick(st.SortSelectedFromInput)
-					ui.PrimaryButton("Close").OnClick(func() { st.NodeActionsOpen.Set(false) })
-				})
-			})
-		})
-
-		ui.Dialog(st.TrashOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Text("Trash").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Deleted nodes stay recoverable for 30 days.").Style(mutedSt)
-				ui.For(st.TrashItems, func(item TrashItem) string { return item.ID }, func(item TrashItem) {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Text(item.Title)
-						ui.Button("Restore " + item.Title).OnClick(func() {
-							st.RequestRestoreFromTrash(item.ID)
-						})
-					})
-				})
-				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.Button("Empty Trash").OnClick(st.EmptyTrashFromUI)
-					ui.Button("Purge Expired").OnClick(st.PurgeExpiredTrashFromUI)
-					ui.PrimaryButton("Close").OnClick(func() { st.TrashOpen.Set(false) })
-				})
-			})
-		})
-
-		ui.Dialog(st.ImportDialogOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Text("Offline Import").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Import .docx, .md, or .dfpkg into the selected node (or vault root).").Style(mutedSt)
-				ui.TextInput(st.ImportFilePath)
-				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-					ui.PrimaryButton("Import").OnClick(st.ImportFromInput)
-					ui.Button("Close").OnClick(func() { st.ImportDialogOpen.Set(false) })
-				})
-			})
-		})
-
-		ui.Dialog(st.ExportDialogOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Text("Offline Export").Style(s.FontSize(16), s.FontWeight(s.Bold))
-				ui.Text("Export the selected document/folder (or active tab) to an output file or directory.").Style(mutedSt)
-				ui.Text(st.SelectedNodeID).Style(mutedSt)
-				ui.Text("Output path").Style(mutedSt)
-				ui.TextInput(st.ExportOutPath)
-				ui.Row().Style(s.Gap(6)).Children(func() {
-					for _, f := range app.AllExportFormats {
-						format := string(f)
-						ui.Button(strings.ToUpper(format)).Style(navItemSt).OnClick(func() {
-							st.ExportSelectedFromUI(format)
-						})
-					}
-				})
-				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-					ui.Button("Close").OnClick(func() { st.ExportDialogOpen.Set(false) })
-				})
-			})
-		})
-
-		ui.Dialog(st.RestoreDialogOpen, func(ui.Element) {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.Dynamic(func() {
-					prompt := st.RestorePrompt.Get()
-					if prompt == nil {
-						return
-					}
-					ui.Text("Restore from Trash").Style(s.FontSize(16), s.FontWeight(s.Bold))
-					ui.Textf("%s is under deleted parent %s. Choose how to restore.", prompt.NodeTitle, prompt.ParentTitle).Style(mutedSt)
-					ui.Row().Style(s.Gap(8)).Children(func() {
-						ui.PrimaryButton("Restore Ancestors").OnClick(st.ResolveRestoreAncestors)
-						ui.Button("Attach to Root").OnClick(st.ResolveRestoreToRoot)
-					})
-				})
-			})
-		})
+		ui.Dialog(st.ConflictsOpen, func(ui.Element) { conflictsDialogView(st) })
+		ui.Dialog(st.ConflictMergeOpen, func(ui.Element) { conflictMergeDialogView(st) })
+		ui.Dialog(st.ProposalsOpen, func(ui.Element) { proposalsDialogView(st) })
+		ui.Dialog(st.ProposalDiffOpen, func(ui.Element) { proposalDiffDialogView(st) })
+		ui.Dialog(st.TrashOpen, func(ui.Element) { trashDialogView(st) })
+		ui.Dialog(st.ImportDialogOpen, func(ui.Element) { importDialogView(st) })
+		ui.Dialog(st.ExportDialogOpen, func(ui.Element) { exportDialogView(st) })
+		ui.Dialog(st.RestoreDialogOpen, func(ui.Element) { restoreDialogView(st) })
 	}
 }

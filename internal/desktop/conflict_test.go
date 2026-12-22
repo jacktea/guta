@@ -205,6 +205,29 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 
 func TestDesktopMetadataOnlyConflictOpensPanelWithoutDiffView(t *testing.T) {
 	ctx, state, _, base, srv, doc := setupDesktopConflict(t)
+	// Keep a separate active document open in the editor so deleting doc cleanly
+	// closes doc's tab while still proving metadata-only conflict merge does not
+	// hijack or clear the active WebView.
+	activeDoc, err := state.CreateDocument(ctx, "", "Active Note", map[string]any{
+		"schema":  "kdoc",
+		"version": float64(1),
+		"type":    "document",
+		"content": []any{
+			map[string]any{
+				"type": "paragraph",
+				"id":   "p-active",
+				"content": []any{
+					map[string]any{"type": "text", "text": "still open"},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateDocument(activeDoc): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, activeDoc.ID); err != nil {
+		t.Fatalf("OpenTab(activeDoc): %v", err)
+	}
 	// Local soft delete.
 	if _, err := state.DeleteNode(ctx, doc.ID); err != nil {
 		t.Fatalf("DeleteNode: %v", err)

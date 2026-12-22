@@ -603,7 +603,7 @@ func TestTabsShortcutsModTAndModW(t *testing.T) {
 	state.TriggerShortcut("Mod-t")
 	eventually(t, 2*time.Second, "Mod-t opens Untitled tab", func() bool {
 		tabs, _ := state.ListTabs(ctx)
-		return len(tabs) == 1 && tabs[0].Title == "Untitled" && tabs[0].Active
+		return len(tabs) == 1 && tabs[0].Title == "未命名" && tabs[0].Active
 	})
 	state.TriggerShortcut("Mod-w")
 	eventually(t, 2*time.Second, "Mod-w closes active tab", func() bool {
@@ -625,14 +625,14 @@ func TestShellViewRendersTabsOverSingleReusedWebView(t *testing.T) {
 
 	tt := ui.NewTester(desktop.ShellView(state), 960, 640)
 	tt.Frame()
-	if !tt.HasText("Close Doc A") || !tt.HasText("Close Doc B") {
+	if !tt.HasText("关闭 Doc A") || !tt.HasText("关闭 Doc B") {
 		t.Fatalf("native tab bar missing close buttons; texts=%v", tt.Texts())
 	}
 	if got := tt.WebViewAt(ui.Point{X: 900, Y: 420}); got != ui.NativeWebView(testWV) {
 		t.Fatalf("WebViewAt main pane = %v, want the single reused TestWebView", got)
 	}
-	if err := tt.Click("Close Doc B"); err != nil {
-		t.Fatalf("Click Close Doc B: %v", err)
+	if err := tt.Click("关闭 Doc B"); err != nil {
+		t.Fatalf("Click 关闭 Doc B: %v", err)
 	}
 	eventually(t, 2*time.Second, "UI close removes tab", func() bool {
 		tt.Frame()

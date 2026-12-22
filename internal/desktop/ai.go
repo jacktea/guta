@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,24 +20,26 @@ import (
 
 var (
 	aiSidebarSt = s.Of(
-		s.Width(320),
-		s.Padding(10),
-		s.Gap(8),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.MinWidth(0),
 		s.Background(s.Palette.Surface),
-		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
 	)
 	aiMessageSt = s.Of(
-		s.Padding(8),
+		s.Padding(8, 10),
 		s.Gap(4),
 		s.Radius(6),
 		s.Background(s.Palette.Background),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
 	)
 	aiToolCardSt = s.Of(
-		s.Padding(6),
+		s.Padding(6, 8),
 		s.Gap(2),
 		s.Radius(6),
 		s.Background(s.Palette.Surface),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
 	)
 )
 
@@ -870,200 +873,288 @@ func (b *HostBridge) RejectAIProposal(ctx context.Context, proposalID string) (a
 
 // --- native UI ---
 
+func (st *ShellState) isToolCardExpanded(id string) bool {
+	return slices.Contains(st.ExpandedToolCards.Get(), id)
+}
+
+func (st *ShellState) toggleToolCardExpanded(id string) {
+	if id == "" {
+		return
+	}
+	st.ExpandedToolCards.Update(func(cur []string) []string {
+		if idx := slices.Index(cur, id); idx >= 0 {
+			next := make([]string, 0, len(cur)-1)
+			next = append(next, cur[:idx]...)
+			return append(next, cur[idx+1:]...)
+		}
+		return append(append([]string(nil), cur...), id)
+	})
+}
+
 func aiSidebarView(st *ShellState) {
+	ic := icons()
 	ui.Column().Style(aiSidebarSt).Children(func() {
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text("AI Assistant").Style(headingSt)
-			ui.Button("Close AI").Style(navItemSt).OnClick(st.ToggleAISidebarFromUI)
-		})
-		ui.Dynamic(func() {
-			activeID := st.AIActiveProviderID.Get()
-			providers := st.AIProviders.Get()
-			label := "No provider configured"
-			for _, p := range providers {
-				if p.ID == activeID {
-					label = fmt.Sprintf("Provider: %s (%s / %s)", p.Name, p.Type, p.Model)
-					break
-				}
-			}
-			ui.Text(label).Style(mutedSt)
-		})
-		ui.For(st.AIProviders, func(p llm.ProviderConfig) string { return p.ID }, func(p llm.ProviderConfig) {
-			provider := p
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				label := "Use " + provider.Name
-				if st.AIActiveProviderID.Get() == provider.ID {
-					label = "✓ " + provider.Name
-				}
-				ui.Button(label).Style(navItemSt).OnClick(func() {
-					st.SetActiveAIProviderFromUI(provider.ID)
-				})
-				ui.Button("Edit " + provider.Name).Style(navItemSt).OnClick(func() {
-					st.EditAIProviderFromUI(provider.ID)
-				})
+		ui.Row().Style(explorerHeaderSt).Children(func() {
+			ui.Dynamic(func() {
+				t := st.T()
+				ui.Text(t.AITitle).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.PaddingLeft(4))
+				ui.Spacer()
+				iconButton(ic.plus, t.AINewChat, smallIconBtnSt, 14, st.ClearAIConversationFromUI)
+				iconButton(ic.settings, t.AISettings, smallIconBtnSt, 14, st.OpenAIProviderDialogFromUI)
+				iconButton(ic.close, t.AIClose, smallIconBtnSt, 14, st.ToggleAISidebarFromUI)
 			})
 		})
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.Button("AI Settings").Style(navItemSt).OnClick(st.OpenAIProviderDialogFromUI)
-			ui.Button("New Chat").Style(navItemSt).OnClick(st.ClearAIConversationFromUI)
-		})
-		ui.Dynamic(func() {
-			state := "OFF"
-			if st.AIAttachDocument.Get() {
-				state = "ON"
-			}
-			selState := "OFF"
-			if st.AIAttachSelection.Get() {
-				selState = "ON"
-			}
-			blocks := st.AISelectedBlockIDs.Peek()
-			text := "Attach current document: " + state
-			text += " | Attach selected blocks: " + selState
-			if len(blocks) > 0 {
-				text += " (blocks: " + strings.Join(blocks, ", ") + ")"
-			}
-			ui.Text(text).Style(mutedSt)
-		})
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.Button("Toggle Document Context").Style(navItemSt).OnClick(st.ToggleAIAttachDocumentFromUI)
-			ui.Button("Toggle Attach Selection").Style(navItemSt).OnClick(st.ToggleAIAttachSelectionFromUI)
-		})
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.Button("Clear Selection").Style(navItemSt).OnClick(st.ClearAISelectedBlocksFromUI)
-			ui.Button("Toggle Auto-Apply").Style(navItemSt).OnClick(st.ToggleAIAutoApplyFromUI)
-		})
-		ui.Dynamic(func() {
-			auto := "OFF"
-			if st.AIAutoApply.Get() {
-				auto = "ON"
-			}
-			ui.Text("Auto-apply AI edits: " + auto).Style(mutedSt)
-		})
 
-		ui.For(st.AIMessages, func(m agent.Message) string { return m.ID }, func(m agent.Message) {
-			msg := m
-			ui.Column().Style(aiMessageSt).Children(func() {
-				role := "You"
-				if msg.Role == agent.RoleAssistant {
-					role = "AI"
-				}
-				ui.Textf("%s [%s]", role, msg.Status).Style(s.FontSize(12), s.FontWeight(s.Bold))
-				if msg.Content != "" {
-					ui.Text(msg.Content)
-				}
-				if msg.Reasoning != "" {
-					ui.Text("Thinking: " + msg.Reasoning).Style(mutedSt)
-				}
-				if msg.Context != nil {
-					ui.Textf("Context: %s rev=%d", msg.Context.DocID, msg.Context.Rev).Style(mutedSt)
-				}
-				if msg.Error != "" {
-					ui.Text("Error: " + msg.Error).Style(mutedSt)
-				}
-				ui.For(msg.ToolCalls, func(c agent.ToolCallCard) string { return c.ID }, func(c agent.ToolCallCard) {
-					card := c
-					ui.Column().Style(aiToolCardSt).Children(func() {
-						ui.Textf("Tool %s [%s]", card.Name, card.Status).Style(s.FontSize(12), s.FontWeight(s.Bold))
-						if card.ArgsSummary != "" {
-							ui.Text("args: " + card.ArgsSummary).Style(mutedSt)
-						}
-						if card.ResultSummary != "" {
-							ui.Text("result: " + card.ResultSummary).Style(mutedSt)
-						}
-						if card.Error != "" {
-							ui.Text("error: " + card.Error).Style(mutedSt)
-						}
-						if card.Proposal != nil {
-							prop := card.Proposal
-							ui.Textf("Proposal %s (%s) base_rev=%d status=%s", prop.ID, prop.Kind, prop.BaseRev, prop.Status).Style(s.FontSize(12), s.FontWeight(s.Bold))
-							ui.Row().Style(s.Gap(4)).Children(func() {
-								ui.Button("打开 Diff 审阅").Style(navItemSt).OnClick(func() {
-									st.OpenAIProposalDiffFromUI(prop.ID)
-								})
-								ui.Button("接受").Style(navItemSt).OnClick(func() {
-									st.AcceptAIProposalFromUI(prop.ID)
-								})
-								ui.Button("拒绝").Style(navItemSt).OnClick(func() {
-									st.RejectAIProposalFromUI(prop.ID)
-								})
+		// Compact provider & context pill strip (single clean row of context toggles).
+		ui.Column().Style(s.Padding(6, 8), s.Gap(6), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+			ui.Dynamic(func() {
+				t := st.T()
+				activeID := st.AIActiveProviderID.Get()
+				providers := st.AIProviders.Get()
+				if len(providers) == 0 {
+					ui.Text(t.AINoProvider).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				} else {
+					ui.Row().Style(s.Wrap(true), s.Gap(4)).Children(func() {
+						for _, p := range providers {
+							provider := p
+							label := provider.Name
+							chipSt := compactChipSt
+							if activeID == provider.ID {
+								label = "✓ " + provider.Name
+								chipSt = s.Of(compactChipSt, s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
+							}
+							ui.Button(label).Style(chipSt).OnClick(func() {
+								st.SetActiveAIProviderFromUI(provider.ID)
 							})
 						}
 					})
+				}
+
+				docSt := compactChipSt
+				if st.AIAttachDocument.Get() {
+					docSt = s.Of(compactChipSt, s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
+				}
+				selSt := compactChipSt
+				if st.AIAttachSelection.Get() {
+					selSt = s.Of(compactChipSt, s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
+				}
+				autoSt := compactChipSt
+				if st.AIAutoApply.Get() {
+					autoSt = s.Of(compactChipSt, s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
+				}
+				blocks := st.AISelectedBlockIDs.Get()
+				selLabel := t.AISelChip
+				if len(blocks) > 0 {
+					selLabel = fmt.Sprintf(t.AISelCountFmt, len(blocks))
+				}
+
+				ui.Row().Style(s.Wrap(true), s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Button(t.AIDocChip).Style(docSt).OnClick(st.ToggleAIAttachDocumentFromUI)
+					ui.Button(selLabel).Style(selSt).OnClick(st.ToggleAIAttachSelectionFromUI)
+					if len(blocks) > 0 {
+						ui.Button(t.AIClearSel).Style(compactChipSt).OnClick(st.ClearAISelectedBlocksFromUI)
+					}
+					ui.Button(t.AIAutoChip).Style(autoSt).OnClick(st.ToggleAIAutoApplyFromUI)
 				})
 			})
 		})
 
-		ui.TextInput(st.AIInput)
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.PrimaryButton("Send").OnClick(st.SendAIMessageFromUI)
-			ui.Button("Stop").Style(navItemSt).OnClick(st.StopAIGenerationFromUI)
+		// Scrollable chat message list (clean human-readable cards; raw tool args collapsed).
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8), s.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					t := st.T()
+					msgs := st.AIMessages.Get()
+					for _, m := range msgs {
+						msg := m
+						ui.Column().Style(aiMessageSt).Children(func() {
+							role := t.AIRoleUser
+							if msg.Role == agent.RoleAssistant {
+								role = t.AIRoleAssistant
+							}
+							ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+								ui.Text(role).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+								switch msg.Status {
+								case agent.MessageStatusStreaming:
+									ui.Text(t.AIStatusStreaming).Style(s.FontSize(10), s.TextColor(s.Palette.Accent))
+								case agent.MessageStatusAborted:
+									ui.Text(t.AIStatusAborted).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+								case agent.MessageStatusError:
+									ui.Text(t.AIStatusError).Style(s.FontSize(10), s.TextColor(s.Palette.Danger))
+								}
+								ui.Spacer()
+								if msg.Context != nil && msg.Context.Rev > 0 {
+									ui.Text(fmt.Sprintf(t.AIContextAttached, msg.Context.Rev)).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+								}
+							})
+							if msg.Content != "" {
+								ui.Text(msg.Content).Style(s.FontSize(13))
+							}
+							if msg.Reasoning != "" {
+								ui.Text(msg.Reasoning).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+							}
+							if msg.Error != "" {
+								ui.Text(msg.Error).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
+							}
+							for _, c := range msg.ToolCalls {
+								card := c
+								expanded := st.isToolCardExpanded(card.ID)
+								ui.Column().Style(aiToolCardSt).Children(func() {
+									statusText := t.AIToolRunning
+									statusColor := s.Palette.Accent
+									switch card.Status {
+									case agent.ToolStatusSucceeded:
+										statusText = t.AIToolSucceeded
+										statusColor = s.Palette.Success
+									case agent.ToolStatusFailed:
+										statusText = t.AIToolFailed
+										statusColor = s.Palette.Danger
+									}
+									ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+										ui.Text(card.Name).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+										ui.Text(statusText).Style(s.FontSize(10), s.TextColor(statusColor), s.NoShrink(true))
+										if card.ArgsSummary != "" || card.ResultSummary != "" {
+											toggleLabel := t.AIToolShowDetails
+											if expanded {
+												toggleLabel = t.AIToolHideDetails
+											}
+											ui.Button(toggleLabel).Style(s.Of(compactChipSt, s.FontSize(10))).OnClick(func() {
+												st.toggleToolCardExpanded(card.ID)
+											})
+										}
+									})
+									if expanded {
+										if card.ArgsSummary != "" {
+											ui.Text(card.ArgsSummary).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+										}
+										if card.ResultSummary != "" {
+											ui.Text(card.ResultSummary).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+										}
+									}
+									if card.Error != "" {
+										ui.Text(card.Error).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
+									}
+									if card.Proposal != nil {
+										prop := card.Proposal
+										propLabel := t.AIProposalPending
+										switch prop.Status {
+										case agent.ProposalCardStatusAccepted:
+											propLabel = t.AIProposalAccepted
+										case agent.ProposalCardStatusRejected:
+											propLabel = t.AIProposalRejected
+										}
+										ui.Text(propLabel).Style(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(s.Palette.Accent))
+										ui.Row().Style(s.Gap(4)).Children(func() {
+											ui.Button(t.AIProposalOpenDiff).Style(compactChipSt).OnClick(func() {
+												st.OpenAIProposalDiffFromUI(prop.ID)
+											})
+											ui.Button(t.Accept).Style(compactChipSt).OnClick(func() {
+												st.AcceptAIProposalFromUI(prop.ID)
+											})
+											ui.Button(t.Reject).Style(compactChipSt).OnClick(func() {
+												st.RejectAIProposalFromUI(prop.ID)
+											})
+										})
+									}
+								})
+							}
+						})
+					}
+				})
+			})
 		})
-		ui.Text(st.AIStatus).Style(mutedSt)
-		ui.Dynamic(func() {
-			if errText := st.AIError.Get(); errText != "" {
-				ui.Text("Error: " + errText).Style(mutedSt)
-			}
+
+		// Pinned composer bar at bottom.
+		ui.Column().Style(s.Padding(8), s.Gap(6), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+			ui.Dynamic(func() {
+				t := st.T()
+				ui.TextInput(st.AIInput).Placeholder(t.AIInputPlaceholder).OnSubmit(st.SendAIMessageFromUI).Style(s.Width(s.Fill))
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					statusStr := st.AIStatus.Get()
+					if statusStr == "Ready" {
+						statusStr = ""
+					}
+					ui.Text(statusStr).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					ui.Button(t.AIStop).Style(compactChipSt).OnClick(st.StopAIGenerationFromUI)
+					ui.PrimaryButton(t.AISend).Style(s.FontSize(12), s.Padding(4, 10)).OnClick(st.SendAIMessageFromUI)
+				})
+				if errText := st.AIError.Get(); errText != "" {
+					ui.Text(errText).Style(s.FontSize(11), s.TextColor(s.Palette.Danger))
+				}
+			})
 		})
 	})
 }
 
 func aiProviderDialogView(st *ShellState) {
-	ui.Column().Style(s.Gap(8)).Children(func() {
-		ui.Text("AI Provider Settings").Style(s.FontSize(16), s.FontWeight(s.Bold))
-		ui.Text("Multiple providers (OpenAI-Compatible incl. Ollama or Anthropic Messages). API keys are stored in OS Keychain via SecretStore, never in settings JSON.").Style(mutedSt)
-		ui.Text("Provider name").Style(mutedSt)
-		ui.TextInput(st.AIProviderNameInput)
+	ui.Column().Style(s.Width(s.Fill), s.Height(500), s.Gap(0)).Children(func() {
 		ui.Dynamic(func() {
-			ui.Text("Type: " + st.AIProviderTypeInput.Get()).Style(mutedSt)
-		})
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.Button("Type OpenAI-Compatible").Style(navItemSt).OnClick(func() {
-				st.SetAIProviderTypeFromUI(string(llm.ProviderOpenAICompatible))
-			})
-			ui.Button("Type Anthropic").Style(navItemSt).OnClick(func() {
-				st.SetAIProviderTypeFromUI(string(llm.ProviderAnthropic))
-			})
-		})
-		ui.Text("Base URL (empty = provider default)").Style(mutedSt)
-		ui.TextInput(st.AIProviderBaseURLInput)
-		ui.Text("Model").Style(mutedSt)
-		ui.TextInput(st.AIProviderModelInput)
-		ui.Text("Temperature (0-2)").Style(mutedSt)
-		ui.TextInput(st.AIProviderTemperatureInput)
-		ui.Text("Max tokens").Style(mutedSt)
-		ui.TextInput(st.AIProviderMaxTokensInput)
-		ui.Text("API Key (stored in OS Keychain/SecretStore only; leave blank to keep existing)").Style(mutedSt)
-		ui.TextInput(st.AIProviderAPIKeyInput)
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.PrimaryButton("Save Provider").OnClick(st.SaveAIProviderFromUI)
-			ui.Button("New Provider").OnClick(st.NewAIProviderFromUI)
-			ui.Button("Toggle Auto-Apply").Style(navItemSt).OnClick(st.ToggleAIAutoApplyFromUI)
-			ui.Button("Close").OnClick(func() { st.AIProviderDialogOpen.Set(false) })
-		})
-		ui.Dynamic(func() {
-			auto := "OFF"
-			if st.AIAutoApply.Get() {
-				auto = "ON"
-			}
-			ui.Text("Auto-apply AI edits: " + auto).Style(mutedSt)
-			editID := st.AIProviderEditID.Get()
-			if editID != "" {
-				ui.Text("Editing provider: " + editID).Style(mutedSt)
-			}
-		})
-		ui.Text("Configured providers").Style(headingSt)
-		ui.For(st.AIProviders, func(p llm.ProviderConfig) string { return p.ID }, func(p llm.ProviderConfig) {
-			provider := p
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Textf("%s — %s / %s (%s, temp %.2f)", provider.Name, provider.Type, provider.Model, provider.BaseURL, provider.Temperature)
-				ui.Button("Edit " + provider.Name).Style(navItemSt).OnClick(func() {
-					st.EditAIProviderFromUI(provider.ID)
+			t := st.T()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Gap(0)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Height(42), s.NoShrink(true), s.Padding(0, 14), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+					ui.Text(t.AIProviderTitle).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0))
+					iconButton(icons().close, t.Close, smallIconBtnSt, 15, func() { st.AIProviderDialogOpen.Set(false) })
 				})
-				ui.Button("Set Active " + provider.Name).Style(navItemSt).OnClick(func() {
-					st.SetActiveAIProviderFromUI(provider.ID)
-				})
-				ui.Button("Delete " + provider.Name).Style(navItemSt).OnClick(func() {
-					st.DeleteAIProviderFromUI(provider.ID)
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(16, 18), s.Gap(8)).Children(func() {
+						ui.Text(t.AIProviderDesc).Style(fieldHintSt)
+						ui.Text(t.AIProviderName).Style(fieldLabelSt)
+						ui.TextInput(st.AIProviderNameInput).Style(s.Width(s.Fill))
+						ui.Text(t.AIProviderType + ": " + st.AIProviderTypeInput.Get()).Style(fieldHintSt)
+						ui.Row().Style(s.Gap(6)).Children(func() {
+							ui.Button("OpenAI-Compatible").Style(compactChipSt).OnClick(func() {
+								st.SetAIProviderTypeFromUI(string(llm.ProviderOpenAICompatible))
+							})
+							ui.Button("Anthropic").Style(compactChipSt).OnClick(func() {
+								st.SetAIProviderTypeFromUI(string(llm.ProviderAnthropic))
+							})
+						})
+						ui.Text(t.AIProviderBaseURL).Style(fieldLabelSt)
+						ui.TextInput(st.AIProviderBaseURLInput).Style(s.Width(s.Fill))
+						ui.Text(t.AIProviderModel).Style(fieldLabelSt)
+						ui.TextInput(st.AIProviderModelInput).Style(s.Width(s.Fill))
+						ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+								ui.Text(t.AIProviderTemp).Style(fieldLabelSt)
+								ui.TextInput(st.AIProviderTemperatureInput).Style(s.Width(s.Fill))
+							})
+							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+								ui.Text(t.AIProviderMaxTokens).Style(fieldLabelSt)
+								ui.TextInput(st.AIProviderMaxTokensInput).Style(s.Width(s.Fill))
+							})
+						})
+						ui.Text(t.AIProviderAPIKey).Style(fieldLabelSt)
+						ui.TextInput(st.AIProviderAPIKeyInput).Password(true).Style(s.Width(s.Fill))
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.PrimaryButton(t.AIProviderSave).OnClick(st.SaveAIProviderFromUI)
+							ui.Button(t.AIProviderNew).OnClick(st.NewAIProviderFromUI)
+							autoLabel := t.AIProviderAutoApply + ": " + t.AIAutoApplyOff
+							if st.AIAutoApply.Get() {
+								autoLabel = t.AIProviderAutoApply + ": " + t.AIAutoApplyOn
+							}
+							ui.Button(autoLabel).Style(compactChipSt).OnClick(st.ToggleAIAutoApplyFromUI)
+							ui.Spacer()
+							ui.Button(t.Close).OnClick(func() { st.AIProviderDialogOpen.Set(false) })
+						})
+
+						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(s.Palette.Border))
+						ui.Text(t.AIProviderListTitle).Style(fieldLabelSt)
+						ui.For(st.AIProviders, func(p llm.ProviderConfig) string { return p.ID }, func(p llm.ProviderConfig) {
+							provider := p
+							ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+								ui.Textf("%s · %s", provider.Name, provider.Model).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+								ui.Button(t.AIProviderEdit).Style(compactChipSt).OnClick(func() {
+									st.EditAIProviderFromUI(provider.ID)
+								})
+								ui.Button(t.AIProviderUse).Style(compactChipSt).OnClick(func() {
+									st.SetActiveAIProviderFromUI(provider.ID)
+								})
+								ui.Button(t.AIProviderDelete).Style(compactChipSt).OnClick(func() {
+									st.DeleteAIProviderFromUI(provider.ID)
+								})
+							})
+						})
+					})
 				})
 			})
 		})
