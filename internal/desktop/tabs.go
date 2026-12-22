@@ -1338,21 +1338,16 @@ func (st *ShellState) savePluginPayloadLocked(ctx context.Context, tab *tabRecor
 		if kind != "markdown_text" {
 			return nil, fmt.Errorf("desktop: unsupported markdown payload kind %q", kind)
 		}
-		filename := tab.Filename
-		if strings.TrimSpace(filename) == "" {
-			filename = "note.md"
+		expectedRev := tab.Rev
+		if expectedRev <= 0 {
+			if node, gerr := v.GetNode(ctx, tab.DocID); gerr == nil && node != nil {
+				expectedRev = node.Rev
+			}
 		}
-		rec, err := v.StoreBlobAsset(ctx, filename, "text/markdown", []byte(payload.MarkdownText))
-		if err != nil {
-			return nil, err
+		if expectedRev <= 0 {
+			return nil, fmt.Errorf("desktop: markdown document %s has no revision", tab.DocID)
 		}
-		blob := &vault.NodeBlob{
-			AssetID:  rec.SHA256,
-			Filename: filename,
-			MimeType: "text/markdown",
-			ByteSize: rec.ByteSize,
-		}
-		return v.UpdateBlobDocument(ctx, tab.DocID, vault.BlobDocumentUpdate{Blob: blob})
+		return v.UpdateMarkdownTextIfRev(ctx, tab.DocID, expectedRev, payload.MarkdownText)
 	case string(vault.DocTypeDrawing):
 		kind := payload.Kind
 		if kind == "" {
@@ -1504,6 +1499,12 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	if len(viewState) > 0 {
 		viewState["scrollTop"] = tab.ScrollTop
 	}
+	var payload map[string]any
+	if docType == string(vault.DocTypeMarkdown) && node.Blob != nil && meta.AssetReady && v != nil {
+		if _, data, rerr := v.ReadAssetBytes(ctx, node.Blob.AssetID); rerr == nil {
+			payload = map[string]any{"markdown_text": string(data)}
+		}
+	}
 	return ActiveDocument{
 		HasDocument:        true,
 		TabID:              tab.ID,
@@ -1527,6 +1528,7 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		Rev:                tab.Rev,
 		ContentHash:        tab.ContentHash,
 		Kdoc:               node.Kdoc,
+		Payload:            payload,
 		FocusTitle:         focusTitle,
 	}, nil
 }

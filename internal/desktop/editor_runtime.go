@@ -323,6 +323,7 @@ type ConflictMergeState struct {
 	ConflictID string            `json:"conflict_id"`
 	Decisions  map[string]string `json:"decisions"`
 	MergedKdoc map[string]any    `json:"merged_kdoc,omitempty"`
+	MergedText *string           `json:"merged_text,omitempty"`
 	Error      string            `json:"error,omitempty"`
 }
 
@@ -362,6 +363,7 @@ type ProposalMergeState struct {
 	ProposalID string            `json:"proposal_id"`
 	Decisions  map[string]string `json:"decisions"`
 	MergedKdoc map[string]any    `json:"merged_kdoc,omitempty"`
+	MergedText *string           `json:"merged_text,omitempty"`
 	Error      string            `json:"error,omitempty"`
 }
 

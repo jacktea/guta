@@ -10,6 +10,11 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
     "@docfabric/kdoc-editor-bundle": "file:./vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz",
     "@jacktea/pdf-viewer-component": "file:./vendor/jacktea-pdf-viewer-component-0.1.29.tgz",
     "@jacktea/pdf-viewer-core": "file:./vendor/jacktea-pdf-viewer-core-0.1.29.tgz",

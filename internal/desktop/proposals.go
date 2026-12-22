@@ -15,6 +15,7 @@ import (
 type ProposalMergePayload struct {
 	ProposalID  string         `json:"proposal_id"`
 	DocID       string         `json:"doc_id"`
+	DocType     string         `json:"doc_type,omitempty"`
 	Kind        string         `json:"kind"`
 	DocTitle    string         `json:"doc_title,omitempty"`
 	BaseRev     int64          `json:"base_rev"`
@@ -24,6 +25,8 @@ type ProposalMergePayload struct {
 	TargetLabel string         `json:"target_label,omitempty"`
 	Local       *vault.Node    `json:"local,omitempty"`
 	TargetKdoc  map[string]any `json:"target_kdoc,omitempty"`
+	TargetText  string         `json:"target_text,omitempty"`
+	LocalText   string         `json:"local_text,omitempty"`
 	TargetMeta  map[string]any `json:"target_meta,omitempty"`
 	DiffActive  bool           `json:"diff_active,omitempty"`
 }
@@ -121,9 +124,23 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 		st.setStatusError(err)
 		return ProposalMergePayload{}, err
 	}
+	docType := node.EffectiveDocType()
+	if docType == "" {
+		docType = vault.DocTypeKDoc
+	}
+	localText := ""
+	if docType == vault.DocTypeMarkdown && prop.Kind == app.ProposalKindText {
+		_, raw, _, rerr := st.app.ReadMarkdownDocument(ctx, node.ID)
+		if rerr != nil {
+			st.setStatusError(rerr)
+			return ProposalMergePayload{}, rerr
+		}
+		localText = raw
+	}
 	payload := ProposalMergePayload{
 		ProposalID:  prop.ID,
 		DocID:       node.ID,
+		DocType:     string(docType),
 		Kind:        prop.Kind,
 		DocTitle:    node.Title,
 		BaseRev:     prop.BaseRev,
@@ -133,6 +150,8 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 		TargetLabel: "提案目标 (Proposal)",
 		Local:       node,
 		TargetKdoc:  prop.Target,
+		TargetText:  prop.TargetText,
+		LocalText:   localText,
 		TargetMeta:  prop.TargetMeta,
 	}
 	sess := &proposalMergeSession{proposal: prop, local: node, payload: payload}
@@ -147,12 +166,21 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 			TabID:         "proposal_" + prop.ID,
 			DocID:         node.ID,
 			Title:         "提案审阅: " + node.Title,
-			DocType:       "kdoc",
+			DocType:       string(docType),
 			ViewMode:      TabViewDiff,
 			Rev:           node.Rev,
 			ContentHash:   node.ContentHash,
 			Kdoc:          node.Kdoc,
 			ProposalMerge: &payload,
+		}
+		if node.Blob != nil {
+			doc.BlobAssetID = node.Blob.AssetID
+			doc.BlobURL = "mygo://asset/" + node.Blob.AssetID
+			doc.MimeType = node.Blob.MimeType
+			doc.Filename = node.Blob.Filename
+		}
+		if docType == vault.DocTypeMarkdown {
+			doc.Payload = map[string]any{"markdown_text": localText}
 		}
 		if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
 			st.setStatusError(aerr)
@@ -207,7 +235,7 @@ func (st *ShellState) ConfirmProposalMerge(ctx context.Context) (*vault.Node, er
 		ProposalID: sess.proposal.ID,
 		Action:     "accept",
 	}
-	if sess.proposal.Kind == app.ProposalKindPatch {
+	if sess.proposal.Kind == app.ProposalKindPatch || sess.proposal.Kind == app.ProposalKindText {
 		rt := st.EditorRuntime()
 		pmr, ok := rt.(ProposalMergeRuntime)
 		if !ok || rt == nil {
@@ -223,12 +251,20 @@ func (st *ShellState) ConfirmProposalMerge(ctx context.Context) (*vault.Node, er
 		if state.Error != "" {
 			return nil, errors.New(state.Error)
 		}
-		if len(state.MergedKdoc) == 0 {
-			return nil, errors.New("desktop: merged KDoc is empty")
-		}
 		expected := sess.local.Rev
-		req.MergedKdoc = state.MergedKdoc
-		req.ExpectedRev = &expected
+		if sess.proposal.Kind == app.ProposalKindText {
+			if state.MergedText == nil {
+				return nil, errors.New("desktop: merged markdown text is empty")
+			}
+			req.MergedText = state.MergedText
+			req.ExpectedRev = &expected
+		} else {
+			if len(state.MergedKdoc) == 0 {
+				return nil, errors.New("desktop: merged KDoc is empty")
+			}
+			req.MergedKdoc = state.MergedKdoc
+			req.ExpectedRev = &expected
+		}
 	}
 	res, err := st.app.ResolveProposal(ctx, req)
 	if err != nil {
@@ -249,7 +285,7 @@ func (st *ShellState) ConfirmProposalMerge(ctx context.Context) (*vault.Node, er
 		st.ProposalDiffOpen.Set(false)
 	})
 	updatedActive := false
-	if res.Node != nil && sess.proposal.Kind == app.ProposalKindPatch {
+	if res.Node != nil && (sess.proposal.Kind == app.ProposalKindPatch || sess.proposal.Kind == app.ProposalKindText) {
 		if updated, aerr := st.ApplyDocument(ctx, res.Node); aerr == nil && updated {
 			updatedActive = true
 		}
@@ -288,7 +324,7 @@ func (st *ShellState) AcceptProposal(ctx context.Context, proposalID string) (ap
 		return res, nil
 	}
 	if res.Status == "accepted" {
-		if res.Node != nil && kind == app.ProposalKindPatch {
+		if res.Node != nil && (kind == app.ProposalKindPatch || kind == app.ProposalKindText) {
 			if updated, aerr := st.ApplyDocument(ctx, res.Node); aerr != nil {
 				st.setStatusError(aerr)
 			} else if updated {
@@ -385,22 +421,16 @@ func (st *ShellState) ApplyDocument(ctx context.Context, node *vault.Node) (bool
 	if !isActive || rt == nil {
 		return false, nil
 	}
-	doc := ActiveDocument{
-		HasDocument: true,
-		TabID:       cp.ID,
-		DocID:       node.ID,
-		Title:       node.Title,
-		ViewMode:    cp.ViewMode,
-		ScrollTop:   cp.ScrollTop,
-		Rev:         node.Rev,
-		ContentHash: node.ContentHash,
-		Kdoc:        node.Kdoc,
-		Replace: &ReplaceDocumentOptions{
-			PreserveSelection: true,
-			AddToHistory:      true,
-			EmitUpdate:        false,
-		},
+	doc, berr := st.buildActiveDocument(ctx, &cp)
+	if berr != nil {
+		return false, berr
 	}
+	doc.Replace = &ReplaceDocumentOptions{
+		PreserveSelection: true,
+		AddToHistory:      true,
+		EmitUpdate:        false,
+	}
+	doc.FocusTitle = false
 	if err := rt.ApplyDocument(ctx, doc); err != nil {
 		return false, err
 	}

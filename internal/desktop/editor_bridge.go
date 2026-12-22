@@ -101,6 +101,21 @@ func (b *HostBridge) OnWindowBlur(ctx context.Context) (FlushResult, error) {
 	return b.state.OnWindowBlur(ctx)
 }
 
+// ReadMarkdownText returns the raw UTF-8 source for a native Markdown node.
+func (b *HostBridge) ReadMarkdownText(ctx context.Context, docID string) (string, error) {
+	if b == nil || b.state == nil || b.state.app == nil {
+		return "", errors.New("desktop: missing shell state")
+	}
+	if b.state.app.ActiveVault() == nil {
+		return "", app.ErrNoActiveVault
+	}
+	_, raw, _, err := b.state.app.ReadMarkdownDocument(ctx, strings.TrimSpace(docID))
+	if err != nil {
+		return "", err
+	}
+	return raw, nil
+}
+
 // UploadAssetRequest carries pasted/dropped image bytes from the WebView as base64.
 type UploadAssetRequest struct {
 	Filename   string `json:"filename"`
