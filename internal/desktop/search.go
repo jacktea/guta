@@ -26,6 +26,12 @@ type EditorDocumentRefresher interface {
 	RefreshDocument(ctx context.Context, doc ActiveDocument) error
 }
 
+// EditorAnchorScroller is an optional plugin runtime capability used to jump
+// to generic anchors (page_N, slide_N, sec_N, block ids) after search/startup.
+type EditorAnchorScroller interface {
+	ScrollToAnchor(ctx context.Context, anchor string, highlightMs int) (bool, error)
+}
+
 // SetWatcherDebounce overrides the vault watcher coalescing delay (for tests).
 func (st *ShellState) SetWatcherDebounce(d time.Duration) {
 	if st == nil || d <= 0 {
@@ -158,16 +164,9 @@ func (st *ShellState) handleExternalNodeUpdate(ctx context.Context, node *vault.
 	}
 
 	rt := st.EditorRuntime()
-	doc := ActiveDocument{
-		HasDocument: true,
-		TabID:       tab.ID,
-		DocID:       tab.DocID,
-		Title:       node.Title,
-		ViewMode:    tab.ViewMode,
-		ScrollTop:   tab.ScrollTop,
-		Rev:         node.Rev,
-		ContentHash: node.ContentHash,
-		Kdoc:        node.Kdoc,
+	doc, buildErr := st.buildActiveDocument(ctx, tab)
+	if buildErr != nil {
+		return
 	}
 	if rt != nil {
 		if refresher, ok := rt.(EditorDocumentRefresher); ok {
@@ -267,11 +266,11 @@ func (st *ShellState) OpenDocumentAt(ctx context.Context, docID, blockID string,
 	if st == nil || st.app == nil {
 		return TabInfo{}, errors.New("desktop: missing shell state")
 	}
-	tab, err := st.OpenTab(ctx, docID)
+	blockID = strings.TrimSpace(blockID)
+	tab, err := st.openTabInternalWithAnchor(ctx, docID, false, blockID)
 	if err != nil {
 		return TabInfo{}, err
 	}
-	blockID = strings.TrimSpace(blockID)
 	if blockID == "" {
 		st.setStatus("Opened: " + tab.Title)
 		return tab, nil
@@ -284,7 +283,15 @@ func (st *ShellState) OpenDocumentAt(ctx context.Context, docID, blockID string,
 		st.setStatus(fmt.Sprintf("Opened: %s (block %s)", tab.Title, blockID))
 		return tab, nil
 	}
-	if scroller, ok := rt.(EditorBlockScroller); ok {
+	if anchorScroller, ok := rt.(EditorAnchorScroller); ok && (strings.HasPrefix(blockID, "page_") || strings.HasPrefix(blockID, "slide_") || strings.HasPrefix(blockID, "sec_")) {
+		if ok, err := anchorScroller.ScrollToAnchor(ctx, blockID, highlightMs); err != nil {
+			st.setStatusError(err)
+			return tab, err
+		} else if !ok {
+			st.setStatus(fmt.Sprintf("Opened: %s; anchor not found: %s", tab.Title, blockID))
+			return tab, nil
+		}
+	} else if scroller, ok := rt.(EditorBlockScroller); ok {
 		ok, err := scroller.ScrollToBlock(ctx, blockID, highlightMs)
 		if err != nil {
 			st.setStatusError(err)
@@ -292,6 +299,14 @@ func (st *ShellState) OpenDocumentAt(ctx context.Context, docID, blockID string,
 		}
 		if !ok {
 			st.setStatus(fmt.Sprintf("Opened: %s; block not found: %s", tab.Title, blockID))
+			return tab, nil
+		}
+	} else if anchorScroller, ok := rt.(EditorAnchorScroller); ok {
+		if ok, err := anchorScroller.ScrollToAnchor(ctx, blockID, highlightMs); err != nil {
+			st.setStatusError(err)
+			return tab, err
+		} else if !ok {
+			st.setStatus(fmt.Sprintf("Opened: %s; anchor not found: %s", tab.Title, blockID))
 			return tab, nil
 		}
 	}

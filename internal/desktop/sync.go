@@ -299,21 +299,36 @@ func (st *ShellState) HotRefreshRemoteNode(ctx context.Context, node *vault.Node
 		return nil
 	}
 	if activeTab != nil && activeTab.ID == activeID && rt != nil {
+		v := st.app.ActiveVault()
+		meta := tabMetaForNode(v, node)
 		doc := ActiveDocument{
-			HasDocument: true,
-			TabID:       activeTab.ID,
-			DocID:       node.ID,
-			Title:       node.Title,
-			ViewMode:    activeTab.ViewMode,
-			ScrollTop:   activeTab.ScrollTop,
-			Rev:         node.Rev,
-			ContentHash: node.ContentHash,
-			Kdoc:        node.Kdoc,
+			HasDocument:        true,
+			TabID:              activeTab.ID,
+			DocID:              node.ID,
+			Title:              node.Title,
+			DocType:            meta.DocType,
+			MimeType:           meta.MimeType,
+			Filename:           meta.Filename,
+			BlobAssetID:        meta.BlobAssetID,
+			AssetReady:         meta.AssetReady,
+			PreviewSVGAssetID:  node.PreviewSVGAssetID,
+			PreviewPNGAssetID:  node.PreviewPNGAssetID,
+			AnnotationsAssetID: node.AnnotationsAssetID,
+			Anchor:             activeTab.Anchor,
+			ViewMode:           activeTab.ViewMode,
+			ScrollTop:          activeTab.ScrollTop,
+			ViewState:          cloneViewState(activeTab.ViewState),
+			Rev:                node.Rev,
+			ContentHash:        node.ContentHash,
+			Kdoc:               node.Kdoc,
 			Replace: &ReplaceDocumentOptions{
 				PreserveSelection: true,
 				AddToHistory:      false,
 				EmitUpdate:        false,
 			},
+		}
+		if node.Blob != nil && node.Blob.AssetID != "" {
+			doc.BlobURL = "mygo://asset/" + node.Blob.AssetID
 		}
 		if err := rt.ApplyDocument(ctx, doc); err != nil {
 			return err

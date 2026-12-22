@@ -901,6 +901,19 @@ func activityRibbonView(st *ShellState) {
 	})
 }
 
+func documentTypeIcon(ic *iconSet, docType string) *ui.SVG {
+	switch docType {
+	case "markdown":
+		return ic.markdown
+	case "drawing":
+		return ic.drawing
+	case "file":
+		return ic.file
+	default:
+		return ic.fileText
+	}
+}
+
 // fileExplorerView renders the collapsible left File Explorer sidebar.
 func fileExplorerView(st *ShellState) {
 	ic := icons()
@@ -1079,7 +1092,7 @@ func fileExplorerView(st *ShellState) {
 									ui.Box().Style(s.Width(13), s.NoShrink(true))
 								}
 
-								nodeIcon := ic.fileText
+								nodeIcon := documentTypeIcon(ic, it.DocType)
 								iconColor := s.Palette.TextMuted
 								if isFolder {
 									if isCollapsed {
@@ -1252,6 +1265,7 @@ func mainWorkspaceView(st *ShellState) {
 						if t.Dirty {
 							title += " •"
 						}
+						ui.Icon(documentTypeIcon(ic, t.DocType)).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
 						ui.Text(title).
 							Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
 							Role(ui.RoleButton).

@@ -188,6 +188,7 @@ type ShellState struct {
 	autosaveGen     uint64
 	autosaveDocID   string
 	flushMu         sync.Mutex
+	pluginHost      pluginHostState
 
 	watcherMu       sync.Mutex
 	watcher         *vault.Watcher
@@ -265,7 +266,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		TypstGuidance:       ui.NewSignal(""),
 		TypstBinPathInput:   ui.NewSignal(""),
 		TypstDownloadURL:    ui.NewSignal(export.TypstDownloadURL),
-		Tabs:                ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
+		Tabs:                ui.NewSignalFunc([]TabInfo(nil), tabInfosEqual),
 		ActiveTabID:         ui.NewSignal(""),
 		PaletteQuery:        ui.NewSignal(""),
 		PaletteResults:      ui.NewSignalFunc([]vault.SearchResult(nil), searchResultsEqual),
@@ -454,10 +455,10 @@ func (b *HostBridge) OnHostShortcut(_ context.Context, shortcut string) string {
 }
 
 var (
-	shellFill  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
-	headingSt  = s.Of(s.FontSize(14), s.FontWeight(s.Bold))
-	mutedSt    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	navItemSt  = s.Of(s.Padding(5, 8), s.Radius(5), s.Background(s.Palette.Background), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	shellFill = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	headingSt = s.Of(s.FontSize(14), s.FontWeight(s.Bold))
+	mutedSt   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	navItemSt = s.Of(s.Padding(5, 8), s.Radius(5), s.Background(s.Palette.Background), s.Hover(s.Background(s.Palette.SurfaceHover)))
 )
 
 // ShellView builds the Obsidian-inspired native MyGo UI tree containing the
