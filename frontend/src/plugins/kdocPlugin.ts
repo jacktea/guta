@@ -51,6 +51,7 @@ import {
   renderLinkPickerDialog,
 } from "../editorLinkPanels.ts";
 import { renderDiffPanel } from "../editorDiffPanel.ts";
+import { openEmbeddedDrawingEditor } from "./drawingEditorModal.ts";
 import {
   createAiAuthoringBridge,
   type AiAuthoringHostApi,
@@ -542,6 +543,12 @@ function KdocPluginView({
             `mygo://drawing/${drawingId}/${version}`,
           getDrawingPreview: (drawingId: string, version: number) =>
             fetchDrawingPreviewViaBridge(bridgeCall, drawingId, version),
+          openDrawingEditor: (
+            request: import("@docfabric/kdoc-editor-bundle/editor/core").KdocDrawingEditorRequest,
+          ) =>
+            openEmbeddedDrawingEditor(host, request, {
+              hostDocId: controller.getActiveDocId(),
+            }),
         },
       },
     }),

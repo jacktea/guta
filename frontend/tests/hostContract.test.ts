@@ -283,9 +283,9 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
   container.remove();
 });
 
-test("Gota insertKinds excludes drawingBlock while keeping image insertion", () => {
+test("Gota insertKinds enables drawingBlock while keeping image insertion", () => {
   const kinds = GOTA_INSERT_KINDS.map(([kind]) => kind);
-  assert.ok(!kinds.includes("drawingBlock"), "drawingBlock must be hidden from insert menus");
+  assert.ok(kinds.includes("drawingBlock"), "drawingBlock must be available in insert menus");
   assert.ok(kinds.includes("image"));
   assert.ok(kinds.includes("image-upload"));
 });

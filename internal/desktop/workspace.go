@@ -62,6 +62,10 @@ type VaultInfo struct {
 type NodeInfo struct {
 	ID             string   `json:"id"`
 	Kind           string   `json:"kind"`
+	DocType        string   `json:"doc_type,omitempty"`
+	MimeType       string   `json:"mime_type,omitempty"`
+	Filename       string   `json:"filename,omitempty"`
+	BlobAssetID    string   `json:"blob_asset_id,omitempty"`
 	Title          string   `json:"title"`
 	ParentID       string   `json:"parent_id,omitempty"`
 	SortOrder      int64    `json:"sort_order"`

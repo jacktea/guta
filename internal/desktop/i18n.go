@@ -32,6 +32,7 @@ type UITexts struct {
 	Search              string
 	NewNote             string
 	NewFolder           string
+	NewDrawing          string
 	ImportEllipsis      string
 	ExportEllipsis      string
 	SyncNow             string
@@ -56,14 +57,16 @@ type UITexts struct {
 	CreateInFolderFmt   string
 	UntitledNote        string
 	UntitledFolder      string
+	UntitledDrawing     string
 	DocTitlePlaceholder string
 
 	// Context menu
-	CtxNewNoteHere   string
-	CtxNewFolderHere string
-	CtxRename        string
-	CtxNodeActions   string
-	CtxDelete        string
+	CtxNewNoteHere    string
+	CtxNewFolderHere  string
+	CtxNewDrawingHere string
+	CtxRename         string
+	CtxNodeActions    string
+	CtxDelete         string
 
 	// Tabs & Workspace
 	NewTab             string
@@ -251,6 +254,7 @@ var zhCNTexts = UITexts{
 	Search:              "快速切换 / 搜索 (⌘P)",
 	NewNote:             "新建文档",
 	NewFolder:           "新建文件夹",
+	NewDrawing:          "新建画板",
 	ImportEllipsis:      "导入...",
 	ExportEllipsis:      "导出...",
 	SyncNow:             "立即同步",
@@ -275,13 +279,15 @@ var zhCNTexts = UITexts{
 	CreateInFolderFmt:   "将创建在 “%s/” 下",
 	UntitledNote:        "未命名",
 	UntitledFolder:      "未命名文件夹",
+	UntitledDrawing:     "未命名画板",
 	DocTitlePlaceholder: "未命名",
 
-	CtxNewNoteHere:   "在此新建文档",
-	CtxNewFolderHere: "在此新建文件夹",
-	CtxRename:        "重命名",
-	CtxNodeActions:   "重命名 / 移动 / 排序...",
-	CtxDelete:        "移至回收站",
+	CtxNewNoteHere:    "在此新建文档",
+	CtxNewFolderHere:  "在此新建文件夹",
+	CtxNewDrawingHere: "在此新建画板",
+	CtxRename:         "重命名",
+	CtxNodeActions:    "重命名 / 移动 / 排序...",
+	CtxDelete:         "移至回收站",
 
 	NewTab:             "新建标签",
 	ToggleView:         "切换视图",
@@ -462,6 +468,7 @@ var enUSTexts = UITexts{
 	Search:              "Quick Switcher / Search (⌘P)",
 	NewNote:             "New Note",
 	NewFolder:           "New Folder",
+	NewDrawing:          "New Drawing",
 	ImportEllipsis:      "Import...",
 	ExportEllipsis:      "Export...",
 	SyncNow:             "Sync Now",
@@ -486,13 +493,15 @@ var enUSTexts = UITexts{
 	CreateInFolderFmt:   "Creates in \"%s/\"",
 	UntitledNote:        "Untitled",
 	UntitledFolder:      "Untitled folder",
+	UntitledDrawing:     "Untitled drawing",
 	DocTitlePlaceholder: "Untitled",
 
-	CtxNewNoteHere:   "New Note Here",
-	CtxNewFolderHere: "New Folder Here",
-	CtxRename:        "Rename",
-	CtxNodeActions:   "Rename / Move / Sort...",
-	CtxDelete:        "Move to Trash",
+	CtxNewNoteHere:    "New Note Here",
+	CtxNewFolderHere:  "New Folder Here",
+	CtxNewDrawingHere: "New Drawing Here",
+	CtxRename:         "Rename",
+	CtxNodeActions:    "Rename / Move / Sort...",
+	CtxDelete:         "Move to Trash",
 
 	NewTab:             "New Tab",
 	ToggleView:         "Toggle View",

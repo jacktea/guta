@@ -19,9 +19,9 @@ export const GOTA_HOST_SHORTCUTS = [
   "Mod-Shift-f",
 ] as const;
 
-// Gota does not support interactive drawing creation; drawingBlock stays
-// renderable for imported .dfpkg snapshots but is hidden from insert menus.
-export const GOTA_EXCLUDED_INSERT_KINDS = ["drawingBlock"] as const;
+// Ticket 07 enables KDoc embedded drawing creation/editing; no insert kind is
+// excluded from the Gota editor insert menu.
+export const GOTA_EXCLUDED_INSERT_KINDS = [] as const;
 export const GOTA_INSERT_KINDS: readonly KdocInsertKind[] =
   defaultInsertKinds.filter(
     ([kind]) =>

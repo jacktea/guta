@@ -161,7 +161,9 @@ func (v *Vault) StoreDrawing(ctx context.Context, in DrawingInput) (*DrawingSnap
 	return &out, nil
 }
 
-// GetDrawing loads the cached snapshot payloads for one drawing revision.
+// GetDrawing loads the snapshot payloads for one drawing revision. Active Node
+// Envelope embedded_drawings assets are preferred; historical read-only
+// .vault/cache/drawings snapshots remain as a backward-compatible fallback.
 func (v *Vault) GetDrawing(ctx context.Context, drawingID string, version int64) (*DrawingData, error) {
 	if !IsValidDrawingID(drawingID) {
 		return nil, fmt.Errorf("%w: invalid drawing id %q", ErrInvalidDrawing, drawingID)
@@ -169,6 +171,15 @@ func (v *Vault) GetDrawing(ctx context.Context, drawingID string, version int64)
 	if version < 1 {
 		return nil, fmt.Errorf("%w: invalid drawing version %d", ErrInvalidDrawing, version)
 	}
+	if data, err := embeddedDrawingData(ctx, v, drawingID, version); err == nil {
+		return data, nil
+	} else if !errors.Is(err, ErrDrawingNotFound) {
+		return nil, err
+	}
+	return v.getCachedDrawing(ctx, drawingID, version)
+}
+
+func (v *Vault) getCachedDrawing(ctx context.Context, drawingID string, version int64) (*DrawingData, error) {
 	_ = ctx
 	v.mu.RLock()
 	defer v.mu.RUnlock()

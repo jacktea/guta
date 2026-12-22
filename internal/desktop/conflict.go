@@ -106,7 +106,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 	st.conflictMerge = sess
 	st.conflictMergeMu.Unlock()
 
-	if contentDiff && detail.DocType == vault.DocTypeKDoc {
+	if contentDiff && (detail.DocType == vault.DocTypeKDoc || detail.DocType == vault.DocTypeDrawing) {
 		payload := ConflictMergePayload{
 			ConflictID:       detail.Conflict.ID,
 			NodeID:           detail.Conflict.NodeID,
@@ -129,12 +129,22 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 				TabID:         "conflict_" + detail.Conflict.ID,
 				DocID:         detail.Conflict.NodeID,
 				Title:         "冲突合并: " + title,
-				DocType:       "kdoc",
+				DocType:       string(detail.DocType),
 				ViewMode:      TabViewDiff,
 				Rev:           detail.Local.Rev,
 				ContentHash:   detail.Local.ContentHash,
 				Kdoc:          detail.Local.Kdoc,
 				ConflictMerge: &payload,
+			}
+			if detail.DocType == vault.DocTypeDrawing {
+				doc.PreviewSVGAssetID = detail.Local.PreviewSVGAssetID
+				doc.PreviewPNGAssetID = detail.Local.PreviewPNGAssetID
+				if detail.Local.Blob != nil {
+					doc.BlobAssetID = detail.Local.Blob.AssetID
+					doc.BlobURL = "mygo://asset/" + detail.Local.Blob.AssetID
+					doc.Filename = detail.Local.Blob.Filename
+					doc.MimeType = detail.Local.Blob.MimeType
+				}
 			}
 			if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
 				panel.Error = aerr.Error()
@@ -244,6 +254,9 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 	st.conflictMergeMu.Unlock()
 
 	var mergedKdoc map[string]any
+	if panel.ContentConflict && panel.DocType == string(vault.DocTypeDrawing) {
+		return nil, st.setConflictMergeError(&panel, app.ErrConflictActionRequired)
+	}
 	if panel.ContentConflict {
 		rt := st.EditorRuntime()
 		cmr, ok := rt.(ConflictMergeRuntime)
@@ -334,6 +347,31 @@ func (st *ShellState) ResolveConflictAction(ctx context.Context, action app.Conf
 	})
 	if diffActive {
 		_ = st.applyActiveRuntime(ctx)
+	}
+	_ = st.refresh(ctx, "", "Conflict resolved")
+	_ = st.refreshSyncState(ctx)
+	return node, nil
+}
+
+// ResolveConflictActionFor applies a resolution action for a specific conflict
+// id, reusing the open merge session when it matches or resolving directly.
+func (st *ShellState) ResolveConflictActionFor(ctx context.Context, conflictID string, action app.ConflictResolveAction) (*vault.Node, error) {
+	if st == nil || st.app == nil {
+		return nil, errors.New("desktop: missing shell state")
+	}
+	st.conflictMergeMu.Lock()
+	sess := st.conflictMerge
+	st.conflictMergeMu.Unlock()
+	if sess != nil && sess.panel.ConflictID == conflictID {
+		return st.ResolveConflictAction(ctx, action)
+	}
+	node, err := st.app.ResolveConflict(ctx, app.ConflictResolveRequest{
+		ConflictID: conflictID,
+		Action:     action,
+	})
+	if err != nil {
+		st.setStatusError(err)
+		return nil, err
 	}
 	_ = st.refresh(ctx, "", "Conflict resolved")
 	_ = st.refreshSyncState(ctx)
@@ -486,10 +524,7 @@ func (b *HostBridge) ResolveConflictAction(ctx context.Context, conflictID, acti
 	if b == nil || b.state == nil || b.state.app == nil {
 		return NodeInfo{}, errors.New("desktop: missing shell state")
 	}
-	node, err := b.state.app.ResolveConflict(ctx, app.ConflictResolveRequest{
-		ConflictID: conflictID,
-		Action:     app.ConflictResolveAction(action),
-	})
+	node, err := b.state.ResolveConflictActionFor(ctx, conflictID, app.ConflictResolveAction(action))
 	if err != nil {
 		return NodeInfo{}, err
 	}

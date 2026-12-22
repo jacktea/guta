@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
@@ -121,6 +122,83 @@ func (s *importState) storeDrawing(in vault.DrawingInput) (*vault.DrawingSnapsho
 	return snap, nil
 }
 
+func (s *importState) storeBlobForImport(filename, mediaType string, data []byte) (*vault.AssetRecord, error) {
+	rec, err := s.v.StoreBlobAsset(s.ctx, filename, mediaType, data)
+	if err != nil {
+		return nil, err
+	}
+	if !s.assetSeen[rec.SHA256] {
+		s.assetSeen[rec.SHA256] = true
+		s.assets = append(s.assets, *rec)
+	}
+	return rec, nil
+}
+
+// embeddedDrawingsForBody content-addresses imported drawingBlock revisions
+// into assets/ and returns the host KDoc envelope embedded_drawings map. The
+// KDoc V1 AST itself is preserved verbatim.
+func (s *importState) embeddedDrawingsForBody(body map[string]any) (map[string]vault.EmbeddedDrawing, error) {
+	idx := kdoc.ExtractIndex(body)
+	if len(idx.DrawingRefs) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]vault.EmbeddedDrawing)
+	for _, ref := range idx.DrawingRefs {
+		data, err := s.v.GetDrawing(s.ctx, ref.DrawingID, ref.Version)
+		if err != nil {
+			continue
+		}
+		entry := vault.EmbeddedDrawing{
+			Title:    data.Snapshot.Title,
+			WidthPx:  data.Snapshot.WidthPx,
+			HeightPx: data.Snapshot.HeightPx,
+		}
+		if len(data.Schema) > 0 {
+			rec, rerr := s.storeBlobForImport(
+				fmt.Sprintf("%s-v%d.drawing.json", ref.DrawingID, ref.Version),
+				vault.DrawingMimeType,
+				data.Schema,
+			)
+			if rerr != nil {
+				return nil, rerr
+			}
+			entry.SchemaAssetID = rec.SHA256
+		}
+		if len(data.SVG) > 0 {
+			rec, rerr := s.storeBlobForImport(
+				fmt.Sprintf("%s-v%d.svg", ref.DrawingID, ref.Version),
+				"image/svg+xml",
+				data.SVG,
+			)
+			if rerr != nil {
+				return nil, rerr
+			}
+			entry.SVGAssetID = rec.SHA256
+			if entry.WidthPx <= 0 || entry.HeightPx <= 0 {
+				entry.WidthPx, entry.HeightPx = transfer.ExtractSVGDimensions(data.SVG)
+			}
+		}
+		if len(data.PNG) > 0 {
+			rec, rerr := s.storeBlobForImport(
+				fmt.Sprintf("%s-v%d.png", ref.DrawingID, ref.Version),
+				"image/png",
+				data.PNG,
+			)
+			if rerr != nil {
+				return nil, rerr
+			}
+			entry.PNGAssetID = rec.SHA256
+		}
+		if entry.SchemaAssetID != "" || entry.SVGAssetID != "" || entry.PNGAssetID != "" {
+			out[transfer.DrawingKey(ref.DrawingID, ref.Version)] = entry
+		}
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
 // ImportFile imports a local .docx, .md, or .dfpkg file into the active vault.
 // Documents are validated as formal KDoc V1, embedded images are stored
 // content-addressed in assets/ with pure sha256 AST assetIds, and drawingBlock
@@ -148,6 +226,9 @@ func (a *App) ImportFile(ctx context.Context, req ImportFileRequest) (*ImportRes
 		}
 	}
 	base := filepath.Base(filePath)
+	if strings.HasSuffix(strings.ToLower(base), ".drawing.json") {
+		return a.importDrawingFile(ctx, v, base, raw, req)
+	}
 	ext := strings.ToLower(filepath.Ext(base))
 	switch ext {
 	case ".md", ".markdown":
@@ -159,6 +240,37 @@ func (a *App) ImportFile(ctx context.Context, req ImportFileRequest) (*ImportRes
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedImportFormat, ext)
 	}
+}
+
+func (a *App) importDrawingFile(ctx context.Context, v *vault.Vault, base string, raw []byte, req ImportFileRequest) (*ImportResult, error) {
+	if _, err := transfer.ValidateDrawingSchema(string(raw)); err != nil {
+		return nil, fmt.Errorf("app: invalid drawing schema: %w", err)
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = transfer.TitleFromFilename(strings.TrimSuffix(base, ".drawing.json"))
+	}
+	if title == "" {
+		title = transfer.TitleFromFilename(base)
+	}
+	node, err := v.CreateDrawingNode(ctx, vault.CreateDrawingNodeInput{
+		Title:      title,
+		ParentID:   req.ParentID,
+		Filename:   base,
+		SchemaData: raw,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &ImportResult{
+		Format:       "drawing",
+		Title:        node.Title,
+		RootNodeID:   node.ID,
+		RootNodeIDs:  []string{node.ID},
+		NodeIDs:      []string{node.ID},
+		SourceSHA256: transfer.SHA256Hex(raw),
+		ByteSize:     int64(len(raw)),
+	}, nil
 }
 
 func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base string, raw []byte, req ImportFileRequest) (*ImportResult, error) {
@@ -246,11 +358,16 @@ func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
+	embedded, embErr := st.embeddedDrawingsForBody(body)
+	if embErr != nil {
+		return nil, embErr
+	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
-		Title:    title,
-		ParentID: req.ParentID,
-		Kdoc:     body,
+		Kind:             vault.NodeKindDocument,
+		Title:            title,
+		ParentID:         req.ParentID,
+		Kdoc:             body,
+		EmbeddedDrawings: embedded,
 	})
 	if err != nil {
 		return nil, err
@@ -311,11 +428,16 @@ func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw [
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
+	embedded, embErr := st.embeddedDrawingsForBody(body)
+	if embErr != nil {
+		return nil, embErr
+	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
-		Title:    title,
-		ParentID: req.ParentID,
-		Kdoc:     body,
+		Kind:             vault.NodeKindDocument,
+		Title:            title,
+		ParentID:         req.ParentID,
+		Kdoc:             body,
+		EmbeddedDrawings: embedded,
 	})
 	if err != nil {
 		return nil, err
@@ -643,6 +765,11 @@ func (a *App) importDFPKG(ctx context.Context, v *vault.Vault, base string, raw 
 		if p.kind == nativepkg.NodeKindDocument {
 			in.Kind = vault.NodeKindDocument
 			in.Kdoc = p.body
+			embedded, embErr := st.embeddedDrawingsForBody(p.body)
+			if embErr != nil {
+				return nil, embErr
+			}
+			in.EmbeddedDrawings = embedded
 		}
 		if _, err := v.CreateNode(ctx, in); err != nil {
 			return nil, err

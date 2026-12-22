@@ -124,12 +124,37 @@ func (r *ContentExtractorRegistry) Extract(ctx context.Context, docType DocType,
 	return ExtractedContent{}, nil
 }
 
-func extractKDocContent(_ context.Context, input ContentExtractionInput) (ExtractedContent, error) {
+func extractKDocContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
 	node := input.Node
 	if node == nil || node.Kdoc == nil {
 		return ExtractedContent{}, nil
 	}
-	idx := kdoc.ExtractIndex(node.Kdoc)
+	opts := kdoc.ExtractOptions{}
+	if len(node.EmbeddedDrawings) > 0 && input.ReadAsset != nil {
+		texts := make(map[string]string, len(node.EmbeddedDrawings))
+		for key, entry := range node.EmbeddedDrawings {
+			drawingID, versionText, ok := strings.Cut(key, "#")
+			if !ok || drawingID == "" || entry.SchemaAssetID == "" {
+				continue
+			}
+			raw, err := input.ReadAsset(ctx, entry.SchemaAssetID)
+			if err != nil {
+				continue
+			}
+			var schema map[string]any
+			if json.Unmarshal(raw, &schema) != nil {
+				continue
+			}
+			text := strings.TrimSpace(transfer.ExtractDrawingText(schema))
+			if text != "" {
+				texts[drawingID+":"+versionText] = text
+			}
+		}
+		if len(texts) > 0 {
+			opts.DrawingTexts = texts
+		}
+	}
+	idx := kdoc.ExtractIndexWithOptions(node.Kdoc, opts)
 	return ExtractedContent{
 		Blocks:      idx.Blocks,
 		Headings:    idx.Headings,

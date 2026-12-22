@@ -339,6 +339,24 @@ func assetMediaTypeForNode(node *vault.Node, sha, ext string) string {
 	if node != nil && node.Blob != nil && node.Blob.AssetID == sha && strings.TrimSpace(node.Blob.MimeType) != "" {
 		return node.Blob.MimeType
 	}
+	if node != nil {
+		if node.PreviewSVGAssetID == sha {
+			return "image/svg+xml"
+		}
+		if node.PreviewPNGAssetID == sha {
+			return "image/png"
+		}
+		for _, drw := range node.EmbeddedDrawings {
+			switch sha {
+			case drw.SchemaAssetID:
+				return vault.DrawingMimeType
+			case drw.SVGAssetID:
+				return "image/svg+xml"
+			case drw.PNGAssetID:
+				return "image/png"
+			}
+		}
+	}
 	if mt := mime.TypeByExtension("." + ext); mt != "" {
 		if idx := strings.IndexByte(mt, ';'); idx >= 0 {
 			mt = strings.TrimSpace(mt[:idx])

@@ -43,11 +43,22 @@ export interface ConflictMergePayload {
   conflict_id: string;
   node_id: string;
   kind: ConflictMergeKind;
+  doc_type?: string;
+  tier?: string;
   local_label?: string;
   remote_label?: string;
   local?: ConflictNodeMeta | null;
   remote?: ConflictNodeMeta | null;
   metadata_defaults?: Partial<MetadataMergeChoice>;
+  drawing?: {
+    local_preview_svg_asset_id?: string;
+    remote_preview_svg_asset_id?: string;
+    local_preview_png_asset_id?: string;
+    remote_preview_png_asset_id?: string;
+    dual_svg_compare?: boolean;
+    [key: string]: unknown;
+  } | null;
+  [key: string]: unknown;
 }
 
 export interface ConflictMergeResultPayload {

@@ -158,6 +158,13 @@ type PluginRuntime interface {
 // EditorRuntime is retained as the backward-compatible alias for PluginRuntime.
 type EditorRuntime = PluginRuntime
 
+// PluginFlushRuntime is optionally implemented by runtimes that can asynchronously
+// prepare structured flush payloads (for example, drawing SVG/PNG snapshots)
+// before Go persists them. FlushActive prefers Flush over Probe when available.
+type PluginFlushRuntime interface {
+	Flush(ctx context.Context) (EditorBuffer, error)
+}
+
 // PageEditorRuntime evaluates the frontend window.__gotaHost contract in a
 // mygo page. It is safe to call from any goroutine.
 type PageEditorRuntime struct {
@@ -202,6 +209,39 @@ return host.probe();
 	var buf EditorBuffer
 	if err := json.Unmarshal(encoded, &buf); err != nil {
 		return EditorBuffer{}, fmt.Errorf("desktop: decode editor probe: %w", err)
+	}
+	return buf, nil
+}
+
+// Flush calls window.__gotaHost.flush() when available (awaiting async plugin
+// payload preparation) and falls back to the synchronous probe otherwise.
+func (r *PageEditorRuntime) Flush(ctx context.Context) (EditorBuffer, error) {
+	raw, err := r.eval(ctx, `
+const host = window.__gotaHost;
+if (!host) {
+  throw new Error("gota editor host bridge is not ready");
+}
+if (typeof host.flush === "function") {
+  return await host.flush();
+}
+if (typeof host.probe === "function") {
+  return host.probe();
+}
+throw new Error("gota editor host bridge is not ready");
+`)
+	if err != nil {
+		return EditorBuffer{}, fmt.Errorf("desktop: flush editor buffer: %w", err)
+	}
+	if raw == nil {
+		return EditorBuffer{}, errors.New("desktop: flush editor buffer returned no value")
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return EditorBuffer{}, fmt.Errorf("desktop: encode editor flush: %w", err)
+	}
+	var buf EditorBuffer
+	if err := json.Unmarshal(encoded, &buf); err != nil {
+		return EditorBuffer{}, fmt.Errorf("desktop: decode editor flush: %w", err)
 	}
 	return buf, nil
 }

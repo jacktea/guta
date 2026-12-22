@@ -370,14 +370,30 @@ func (b *HostBridge) ImportDroppedFiles(ctx context.Context, files []DroppedFile
 				mimeType = "application/vnd.drawing-board.view+json"
 			}
 		}
+		title := strings.TrimSuffix(name, filepath.Ext(name))
+		if strings.HasSuffix(strings.ToLower(name), ".drawing.json") {
+			title = strings.TrimSuffix(name, ".drawing.json")
+		}
+		if title == "" {
+			title = name
+		}
+		if docType == vault.DocTypeDrawing {
+			node, err := v.CreateDrawingNode(ctx, vault.CreateDrawingNodeInput{
+				Title:      title,
+				Filename:   name,
+				SchemaData: data,
+			})
+			if err != nil {
+				res.Errors = append(res.Errors, name+": "+err.Error())
+				continue
+			}
+			res.NodeIDs = append(res.NodeIDs, node.ID)
+			continue
+		}
 		rec, err := v.StoreBlobAsset(ctx, name, mimeType, data)
 		if err != nil {
 			res.Errors = append(res.Errors, name+": "+err.Error())
 			continue
-		}
-		title := strings.TrimSuffix(name, filepath.Ext(name))
-		if title == "" {
-			title = name
 		}
 		node, err := st.app.CreateNode(ctx, vault.CreateNodeInput{
 			Kind:    vault.NodeKindDocument,
