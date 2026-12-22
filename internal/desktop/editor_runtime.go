@@ -320,10 +320,12 @@ return false;
 
 // ConflictMergeState is the frontend-computed merge result for a content conflict.
 type ConflictMergeState struct {
-	ConflictID string            `json:"conflict_id"`
-	Decisions  map[string]string `json:"decisions"`
-	MergedKdoc map[string]any    `json:"merged_kdoc,omitempty"`
-	Error      string            `json:"error,omitempty"`
+	ConflictID           string            `json:"conflict_id"`
+	Decisions            map[string]string `json:"decisions"`
+	MergedKdoc           map[string]any    `json:"merged_kdoc,omitempty"`
+	MergedPDFAnnotations map[string]any    `json:"merged_pdf_annotations,omitempty"`
+	AnnotationChoices    map[string]string `json:"annotation_choices,omitempty"`
+	Error                string            `json:"error,omitempty"`
 }
 
 // ConflictMergeRuntime is implemented by runtimes that can compute a merged

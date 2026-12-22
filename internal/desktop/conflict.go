@@ -32,23 +32,24 @@ type ConflictMergePayload struct {
 
 // ConflictMergePanel is the native metadata merge panel model.
 type ConflictMergePanel struct {
-	ConflictID      string                      `json:"conflict_id"`
-	NodeID          string                      `json:"node_id"`
-	NodeTitle       string                      `json:"node_title"`
-	Kind            string                      `json:"kind"`
-	DocType         string                      `json:"doc_type,omitempty"`
-	Tier            string                      `json:"tier,omitempty"`
-	Local           *vault.Node                 `json:"local,omitempty"`
-	Remote          *vault.Node                 `json:"remote,omitempty"`
-	Choice          app.MetadataMergeChoice     `json:"choice"`
-	Markdown        *app.MarkdownConflictDetail `json:"markdown,omitempty"`
-	Drawing         *app.DrawingConflictDetail  `json:"drawing,omitempty"`
-	File            *app.FileConflictDetail     `json:"file,omitempty"`
-	MetadataOnly    bool                        `json:"metadata_only"`
-	ContentConflict bool                        `json:"content_conflict"`
-	RemoteDeleted   bool                        `json:"remote_deleted"`
-	DiffActive      bool                        `json:"diff_active"`
-	Error           string                      `json:"error,omitempty"`
+	ConflictID        string                             `json:"conflict_id"`
+	NodeID            string                             `json:"node_id"`
+	NodeTitle         string                             `json:"node_title"`
+	Kind              string                             `json:"kind"`
+	DocType           string                             `json:"doc_type,omitempty"`
+	Tier              string                             `json:"tier,omitempty"`
+	Local             *vault.Node                        `json:"local,omitempty"`
+	Remote            *vault.Node                        `json:"remote,omitempty"`
+	Choice            app.MetadataMergeChoice            `json:"choice"`
+	Markdown          *app.MarkdownConflictDetail        `json:"markdown,omitempty"`
+	Drawing           *app.DrawingConflictDetail         `json:"drawing,omitempty"`
+	File              *app.FileConflictDetail            `json:"file,omitempty"`
+	MetadataOnly      bool                               `json:"metadata_only"`
+	ContentConflict   bool                               `json:"content_conflict"`
+	RemoteDeleted     bool                               `json:"remote_deleted"`
+	DiffActive        bool                               `json:"diff_active"`
+	AnnotationChoices map[string]app.ConflictFieldChoice `json:"annotation_choices,omitempty"`
+	Error             string                             `json:"error,omitempty"`
 }
 
 type conflictMergeSession struct {
@@ -85,21 +86,22 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 	}
 	contentDiff := detail.ContentConflict && detail.Remote != nil && detail.Local != nil
 	panel := ConflictMergePanel{
-		ConflictID:      detail.Conflict.ID,
-		NodeID:          detail.Conflict.NodeID,
-		NodeTitle:       title,
-		Kind:            string(detail.Conflict.Kind),
-		DocType:         string(detail.DocType),
-		Tier:            string(detail.Tier),
-		Local:           detail.Local,
-		Remote:          detail.Remote,
-		Choice:          choice,
-		Markdown:        detail.Markdown,
-		Drawing:         detail.Drawing,
-		File:            detail.File,
-		MetadataOnly:    detail.MetadataOnly,
-		ContentConflict: contentDiff,
-		RemoteDeleted:   detail.Conflict.RemoteDeleted || detail.Remote == nil,
+		ConflictID:        detail.Conflict.ID,
+		NodeID:            detail.Conflict.NodeID,
+		NodeTitle:         title,
+		Kind:              string(detail.Conflict.Kind),
+		DocType:           string(detail.DocType),
+		Tier:              string(detail.Tier),
+		Local:             detail.Local,
+		Remote:            detail.Remote,
+		Choice:            choice,
+		Markdown:          detail.Markdown,
+		Drawing:           detail.Drawing,
+		File:              detail.File,
+		MetadataOnly:      detail.MetadataOnly,
+		ContentConflict:   contentDiff,
+		RemoteDeleted:     detail.Conflict.RemoteDeleted || detail.Remote == nil,
+		AnnotationChoices: map[string]app.ConflictFieldChoice{},
 	}
 	sess := &conflictMergeSession{detail: detail, panel: panel}
 	st.conflictMergeMu.Lock()
@@ -135,6 +137,65 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 				ContentHash:   detail.Local.ContentHash,
 				Kdoc:          detail.Local.Kdoc,
 				ConflictMerge: &payload,
+			}
+			if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
+				panel.Error = aerr.Error()
+				sess.panel = panel
+				st.setStatusError(aerr)
+			} else {
+				sess.diffActive = true
+				panel.DiffActive = true
+				sess.panel = panel
+			}
+		}
+	} else if contentDiff && detail.DocType == vault.DocTypeFile && detail.File != nil &&
+		detail.File.AnnotationsOnly && !detail.File.BlobConflict &&
+		detail.Local != nil && detail.Remote != nil {
+		payload := ConflictMergePayload{
+			ConflictID:       detail.Conflict.ID,
+			NodeID:           detail.Conflict.NodeID,
+			Kind:             string(detail.Conflict.Kind),
+			DocType:          string(detail.DocType),
+			Tier:             string(detail.Tier),
+			LocalLabel:       "本地 (Local)",
+			RemoteLabel:      "远端 (Remote)",
+			Local:            detail.Local,
+			Remote:           detail.Remote,
+			MetadataDefaults: choice,
+			Markdown:         detail.Markdown,
+			Drawing:          detail.Drawing,
+			File:             detail.File,
+		}
+		rt := st.EditorRuntime()
+		if rt != nil {
+			blobID := ""
+			if detail.Local.Blob != nil {
+				blobID = detail.Local.Blob.AssetID
+			}
+			blobURL := ""
+			if blobID != "" {
+				blobURL = "mygo://asset/" + blobID
+			}
+			filename := ""
+			if detail.Local.Blob != nil {
+				filename = detail.Local.Blob.Filename
+			}
+			doc := ActiveDocument{
+				HasDocument:        true,
+				TabID:              "conflict_" + detail.Conflict.ID,
+				DocID:              detail.Conflict.NodeID,
+				Title:              "冲突合并: " + title,
+				DocType:            string(vault.DocTypeFile),
+				MimeType:           vault.NodeMimeType(detail.Local),
+				Filename:           filename,
+				BlobAssetID:        blobID,
+				BlobURL:            blobURL,
+				AssetReady:         nodeAssetReady(st.app.ActiveVault(), detail.Local),
+				AnnotationsAssetID: detail.Local.AnnotationsAssetID,
+				ViewMode:           TabViewConflict,
+				Rev:                detail.Local.Rev,
+				ContentHash:        detail.Local.ContentHash,
+				ConflictMerge:      &payload,
 			}
 			if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
 				panel.Error = aerr.Error()
@@ -241,10 +302,22 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 	}
 	panel := sess.panel
 	diffActive := sess.diffActive
+	if panel.AnnotationChoices != nil {
+		choicesCopy := make(map[string]app.ConflictFieldChoice, len(panel.AnnotationChoices))
+		for k, v := range panel.AnnotationChoices {
+			choicesCopy[k] = v
+		}
+		panel.AnnotationChoices = choicesCopy
+	} else {
+		panel.AnnotationChoices = map[string]app.ConflictFieldChoice{}
+	}
 	st.conflictMergeMu.Unlock()
 
+	pdfAnnotationsOnly := panel.DocType == string(vault.DocTypeFile) && panel.File != nil &&
+		panel.File.AnnotationsOnly && !panel.File.BlobConflict
 	var mergedKdoc map[string]any
-	if panel.ContentConflict {
+	var mergedPDF map[string]any
+	if panel.ContentConflict && !pdfAnnotationsOnly {
 		rt := st.EditorRuntime()
 		cmr, ok := rt.(ConflictMergeRuntime)
 		if !ok || rt == nil {
@@ -264,12 +337,37 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 			return nil, st.setConflictMergeError(&panel, errors.New("desktop: merged KDoc is empty"))
 		}
 		mergedKdoc = state.MergedKdoc
+	} else if pdfAnnotationsOnly {
+		// The PDF plugin may provide a live per-item merged sidecar. When it
+		// does not (e.g. native panel only), Go performs the deterministic
+		// ID+updatedAt merge using the panel/plugin decisions.
+		if rt := st.EditorRuntime(); rt != nil {
+			if cmr, ok := rt.(ConflictMergeRuntime); ok {
+				if state, err := cmr.ProbeConflictMerge(ctx); err == nil {
+					if state.Error != "" {
+						return nil, st.setConflictMergeError(&panel, errors.New(state.Error))
+					}
+					if state.ConflictID == "" || state.ConflictID == panel.ConflictID {
+						if len(state.MergedPDFAnnotations) > 0 {
+							mergedPDF = state.MergedPDFAnnotations
+						}
+						for k, v := range state.AnnotationChoices {
+							if k != "" && (v == string(app.ChoiceLocal) || v == string(app.ChoiceRemote)) {
+								panel.AnnotationChoices[k] = app.ConflictFieldChoice(v)
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 
 	req := app.ConflictResolveRequest{
-		ConflictID: panel.ConflictID,
-		Metadata:   panel.Choice,
-		Kdoc:       mergedKdoc,
+		ConflictID:        panel.ConflictID,
+		Metadata:          panel.Choice,
+		Kdoc:              mergedKdoc,
+		PDFAnnotations:    mergedPDF,
+		AnnotationChoices: panel.AnnotationChoices,
 	}
 	node, err := st.app.ResolveConflict(ctx, req)
 	if err != nil {
@@ -289,6 +387,45 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 	_ = st.refresh(ctx, "", "Conflict resolved")
 	_ = st.refreshSyncState(ctx)
 	return node, nil
+}
+
+// SetConflictAnnotationChoice records one per-item PDF annotation/comment
+// conflict choice (local|remote) for the open conflict merge panel.
+func (st *ShellState) SetConflictAnnotationChoice(key, side string) error {
+	if st == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	key = strings.TrimSpace(key)
+	choice := app.ConflictFieldChoice(strings.TrimSpace(side))
+	if key == "" {
+		return errors.New("desktop: missing annotation conflict key")
+	}
+	if choice != app.ChoiceLocal && choice != app.ChoiceRemote {
+		return fmt.Errorf("desktop: invalid conflict choice %q", side)
+	}
+	st.conflictMergeMu.Lock()
+	sess := st.conflictMerge
+	if sess == nil {
+		st.conflictMergeMu.Unlock()
+		return errors.New("desktop: no open conflict merge panel")
+	}
+	if sess.panel.AnnotationChoices == nil {
+		sess.panel.AnnotationChoices = map[string]app.ConflictFieldChoice{}
+	}
+	sess.panel.AnnotationChoices[key] = choice
+	sess.panel.Error = ""
+	panel := sess.panel
+	st.conflictMergeMu.Unlock()
+	st.publishConflictMergePanel(&panel)
+	return nil
+}
+
+// SetConflictAnnotationChoiceFromUI applies a per-item annotation choice from
+// the native conflict dialog.
+func (st *ShellState) SetConflictAnnotationChoiceFromUI(key, side string) {
+	if err := st.SetConflictAnnotationChoice(key, side); err != nil {
+		st.setStatusError(err)
+	}
 }
 
 // ResolveConflictAction applies a common resolution action (keep_local /
