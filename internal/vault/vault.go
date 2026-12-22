@@ -130,11 +130,16 @@ func resolveOptions(opts []Option) Options {
 // vault root (vault.json, docs/, assets/); all derived/local state lives under
 // .vault/.
 type Vault struct {
-	root      string
-	meta      Meta
-	opts      Options
-	index     *IndexDB
-	syncState *SyncStateDB
+	root       string
+	meta       Meta
+	opts       Options
+	index      *IndexDB
+	syncState  *SyncStateDB
+	extractors *ContentExtractorRegistry
+	indexQueue *indexQueue
+
+	indexWarnMu   sync.RWMutex
+	indexWarnings map[string]error
 
 	assetGCMu           sync.RWMutex
 	assetGCSafetyWindow time.Duration
@@ -253,6 +258,8 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 		assetGCSafetyWindow: opts.AssetGCSafetyWindow,
 		selfWrites:          map[string]string{},
 		selfDeletes:         map[string]bool{},
+		extractors:          DefaultContentExtractorRegistry(),
+		indexWarnings:       map[string]error{},
 	}
 	if err := v.ensureLayout(); err != nil {
 		return nil, err
@@ -269,11 +276,15 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 		return nil, err
 	}
 	v.syncState = syncState
+	v.indexQueue = newIndexQueue(v)
 	v.mu.Lock()
 	err = v.reconcileIndexLocked(ctx)
 	v.mu.Unlock()
 	if err != nil && ctx.Err() == nil && isSQLiteCorruptError(err) {
 		// Rebuild a corrupt index database cleanly once.
+		if v.indexQueue != nil {
+			v.indexQueue.Close()
+		}
 		_ = index.Close()
 		removeSQLiteFiles(indexPath)
 		reopened, rerr := OpenIndexDB(ctx, indexPath)
@@ -282,11 +293,15 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 			return nil, rerr
 		}
 		v.index = reopened
+		v.indexQueue = newIndexQueue(v)
 		v.mu.Lock()
 		err = v.reconcileIndexLocked(ctx)
 		v.mu.Unlock()
 	}
 	if err != nil {
+		if v.indexQueue != nil {
+			v.indexQueue.Close()
+		}
 		_ = syncState.Close()
 		_ = v.index.Close()
 		return nil, err
@@ -359,6 +374,9 @@ func (v *Vault) Close() error {
 			errs = append(errs, err)
 		}
 	}
+	if v.indexQueue != nil {
+		v.indexQueue.Close()
+	}
 	if v.syncState != nil {
 		if err := v.syncState.Close(); err != nil {
 			errs = append(errs, err)
@@ -389,6 +407,22 @@ func (v *Vault) RuntimeDir() string { return filepath.Join(v.root, RuntimeDirNam
 
 // IndexDB returns the local FTS/index database handle.
 func (v *Vault) IndexDB() *IndexDB { return v.index }
+
+// ContentExtractors returns the vault's pluggable content extractor registry.
+func (v *Vault) ContentExtractors() *ContentExtractorRegistry {
+	if v == nil {
+		return nil
+	}
+	return v.extractors
+}
+
+// RegisterContentExtractor adds an extractor for docType (consulted first).
+func (v *Vault) RegisterContentExtractor(docType DocType, extractor ContentExtractor) error {
+	if v == nil || v.extractors == nil {
+		return errors.New("vault: content extractor registry unavailable")
+	}
+	return v.extractors.Register(docType, extractor)
+}
 
 // SyncState returns the local sync state database handle.
 func (v *Vault) SyncState() *SyncStateDB { return v.syncState }

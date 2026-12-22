@@ -342,6 +342,7 @@ func (w *Watcher) reconcileMissingLocked(ctx context.Context) {
 	var removed []string
 	for _, id := range ids {
 		if _, statErr := os.Stat(v.nodePath(id)); errors.Is(statErr, os.ErrNotExist) {
+			v.cancelIndexJob(id)
 			if err := v.index.DeleteDocumentIndex(ctx, id); err == nil {
 				removed = append(removed, id)
 			}
@@ -440,6 +441,7 @@ func (v *Vault) processExternalPath(ctx context.Context, path string) (*External
 				v.mu.Unlock()
 				return nil, nil, false
 			}
+			v.cancelIndexJob(id)
 			err := v.index.DeleteDocumentIndex(ctx, id)
 			if err != nil {
 				v.mu.Unlock()

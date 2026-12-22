@@ -282,7 +282,7 @@ func TestMCPHTTPServerAuthLoopbackDescriptorAndProtocol(t *testing.T) {
 	wantTools := map[string]bool{
 		mcp.ToolVaultListTree: true, mcp.ToolVaultSearch: true, mcp.ToolDocGetLinks: true,
 		mcp.ToolDocRead: true, mcp.ToolDocCreate: true, mcp.ToolDocUpdateMeta: true,
-		mcp.ToolDocPatchBlocks: true, mcp.ToolDocImport: true, mcp.ToolDocExport: true,
+		mcp.ToolDocPatchBlocks: true, mcp.ToolDocUpdateText: true, mcp.ToolDocImport: true, mcp.ToolDocExport: true,
 		mcp.ToolProposalList: true, mcp.ToolProposalResolve: true,
 		mcp.ToolSyncStatus: true, mcp.ToolSyncTrigger: true, mcp.ToolUIOpenDoc: true, mcp.ToolUIOpenDiff: true,
 	}

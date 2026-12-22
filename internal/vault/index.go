@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -13,10 +14,17 @@ import (
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
+// KDocMimeType is the canonical media type reported for inline KDoc nodes.
+const KDocMimeType = "application/vnd.docfabric.kdoc+json"
+
 // documentIndex is the complete derived FTS/backlink payload for one node.
 type documentIndex struct {
 	DocID       string
 	Kind        NodeKind
+	DocType     DocType
+	MimeType    string
+	AssetReady  bool
+	ByteSize    int64
 	Title       string
 	ParentID    *string
 	SortOrder   int64
@@ -29,6 +37,63 @@ type documentIndex struct {
 	DocLinks    []kdoc.DocumentLinkRef
 	AssetIDs    []string
 	DrawingRefs []kdoc.DrawingRef
+}
+
+// NodeMimeType returns the reported media type of a node.
+func NodeMimeType(node *Node) string {
+	if node == nil || node.Kind != NodeKindDocument {
+		return ""
+	}
+	if node.Blob != nil {
+		if mt := strings.TrimSpace(node.Blob.MimeType); mt != "" {
+			return mt
+		}
+		if node.Blob.Filename != "" {
+			ext, _ := normalizeAssetExtension(filepath.Ext(node.Blob.Filename))
+			if ext != "" {
+				if mt := inferMediaTypeForExtension(ext); mt != "" {
+					return mt
+				}
+			}
+		}
+		return "application/octet-stream"
+	}
+	if node.EffectiveDocType() == DocTypeKDoc {
+		return KDocMimeType
+	}
+	return ""
+}
+
+// NodeByteSize returns the reported payload byte size of a node.
+func NodeByteSize(node *Node) int64 {
+	if node == nil || node.Kind != NodeKindDocument {
+		return 0
+	}
+	if node.Blob != nil {
+		return node.Blob.ByteSize
+	}
+	if node.Kdoc != nil {
+		if raw, err := json.Marshal(node.Kdoc); err == nil {
+			return int64(len(raw))
+		}
+	}
+	return 0
+}
+
+// NodeAssetReady reports whether the node's primary payload is locally readable.
+func (v *Vault) NodeAssetReady(node *Node) bool {
+	if node == nil || node.Kind != NodeKindDocument || node.Blob == nil {
+		return true
+	}
+	if v == nil {
+		return node.Blob.AssetID != ""
+	}
+	sha, err := NormalizeAssetSHA256(node.Blob.AssetID)
+	if err != nil {
+		return false
+	}
+	_, _, _, err = findAssetFileOnDisk(v.AssetsDir(), sha)
+	return err == nil
 }
 
 func normalizeTags(tags []string) []string {
@@ -51,7 +116,9 @@ func normalizeTags(tags []string) []string {
 	return out
 }
 
-func buildDocumentIndex(node *Node) documentIndex {
+// buildBaseDocumentIndex builds the metadata row that is persisted
+// synchronously on every mutation, before asynchronous extraction completes.
+func buildBaseDocumentIndex(v *Vault, node *Node) documentIndex {
 	out := documentIndex{
 		DocID:       node.ID,
 		Kind:        node.Kind,
@@ -62,17 +129,39 @@ func buildDocumentIndex(node *Node) documentIndex {
 		ContentHash: node.ContentHash,
 		UpdatedAt:   node.UpdatedAt,
 		Tags:        normalizeTags(node.Tags),
+		AssetReady:  true,
 	}
 	if node.Kind == NodeKindDocument {
-		if node.Kdoc != nil {
-			extracted := kdoc.ExtractIndex(node.Kdoc)
-			out.Blocks = extracted.Blocks
-			out.Headings = extracted.Headings
-			out.DocLinks = extracted.DocLinks
-			out.DrawingRefs = extracted.DrawingRefs
-		}
+		out.DocType = node.EffectiveDocType()
+		out.MimeType = NodeMimeType(node)
+		out.ByteSize = NodeByteSize(node)
+		out.AssetReady = v.NodeAssetReady(node)
 		out.AssetIDs = node.ReferencedAssetIDs()
 	}
+	return out
+}
+
+// buildFullDocumentIndex combines synchronous metadata with extractor output.
+func buildFullDocumentIndex(v *Vault, node *Node, extracted ExtractedContent) documentIndex {
+	out := buildBaseDocumentIndex(v, node)
+	out.Blocks = extracted.Blocks
+	out.Headings = extracted.Headings
+	out.DocLinks = extracted.DocLinks
+	out.DrawingRefs = extracted.DrawingRefs
+	seen := map[string]struct{}{}
+	for _, id := range out.AssetIDs {
+		if id != "" {
+			seen[id] = struct{}{}
+		}
+	}
+	for _, id := range extracted.AssetIDs {
+		if id != "" {
+			if sha, err := NormalizeAssetSHA256(id); err == nil {
+				seen[sha] = struct{}{}
+			}
+		}
+	}
+	out.AssetIDs = sortedAssetIDs(seen)
 	return out
 }
 
@@ -81,17 +170,113 @@ func (v *Vault) syncNodeIndexLocked(ctx context.Context, node *Node) error {
 		return nil
 	}
 	if node.IsDeleted() {
+		v.cancelIndexJob(node.ID)
 		return v.index.DeleteDocumentIndex(ctx, node.ID)
 	}
-	idx := buildDocumentIndex(node)
-	return v.index.UpsertDocumentIndex(ctx, idx)
+	if v.indexQueue != nil {
+		// Invalidate any older extraction snapshot before writing fresh metadata
+		// so a racing worker cannot overwrite the newer rev.
+		v.indexQueue.Cancel(node.ID)
+	}
+	idx := buildBaseDocumentIndex(v, node)
+	if err := v.index.UpsertDocumentIndex(ctx, idx); err != nil {
+		return err
+	}
+	if node.Kind == NodeKindDocument && v.indexQueue != nil {
+		v.attachAssetReader(node)
+		v.indexQueue.Schedule(node)
+	}
+	return nil
 }
 
 func (v *Vault) deleteNodeIndexLocked(ctx context.Context, id string) error {
 	if v == nil || v.index == nil {
 		return nil
 	}
+	v.cancelIndexJob(id)
 	return v.index.DeleteDocumentIndex(ctx, id)
+}
+
+func (v *Vault) cancelIndexJob(id string) {
+	if v != nil && v.indexQueue != nil {
+		v.indexQueue.Cancel(id)
+	}
+}
+
+// extractNodeContent invokes the registered ContentExtractor for one snapshot.
+func (v *Vault) extractNodeContent(ctx context.Context, node *Node) (ExtractedContent, error) {
+	if v == nil || node == nil || node.Kind != NodeKindDocument {
+		return ExtractedContent{}, nil
+	}
+	if v.extractors == nil {
+		return ExtractedContent{}, nil
+	}
+	attach := func(c context.Context, assetID string) ([]byte, error) {
+		if c != nil && c.Err() != nil {
+			return nil, c.Err()
+		}
+		if node.assetReader != nil {
+			return node.assetReader(assetID)
+		}
+		sha, err := NormalizeAssetSHA256(assetID)
+		if err != nil {
+			return nil, err
+		}
+		return readAssetBytesDirect(v.AssetsDir(), v.Cipher(), v.MaxAssetBytes(), sha)
+	}
+	input := ContentExtractionInput{
+		Node:      node,
+		ReadAsset: attach,
+		ReadBlob: func(c context.Context) ([]byte, error) {
+			if node.Blob == nil {
+				return nil, ErrAssetNotReady
+			}
+			if c != nil && c.Err() != nil {
+				return nil, c.Err()
+			}
+			return attach(c, node.Blob.AssetID)
+		},
+	}
+	return v.extractors.Extract(ctx, node.EffectiveDocType(), input)
+}
+
+func (v *Vault) recordIndexWarning(docID string, err error) {
+	if v == nil || err == nil {
+		return
+	}
+	v.indexWarnMu.Lock()
+	if v.indexWarnings == nil {
+		v.indexWarnings = map[string]error{}
+	}
+	v.indexWarnings[docID] = err
+	v.indexWarnMu.Unlock()
+}
+
+func (v *Vault) clearIndexWarning(docID string) {
+	if v == nil {
+		return
+	}
+	v.indexWarnMu.Lock()
+	delete(v.indexWarnings, docID)
+	v.indexWarnMu.Unlock()
+}
+
+// IndexWarning returns the last non-fatal extraction error for a document.
+func (v *Vault) IndexWarning(docID string) error {
+	if v == nil {
+		return nil
+	}
+	v.indexWarnMu.RLock()
+	defer v.indexWarnMu.RUnlock()
+	return v.indexWarnings[docID]
+}
+
+// WaitIndexing waits until all queued asynchronous extractions finish.
+func (v *Vault) WaitIndexing(ctx context.Context) error {
+	if v == nil || v.indexQueue == nil {
+		return nil
+	}
+	return v.indexQueue.Wait(ctx)
 }
 
 func insertDocumentIndexTx(ctx context.Context, tx *sql.Tx, idx documentIndex) error {
@@ -106,9 +291,13 @@ func insertDocumentIndexTx(ctx context.Context, tx *sql.Tx, idx documentIndex) e
 	if idx.ParentID != nil {
 		parentID = *idx.ParentID
 	}
+	assetReady := 0
+	if idx.AssetReady {
+		assetReady = 1
+	}
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO indexed_docs (doc_id, kind, title, parent_id, sort_order, rev, content_hash, tags_json, updated_at, deleted_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, idx.DocID, string(idx.Kind), idx.Title, parentID, idx.SortOrder, idx.Rev, idx.ContentHash, string(tagsJSON), idx.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
+INSERT INTO indexed_docs (doc_id, kind, title, parent_id, sort_order, rev, content_hash, tags_json, updated_at, deleted_at, doc_type, mime_type, asset_ready, byte_size)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`, idx.DocID, string(idx.Kind), idx.Title, parentID, idx.SortOrder, idx.Rev, idx.ContentHash, string(tagsJSON), idx.UpdatedAt.UTC().Format(time.RFC3339Nano), string(idx.DocType), idx.MimeType, assetReady, idx.ByteSize); err != nil {
 		return fmt.Errorf("vault: insert indexed doc %s: %w", idx.DocID, err)
 	}
 	for _, tag := range tags {
@@ -116,11 +305,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`, idx.DocID, string(idx.Kind), idx.Titl
 			return fmt.Errorf("vault: insert doc tag: %w", err)
 		}
 	}
-	if idx.Kind != NodeKindDocument {
-		return nil
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO fts_docs (doc_id, title, tags) VALUES (?, ?, ?)`, idx.DocID, idx.Title, strings.Join(tags, " ")); err != nil {
 		return fmt.Errorf("vault: insert fts doc %s: %w", idx.DocID, err)
+	}
+	if idx.Kind != NodeKindDocument {
+		return nil
 	}
 	for ordinal, block := range idx.Blocks {
 		if _, err := tx.ExecContext(ctx, `
@@ -337,6 +526,7 @@ func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
 	sort.Strings(ids)
 	now := v.now()
 	docs := make([]documentIndex, 0, len(ids))
+	indexNodes := make([]*Node, 0, len(ids))
 	for _, id := range ids {
 		raw, err := os.ReadFile(v.nodePath(id))
 		if err != nil {
@@ -361,10 +551,21 @@ func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
 			continue
 		}
 		v.attachAssetReader(normalized)
-		docs = append(docs, buildDocumentIndex(normalized))
+		docs = append(docs, buildBaseDocumentIndex(v, normalized))
+		indexNodes = append(indexNodes, normalized)
+	}
+	if v.indexQueue != nil {
+		v.indexQueue.CancelAll()
 	}
 	if err := v.index.rebuildIndex(ctx, docs); err != nil {
 		return err
+	}
+	if v.indexQueue != nil {
+		for _, node := range indexNodes {
+			if node.Kind == NodeKindDocument {
+				v.indexQueue.Schedule(node)
+			}
+		}
 	}
 	return v.reconcileAssetsLocked(ctx)
 }

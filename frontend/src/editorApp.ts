@@ -260,7 +260,7 @@ export function App() {
   const applyDocumentLinkResult = (result: LinkSearchResult) => {
     const target = {
       documentId: result.doc_id,
-      blockId: result.block_id?.trim() || undefined,
+      blockId: result.block_id?.trim() || result.anchor?.trim() || undefined,
     };
     if (!target.documentId) {
       closeLinkPicker();
