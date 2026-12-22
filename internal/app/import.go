@@ -19,19 +19,31 @@ import (
 )
 
 var (
-	// ErrUnsupportedImportFormat indicates the file extension is not .docx, .md, or .dfpkg.
+	// ErrUnsupportedImportFormat indicates the file extension is not a supported import format.
 	ErrUnsupportedImportFormat = errors.New("app: unsupported import format")
 	// ErrImportFileRequired indicates ImportFileRequest.FilePath was empty.
 	ErrImportFileRequired = errors.New("app: import file path is required")
+	// ErrInvalidDrawingFile indicates a .drawing.json file failed ViewSchema validation.
+	ErrInvalidDrawingFile = errors.New("app: invalid drawing file")
 )
 
-var pureAssetSHA256Pattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var (
+	pureAssetSHA256Pattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	safeImportExtPattern   = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
+)
 
 // ImportFileRequest selects one offline file to import under a vault parent node.
 type ImportFileRequest struct {
-	FilePath string  `json:"file_path"`
-	ParentID *string `json:"parent_id,omitempty"`
-	Title    string  `json:"title,omitempty"`
+	FilePath       string  `json:"file_path"`
+	ParentID       *string `json:"parent_id,omitempty"`
+	Title          string  `json:"title,omitempty"`
+	PreserveFormat *bool   `json:"preserve_format,omitempty"`
+}
+
+// preserveFormat reports whether the file should be stored as its native
+// document type (default) instead of converting to KDoc.
+func (r ImportFileRequest) preserveFormat() bool {
+	return r.PreserveFormat == nil || *r.PreserveFormat
 }
 
 // ImportWarningInfo is the IPC/JSON-facing structured import degradation warning.
@@ -121,11 +133,11 @@ func (s *importState) storeDrawing(in vault.DrawingInput) (*vault.DrawingSnapsho
 	return snap, nil
 }
 
-// ImportFile imports a local .docx, .md, or .dfpkg file into the active vault.
-// Documents are validated as formal KDoc V1, embedded images are stored
-// content-addressed in assets/ with pure sha256 AST assetIds, and drawingBlock
-// AST nodes from .dfpkg are preserved verbatim while snapshots are cached for
-// read-only preview and later re-export.
+// ImportFile imports a local file into the active vault. By default
+// (preserve_format=true) .md becomes a native markdown Node, valid
+// .drawing.json becomes a drawing Node, and .pdf/.docx/.pptx/other safe files
+// create streamed blob-backed file Nodes. preserve_format=false keeps the
+// legacy convert-to-KDoc path for .md/.docx (.dfpkg always imports as a package).
 func (a *App) ImportFile(ctx context.Context, req ImportFileRequest) (*ImportResult, error) {
 	v, err := a.requireVault()
 	if err != nil {
@@ -134,10 +146,6 @@ func (a *App) ImportFile(ctx context.Context, req ImportFileRequest) (*ImportRes
 	filePath := strings.TrimSpace(req.FilePath)
 	if filePath == "" {
 		return nil, ErrImportFileRequired
-	}
-	raw, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("app: read import file: %w", err)
 	}
 	if req.ParentID != nil {
 		trimmed := strings.TrimSpace(*req.ParentID)
@@ -148,46 +156,228 @@ func (a *App) ImportFile(ctx context.Context, req ImportFileRequest) (*ImportRes
 		}
 	}
 	base := filepath.Base(filePath)
+	lowerBase := strings.ToLower(base)
 	ext := strings.ToLower(filepath.Ext(base))
+
+	// DFPKG is a multi-node package format and always uses the package importer.
+	if ext == ".dfpkg" {
+		raw, err := os.ReadFile(filePath)
+		if err != nil {
+			return nil, fmt.Errorf("app: read import file: %w", err)
+		}
+		return a.importDFPKG(ctx, v, base, raw, req)
+	}
+	if req.preserveFormat() {
+		switch {
+		case ext == ".md" || ext == ".markdown":
+			return a.importPreservedMarkdown(ctx, v, filePath, base, req)
+		case strings.HasSuffix(lowerBase, ".drawing.json"):
+			return a.importPreservedDrawing(ctx, v, filePath, base, req)
+		default:
+			return a.importPreservedFile(ctx, v, filePath, base, ext, req)
+		}
+	}
+	raw, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("app: read import file: %w", err)
+	}
 	switch ext {
 	case ".md", ".markdown":
 		return a.importMarkdown(ctx, v, filePath, base, raw, req)
 	case ".docx":
 		return a.importDocx(ctx, v, base, raw, req)
-	case ".dfpkg":
-		return a.importDFPKG(ctx, v, base, raw, req)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedImportFormat, ext)
 	}
 }
 
-func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base string, raw []byte, req ImportFileRequest) (*ImportResult, error) {
+func (a *App) importPreservedMarkdown(ctx context.Context, v *vault.Vault, filePath, base string, req ImportFileRequest) (*ImportResult, error) {
+	raw, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("app: read import file: %w", err)
+	}
+	rec, err := v.StoreBlobAsset(ctx, base, "text/markdown", raw)
+	if err != nil {
+		return nil, err
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		for _, sec := range vault.ParseMarkdownSections(raw) {
+			if sec.Level > 0 && strings.TrimSpace(sec.Heading) != "" {
+				title = sec.Heading
+				break
+			}
+		}
+	}
+	if title == "" {
+		title = transfer.TitleFromFilename(base)
+	}
+	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindDocument,
+		DocType:  vault.DocTypeMarkdown,
+		Title:    title,
+		ParentID: req.ParentID,
+		Blob: &vault.NodeBlob{
+			AssetID:  rec.SHA256,
+			Filename: base,
+			MimeType: rec.MediaType,
+			ByteSize: rec.ByteSize,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &ImportResult{
+		Format:       "md",
+		Title:        node.Title,
+		RootNodeID:   node.ID,
+		RootNodeIDs:  []string{node.ID},
+		NodeIDs:      []string{node.ID},
+		SourceSHA256: rec.SHA256,
+		ByteSize:     rec.ByteSize,
+		Assets:       []vault.AssetRecord{*rec},
+	}, nil
+}
+
+func drawingFileTitle(base string) string {
+	lower := strings.ToLower(base)
+	if strings.HasSuffix(lower, ".drawing.json") {
+		stem := strings.TrimSpace(base[:len(base)-len(".drawing.json")])
+		if stem != "" {
+			return stem
+		}
+	}
+	return transfer.TitleFromFilename(base)
+}
+
+func (a *App) importPreservedDrawing(ctx context.Context, v *vault.Vault, filePath, base string, req ImportFileRequest) (*ImportResult, error) {
+	raw, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("app: read import file: %w", err)
+	}
+	if _, err := transfer.ValidateDrawingSchema(string(raw)); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidDrawingFile, err)
+	}
+	rec, err := v.StoreBlobAsset(ctx, base, "application/vnd.drawing-board.view+json", raw)
+	if err != nil {
+		return nil, err
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = drawingFileTitle(base)
+	}
+	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindDocument,
+		DocType:  vault.DocTypeDrawing,
+		Title:    title,
+		ParentID: req.ParentID,
+		Blob: &vault.NodeBlob{
+			AssetID:  rec.SHA256,
+			Filename: base,
+			MimeType: rec.MediaType,
+			ByteSize: rec.ByteSize,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &ImportResult{
+		Format:       "drawing",
+		Title:        node.Title,
+		RootNodeID:   node.ID,
+		RootNodeIDs:  []string{node.ID},
+		NodeIDs:      []string{node.ID},
+		SourceSHA256: rec.SHA256,
+		ByteSize:     rec.ByteSize,
+		Assets:       []vault.AssetRecord{*rec},
+	}, nil
+}
+
+func (a *App) importPreservedFile(ctx context.Context, v *vault.Vault, filePath, base, ext string, req ImportFileRequest) (*ImportResult, error) {
+	cleanExt := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
+	if cleanExt == "" || !safeImportExtPattern.MatchString(cleanExt) {
+		return nil, fmt.Errorf("%w: %q", ErrUnsupportedImportFormat, ext)
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("app: read import file: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	if info, statErr := f.Stat(); statErr == nil && info.IsDir() {
+		return nil, fmt.Errorf("app: read import file: %q is a directory", filePath)
+	}
+	rec, err := v.StoreBlobAssetFromReader(ctx, base, "", f)
+	if err != nil {
+		return nil, err
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = transfer.TitleFromFilename(base)
+	}
+	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindDocument,
+		DocType:  vault.DocTypeFile,
+		Title:    title,
+		ParentID: req.ParentID,
+		Blob: &vault.NodeBlob{
+			AssetID:  rec.SHA256,
+			Filename: base,
+			MimeType: rec.MediaType,
+			ByteSize: rec.ByteSize,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &ImportResult{
+		Format:       cleanExt,
+		Title:        node.Title,
+		RootNodeID:   node.ID,
+		RootNodeIDs:  []string{node.ID},
+		NodeIDs:      []string{node.ID},
+		SourceSHA256: rec.SHA256,
+		ByteSize:     rec.ByteSize,
+		Assets:       []vault.AssetRecord{*rec},
+	}, nil
+}
+
+type convertedKDoc struct {
+	Body         map[string]any
+	Title        string
+	SourceSHA256 string
+	ByteSize     int64
+	State        *importState
+}
+
+func buildMarkdownKDoc(ctx context.Context, v *vault.Vault, filePath, base string, raw []byte, titleOverride string) (*convertedKDoc, error) {
 	opts := markdown.ParseOptions{FileName: base, EntryPath: base}
-	baseDir := filepath.Dir(filePath)
-	if baseDir != "" {
-		opts.ResolveLocalImage = func(rawDest string) (string, []byte, string, bool) {
-			cleanDest := strings.TrimSpace(rawDest)
-			if cleanDest == "" || strings.Contains(cleanDest, "://") {
-				return "", nil, "", false
+	if strings.TrimSpace(filePath) != "" {
+		baseDir := filepath.Dir(filePath)
+		if baseDir != "" {
+			opts.ResolveLocalImage = func(rawDest string) (string, []byte, string, bool) {
+				cleanDest := strings.TrimSpace(rawDest)
+				if cleanDest == "" || strings.Contains(cleanDest, "://") {
+					return "", nil, "", false
+				}
+				target := cleanDest
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(baseDir, filepath.FromSlash(cleanDest))
+				}
+				target = filepath.Clean(target)
+				info, err := os.Stat(target)
+				if err != nil || info.IsDir() || info.Size() <= 0 || info.Size() > vault.MaxAssetBytes {
+					return "", nil, "", false
+				}
+				data, err := os.ReadFile(target)
+				if err != nil {
+					return "", nil, "", false
+				}
+				mediaType, ok := transfer.SniffImportImageMediaType(data, target)
+				if !ok || !transfer.SupportedImportImageMediaTypes[mediaType] {
+					return "", nil, "", false
+				}
+				return filepath.ToSlash(target), data, mediaType, true
 			}
-			target := cleanDest
-			if !filepath.IsAbs(target) {
-				target = filepath.Join(baseDir, filepath.FromSlash(cleanDest))
-			}
-			target = filepath.Clean(target)
-			info, err := os.Stat(target)
-			if err != nil || info.IsDir() || info.Size() <= 0 || info.Size() > vault.MaxAssetBytes {
-				return "", nil, "", false
-			}
-			data, err := os.ReadFile(target)
-			if err != nil {
-				return "", nil, "", false
-			}
-			mediaType, ok := transfer.SniffImportImageMediaType(data, target)
-			if !ok || !transfer.SupportedImportImageMediaTypes[mediaType] {
-				return "", nil, "", false
-			}
-			return filepath.ToSlash(target), data, mediaType, true
 		}
 	}
 	parsed, err := markdown.Parse(raw, opts)
@@ -239,37 +429,23 @@ func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base
 		}
 	}
 
-	title := strings.TrimSpace(req.Title)
+	title := strings.TrimSpace(titleOverride)
 	if title == "" {
 		title = parsed.SuggestedTitle
 	}
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
-	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
-		Title:    title,
-		ParentID: req.ParentID,
-		Kdoc:     body,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &ImportResult{
-		Format:       "md",
-		Title:        node.Title,
-		RootNodeID:   node.ID,
-		RootNodeIDs:  []string{node.ID},
-		NodeIDs:      []string{node.ID},
+	return &convertedKDoc{
+		Body:         body,
+		Title:        title,
 		SourceSHA256: parsed.SourceSHA256,
 		ByteSize:     int64(parsed.ByteSize),
-		Warnings:     st.warnings,
-		Assets:       st.assets,
-		Drawings:     st.drawings,
+		State:        st,
 	}, nil
 }
 
-func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw []byte, req ImportFileRequest) (*ImportResult, error) {
+func buildDocxKDoc(ctx context.Context, v *vault.Vault, base string, raw []byte, titleOverride string) (*convertedKDoc, error) {
 	parsed, err := docx.Parse(raw, docx.ParseOptions{FileName: base})
 	if err != nil {
 		return nil, fmt.Errorf("app: parse docx: %w", err)
@@ -304,18 +480,60 @@ func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw [
 		return nil, fmt.Errorf("app: imported docx kdoc invalid: %w", err)
 	}
 
-	title := strings.TrimSpace(req.Title)
+	title := strings.TrimSpace(titleOverride)
 	if title == "" {
 		title = parsed.SuggestedTitle
 	}
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
+	return &convertedKDoc{
+		Body:         body,
+		Title:        title,
+		SourceSHA256: parsed.SourceSHA256,
+		ByteSize:     int64(parsed.ByteSize),
+		State:        st,
+	}, nil
+}
+
+func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base string, raw []byte, req ImportFileRequest) (*ImportResult, error) {
+	conv, err := buildMarkdownKDoc(ctx, v, filePath, base, raw, req.Title)
+	if err != nil {
+		return nil, err
+	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
 		Kind:     vault.NodeKindDocument,
-		Title:    title,
+		Title:    conv.Title,
 		ParentID: req.ParentID,
-		Kdoc:     body,
+		Kdoc:     conv.Body,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &ImportResult{
+		Format:       "md",
+		Title:        node.Title,
+		RootNodeID:   node.ID,
+		RootNodeIDs:  []string{node.ID},
+		NodeIDs:      []string{node.ID},
+		SourceSHA256: conv.SourceSHA256,
+		ByteSize:     conv.ByteSize,
+		Warnings:     conv.State.warnings,
+		Assets:       conv.State.assets,
+		Drawings:     conv.State.drawings,
+	}, nil
+}
+
+func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw []byte, req ImportFileRequest) (*ImportResult, error) {
+	conv, err := buildDocxKDoc(ctx, v, base, raw, req.Title)
+	if err != nil {
+		return nil, err
+	}
+	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindDocument,
+		Title:    conv.Title,
+		ParentID: req.ParentID,
+		Kdoc:     conv.Body,
 	})
 	if err != nil {
 		return nil, err
@@ -326,11 +544,11 @@ func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw [
 		RootNodeID:   node.ID,
 		RootNodeIDs:  []string{node.ID},
 		NodeIDs:      []string{node.ID},
-		SourceSHA256: parsed.SourceSHA256,
-		ByteSize:     int64(parsed.ByteSize),
-		Warnings:     st.warnings,
-		Assets:       st.assets,
-		Drawings:     st.drawings,
+		SourceSHA256: conv.SourceSHA256,
+		ByteSize:     conv.ByteSize,
+		Warnings:     conv.State.warnings,
+		Assets:       conv.State.assets,
+		Drawings:     conv.State.drawings,
 	}, nil
 }
 

@@ -166,9 +166,11 @@ func (st *ShellState) ImportFromInput() {
 		st.setStatus("Enter an import file path first")
 		return
 	}
-	if _, err := st.ImportFile(context.Background(), app.ImportFileRequest{FilePath: filePath}); err == nil {
+	preserve := !st.ImportConvertToKDoc.Peek()
+	if _, err := st.ImportFile(context.Background(), app.ImportFileRequest{FilePath: filePath, PreserveFormat: &preserve}); err == nil {
 		st.publish(func() {
 			st.ImportFilePath.Set("")
+			st.ImportConvertToKDoc.Set(false)
 			st.ImportDialogOpen.Set(false)
 		})
 	}

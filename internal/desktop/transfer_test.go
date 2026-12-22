@@ -54,6 +54,7 @@ func TestShellImportExportTypstGuidanceAndDrawingPreview(t *testing.T) {
 	if err := os.WriteFile(mdPath, []byte("# Shell Imported\n\n![Pic](pic.png)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	state.ImportConvertToKDoc.Set(true)
 	state.ImportFilePath.Set(mdPath)
 	state.ImportFromInput()
 	if state.ImportFilePath.Peek() != "" || state.ImportDialogOpen.Peek() {

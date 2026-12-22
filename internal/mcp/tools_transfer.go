@@ -29,10 +29,15 @@ func (ct *coreTools) docImport(ctx context.Context, args map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
+	preserveFormat, err := optionalBool(args, "preserve_format", true)
+	if err != nil {
+		return nil, err
+	}
 	res, err := ct.app.ImportFile(ctx, app.ImportFileRequest{
-		FilePath: filePath,
-		ParentID: parentID,
-		Title:    title,
+		FilePath:       filePath,
+		ParentID:       parentID,
+		Title:          title,
+		PreserveFormat: &preserveFormat,
 	})
 	if err != nil {
 		return nil, mapAppError(err)
@@ -120,11 +125,12 @@ func (ct *coreTools) docExport(ctx context.Context, args map[string]any) (any, e
 func toolDocImportDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolDocImport,
-		Description: "Import an offline .docx, .md/.markdown, or .dfpkg file into the active vault. Embedded images are stored content-addressed under assets/ with pure sha256 assetIds, documentLink marks are remapped, and .dfpkg drawingBlock AST nodes are preserved verbatim with their static snapshots cached.",
+		Description: "Import an offline file into the active vault. By default (preserve_format=true) .md creates a markdown node, valid .drawing.json creates a drawing node, and .pdf/.docx/.pptx/other safe files create blob-backed file nodes. With preserve_format=false, .md/.docx are converted to KDoc. .dfpkg packages always remap documents, assets, links, and preserve drawingBlock AST nodes with cached snapshots.",
 		InputSchema: objSchema(map[string]any{
-			"file_path": stringProp("Absolute or relative path to the .docx, .md, or .dfpkg file."),
-			"parent_id": map[string]any{"type": []string{"string", "null"}, "description": "Optional parent folder/node id (null/empty for vault root)."},
-			"title":     stringProp("Optional title override for the imported document."),
+			"file_path":       stringProp("Absolute or relative path to the file to import."),
+			"parent_id":       map[string]any{"type": []string{"string", "null"}, "description": "Optional parent folder/node id (null/empty for vault root)."},
+			"title":           stringProp("Optional title override for the imported document."),
+			"preserve_format": map[string]any{"type": "boolean", "default": true, "description": "Store the file in its native format as a first-class node (default true). Set false to convert .md/.docx to KDoc."},
 		}, "file_path"),
 	}
 }

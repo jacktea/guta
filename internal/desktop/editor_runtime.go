@@ -59,6 +59,7 @@ type ActiveNodePayload struct {
 	Rev                int64                   `json:"rev"`
 	ContentHash        string                  `json:"content_hash"`
 	Kdoc               map[string]any          `json:"kdoc,omitempty"`
+	FileCard           *FileCardInfo           `json:"file_card,omitempty"`
 	Payload            map[string]any          `json:"payload,omitempty"`
 	FocusTitle         bool                    `json:"focus_title,omitempty"`
 	Replace            *ReplaceDocumentOptions `json:"replace,omitempty"`

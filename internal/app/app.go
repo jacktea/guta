@@ -55,6 +55,13 @@ type App struct {
 	settingsMu      sync.RWMutex
 	exportSettings  ExportSettings
 	mermaidRenderer exportMermaidRenderer
+
+	extMu          sync.Mutex
+	extManager     *externalEditManager
+	extOpenerMu    sync.RWMutex
+	extOpener      func(string) error
+	extListenersMu sync.Mutex
+	extListeners   []func(ExternalEditSession)
 }
 
 // New creates an App with no active vault. The default secret store is in-memory;
@@ -94,6 +101,7 @@ func (a *App) persistActiveVault(root string) {
 // CreateVault creates a new vault at root and makes it the single active vault,
 // closing any previously active vault.
 func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
+	a.closeExternalEdit()
 	v, err := vault.CreateVault(ctx, root, opts...)
 	if err != nil {
 		return nil, err
@@ -111,6 +119,7 @@ func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option
 
 // OpenVault opens an existing vault and makes it the single active vault.
 func (a *App) OpenVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
+	a.closeExternalEdit()
 	v, err := vault.OpenVault(ctx, root, opts...)
 	if err != nil {
 		return nil, err
@@ -143,6 +152,7 @@ func (a *App) swapActive(next *vault.Vault) *vault.Vault {
 
 // Close closes the active vault and clears the workspace.
 func (a *App) Close() error {
+	a.closeExternalEdit()
 	a.mu.Lock()
 	old := a.active
 	a.active = nil
