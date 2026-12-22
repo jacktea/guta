@@ -1660,6 +1660,7 @@ func (st *ShellState) syncRenamedTab(docID, title string, rev int64) {
 		}
 		isActive = st.activeTabID == rec.ID
 	}
+	rt := st.editorRuntime
 	st.tabMu.Unlock()
 	if changed {
 		st.publishTabs()
@@ -1675,6 +1676,19 @@ func (st *ShellState) syncRenamedTab(docID, title string, rev int64) {
 				if st.DocTitleInput.Peek() != title {
 					st.DocTitleInput.Set(title)
 				}
+			})
+		}
+		if tr, ok := rt.(TitleUpdateRuntime); ok {
+			st.dispatchTabAction(func() {
+				st.tabMu.Lock()
+				cur := st.activeTabCopyLocked()
+				st.tabMu.Unlock()
+				if cur == nil || cur.DocID != docID || cur.Title != title {
+					return
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				_ = tr.UpdateTitle(ctx, title)
 			})
 		}
 	}

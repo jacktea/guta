@@ -366,3 +366,44 @@ func TestHostBridgeMethodsAreMyGoIPCBindable(t *testing.T) {
 		mygo.Bind(bridge)
 	})
 }
+
+type titleSpyRuntime struct {
+	*fakeEditorRuntime
+	titleCh chan string
+}
+
+func (r *titleSpyRuntime) UpdateTitle(_ context.Context, title string) error {
+	r.titleCh <- title
+	return nil
+}
+
+func TestRenameNodeSyncsActiveTitleToRuntime(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	rt := &titleSpyRuntime{
+		fakeEditorRuntime: &fakeEditorRuntime{},
+		titleCh:           make(chan string, 4),
+	}
+	state.SetEditorRuntime(rt)
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	doc, err := state.CreateDocument(ctx, "", "Original Title", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	if _, err := state.OpenTab(ctx, doc.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+	if _, err := state.RenameNode(ctx, doc.ID, "Renamed From Tree"); err != nil {
+		t.Fatalf("RenameNode: %v", err)
+	}
+	select {
+	case got := <-rt.titleCh:
+		if got != "Renamed From Tree" {
+			t.Fatalf("UpdateTitle got %q, want %q", got, "Renamed From Tree")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for UpdateTitle sync")
+	}
+}

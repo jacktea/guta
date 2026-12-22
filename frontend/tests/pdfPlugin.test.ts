@@ -299,6 +299,32 @@ test("pdf plugin registration, resources and configuration match host contract",
   assert.equal(features.documentInfo, true);
   assert.equal(features.zoom, true);
   assert.equal(features.rotation, true);
+  const layout = config.layout as Record<string, unknown>;
+  assert.equal(layout.header, false);
+  const toolbar = config.toolbar as Record<string, unknown>;
+  assert.equal(toolbar.openFile, false);
+  assert.equal(toolbar.modeSwitcher, false);
+  assert.equal(toolbar.themeToggle, false);
+  assert.equal(toolbar.saveExport, false);
+  const layoutMode = config.layoutMode as {
+    layout: string;
+    header?: { visible?: boolean; modes?: string[]; buttons?: string[] };
+    modes?: { preview?: { toolbar?: Array<{ key?: string; children?: Array<{ key?: string }> }> } };
+  };
+  assert.equal(layoutMode.layout, "full");
+  assert.equal(layoutMode.header?.visible, false);
+  assert.deepEqual(layoutMode.header?.modes, ["preview"]);
+  assert.deepEqual(layoutMode.header?.buttons, []);
+  const previewKeys = (layoutMode.modes?.preview?.toolbar ?? []).flatMap((item) =>
+    item.children ? item.children.map((c) => c.key) : [item.key],
+  );
+  assert.ok(previewKeys.includes("sidebar"));
+  assert.ok(previewKeys.includes("zoomControls"));
+  assert.ok(previewKeys.includes("annotations"));
+  assert.ok(previewKeys.includes("info"));
+  assert.equal(previewKeys.includes("openLocal"), false);
+  assert.equal(previewKeys.includes("openRemote"), false);
+  assert.equal(previewKeys.includes("fullScreen"), false);
   assert.deepEqual(config.ignoredShortcuts, [...host.shortcuts]);
   assert.equal(JSON.stringify(config).includes("pdf_tools_bg.wasm"), false);
   (config.onHostShortcut as (s: string, e: KeyboardEvent) => void)("Mod-s", {} as KeyboardEvent);
@@ -763,6 +789,79 @@ test("pdf plugin explicit export annotated PDF action sends bytes through HostBr
   assert.equal(annotationsConfig.autoSave, false);
   const features = config.features as Record<string, unknown>;
   assert.equal(features.dragAndDrop, false);
+  instance.unmount();
+  container.remove();
+});
+
+test("pdf plugin constrains viewer host height so virtual scrolling stays active", async () => {
+  const fake = createFakeViewer();
+  const plugin = createPdfPlugin({
+    loadModule: async () => ({}) as PdfViewerModuleLike,
+    createViewer: () => fake.el,
+  });
+  const { host } = createHost();
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const instance = await plugin.mount(container as unknown as HTMLElement, host);
+  const root = container.querySelector(".gota-pdf-plugin") as unknown as HTMLElement;
+  const viewerHost = container.querySelector(".gota-pdf-viewer-host") as unknown as HTMLElement;
+  assert.ok(root);
+  assert.ok(viewerHost);
+  assert.equal(root.style.height, "100%");
+  assert.equal(root.style.minHeight, "0");
+  assert.equal(root.style.overflow, "hidden");
+  assert.equal(viewerHost.style.minHeight, "0");
+  assert.equal(viewerHost.style.overflow, "hidden");
+  assert.equal(viewerHost.style.flex, "1 1 0%");
+  assert.equal(fake.el.style?.getPropertyValue?.("--pv-header-height"), "0px");
+  instance.unmount();
+  container.remove();
+});
+
+test("pdf plugin supports inline title editing and external updateTitle sync", async () => {
+  const fake = createFakeViewer();
+  const plugin = createPdfPlugin({
+    loadModule: async () => ({}) as PdfViewerModuleLike,
+    createViewer: () => fake.el,
+  });
+  const renamed: Array<{ docId: string; title: string }> = [];
+  const { host } = createHost();
+  host.renameNode = async (docId: string, title: string) => {
+    renamed.push({ docId, title });
+  };
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const instance = await plugin.mount(container as unknown as HTMLElement, host);
+  await instance.load({
+    has_document: true,
+    tab_id: "tab-pdf-title",
+    doc_id: "doc-pdf-title",
+    title: "原始 PDF 标题",
+    filename: "paper.pdf",
+    doc_type: "file",
+    mime_type: "application/pdf",
+    blob_asset_id: "a".repeat(64),
+    asset_ready: true,
+    view_mode: "view",
+    scroll_top: 0,
+    rev: 1,
+    content_hash: "h1",
+  });
+  const titleInput = container.querySelector(
+    "[data-testid='pdf-title-input']",
+  ) as unknown as HTMLInputElement;
+  assert.ok(titleInput);
+  assert.equal(titleInput.value, "原始 PDF 标题");
+
+  titleInput.value = "改名后的 PDF";
+  titleInput.dispatchEvent(
+    new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event,
+  );
+  assert.deepEqual(renamed, [{ docId: "doc-pdf-title", title: "改名后的 PDF" }]);
+
+  (instance as { updateTitle?: (title: string) => void }).updateTitle?.("左侧树改名 PDF");
+  assert.equal(titleInput.value, "左侧树改名 PDF");
+
   instance.unmount();
   container.remove();
 });

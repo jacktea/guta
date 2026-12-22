@@ -108,6 +108,7 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
           allowLoopbackHttp: false,
           previewHost,
           locale: "zh",
+          theme: "auto",
           className: "gota-conflict-diff",
         })
       : conflictMerge?.kind === "metadata"
@@ -147,6 +148,7 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
                 allowLoopbackHttp: false,
                 previewHost,
                 locale: "zh",
+                theme: "auto",
                 className: "gota-proposal-diff",
               }),
             )

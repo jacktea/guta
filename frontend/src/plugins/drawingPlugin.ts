@@ -13,8 +13,10 @@ import type {
 } from "./types.ts";
 import {
   buildDesignerConfig,
+  normalizeDrawingSchema,
   parseDrawingSchemaJson,
   prepareDrawingBundle,
+  STANDALONE_DESIGNER_CHROME_CSS,
   type DrawingDesignerElementLike,
   type DrawingDesignerModuleLike,
 } from "./drawingShared.ts";
@@ -126,13 +128,12 @@ async function mountDrawingPlugin(
   toolbar.style.borderBottom = "1px solid var(--gota-border, #e4e4e4)";
   toolbar.style.flex = "0 0 auto";
 
-  const titleEl = doc.createElement("strong");
-  titleEl.className = "gota-drawing-title";
-  titleEl.style.flex = "1";
-  titleEl.style.minWidth = "0";
-  titleEl.style.overflow = "hidden";
-  titleEl.style.textOverflow = "ellipsis";
-  titleEl.style.whiteSpace = "nowrap";
+  const titleInput = doc.createElement("input");
+  titleInput.type = "text";
+  titleInput.className = "gota-drawing-title gota-drawing-title-input";
+  titleInput.setAttribute("data-testid", "drawing-title-input");
+  titleInput.setAttribute("aria-label", "画板标题");
+  titleInput.placeholder = "未命名";
 
   const statusEl = doc.createElement("span");
   statusEl.className = "gota-drawing-status";
@@ -148,7 +149,7 @@ async function mountDrawingPlugin(
   saveBtn.addEventListener("click", () => {
     void saveNow();
   });
-  toolbar.append(titleEl, statusEl, saveBtn);
+  toolbar.append(titleInput, statusEl, saveBtn);
 
   const stage = doc.createElement("div");
   stage.className = "gota-drawing-stage";
@@ -164,15 +165,114 @@ async function mountDrawingPlugin(
   let payload: ActiveNodePayload | null = null;
   let mod: DrawingDesignerModuleLike | null = null;
   let designer: DrawingDesignerElementLike | null = null;
+  let shadowObserver: MutationObserver | null = null;
+  let latestSchema: Record<string, unknown> | null = null;
+  let lastSavedSchemaJson: string | null = null;
+  let lastFlushedSchemaJson: string | null = null;
+  let lastFlushEditSeq = 0;
   let dirty = false;
   let editSeq = 0;
   let currentRev = 0;
   let currentTitle = "";
+  let lastAppliedTitle = "";
+  let titleTimer: ReturnType<typeof setTimeout> | null = null;
   let saving = false;
   let conflictResult: { conflict_id: string; action: string } | null = null;
 
   const setStatus = (text: string) => {
     statusEl.textContent = text;
+  };
+
+  const clearTitleTimer = () => {
+    if (titleTimer !== null) {
+      clearTimeout(titleTimer);
+      titleTimer = null;
+    }
+  };
+
+  const applyTitleFromHost = (nextTitle: string, force = false) => {
+    currentTitle = nextTitle;
+    lastAppliedTitle = nextTitle;
+    if (payload) {
+      payload = { ...payload, title: nextTitle };
+    }
+    if (force || doc.activeElement !== titleInput) {
+      titleInput.value = nextTitle;
+    }
+  };
+
+  const commitTitleRename = (rawTitle: string) => {
+    clearTitleTimer();
+    const docId = payload?.doc_id ?? "";
+    if (!docId) return;
+    const trimmed = rawTitle.trim();
+    if (!trimmed) {
+      titleInput.value = lastAppliedTitle;
+      return;
+    }
+    if (trimmed === lastAppliedTitle) return;
+    lastAppliedTitle = trimmed;
+    currentTitle = trimmed;
+    if (payload) {
+      payload = { ...payload, title: trimmed };
+    }
+    if (host.renameNode) {
+      void host.renameNode(docId, trimmed).catch(() => {
+        // Host bridge may be unavailable in standalone preview.
+      });
+    } else {
+      void host.bridgeCall("HostBridge.RenameNode", docId, trimmed).catch(() => {
+        // Host bridge may be unavailable in standalone preview.
+      });
+    }
+  };
+
+  titleInput.addEventListener("input", () => {
+    clearTitleTimer();
+    const trimmed = titleInput.value.trim();
+    if (!trimmed || trimmed === lastAppliedTitle) return;
+    const docId = payload?.doc_id ?? "";
+    if (!docId) return;
+    titleTimer = setTimeout(() => {
+      titleTimer = null;
+      if ((payload?.doc_id ?? "") !== docId) return;
+      commitTitleRename(titleInput.value);
+    }, 250);
+  });
+  titleInput.addEventListener("blur", () => {
+    commitTitleRename(titleInput.value);
+  });
+  titleInput.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (ev.isComposing) return;
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      commitTitleRename(titleInput.value);
+      titleInput.blur();
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      clearTitleTimer();
+      titleInput.value = lastAppliedTitle;
+      titleInput.blur();
+    }
+  });
+
+  const safeSchemaJson = (schema: Record<string, unknown> | null): string | null => {
+    if (!schema) return null;
+    try {
+      return JSON.stringify(schema);
+    } catch {
+      return null;
+    }
+  };
+
+  const injectStandaloneChromeStyle = (el: DrawingDesignerElementLike) => {
+    const shadow = el.shadowRoot;
+    if (!shadow) return;
+    if (shadow.querySelector?.('style[data-gota-drawing-standalone="1"]')) return;
+    const style = doc.createElement("style");
+    style.setAttribute("data-gota-drawing-standalone", "1");
+    style.textContent = STANDALONE_DESIGNER_CHROME_CSS;
+    shadow.appendChild(style);
   };
 
   const markDirty = () => {
@@ -185,13 +285,27 @@ async function mountDrawingPlugin(
   };
 
   const syncDesignerDirty = (): boolean => {
-    if (designer?.hasUnsavedChanges === true && !dirty) {
+    if (dirty) return true;
+    if (designer?.hasUnsavedChanges === true) {
+      const currentJson = safeSchemaJson(latestSchema);
+      if (
+        lastSavedSchemaJson !== null &&
+        currentJson !== null &&
+        currentJson === lastSavedSchemaJson
+      ) {
+        return false;
+      }
       markDirty();
+      return true;
     }
-    return dirty;
+    return false;
   };
 
   const cleanupDesigner = () => {
+    if (shadowObserver) {
+      shadowObserver.disconnect();
+      shadowObserver = null;
+    }
     if (designer) {
       try {
         designer.remove?.();
@@ -200,22 +314,31 @@ async function mountDrawingPlugin(
       }
       designer = null;
     }
+    latestSchema = null;
+    lastSavedSchemaJson = null;
+    lastFlushedSchemaJson = null;
+    lastFlushEditSeq = 0;
     stage.innerHTML = "";
   };
 
   const saveNow = async () => {
     if (saving) return;
     saving = true;
+    saveBtn.disabled = true;
+    setStatus("保存中…");
     try {
-      const res = await host.bridgeCall<{ saved?: boolean }>(
+      const res = await host.bridgeCall<{ saved?: boolean; dirty?: boolean }>(
         "HostBridge.FlushActiveDocument",
       );
-      if (res?.saved) {
+      if (res?.saved || !dirty) {
         setStatus("已保存");
+      } else {
+        setStatus("未保存");
       }
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "保存失败");
     } finally {
+      saveBtn.disabled = false;
       saving = false;
     }
   };
@@ -427,13 +550,13 @@ async function mountDrawingPlugin(
   };
 
   const load = async (next: ActiveNodePayload) => {
+    clearTitleTimer();
     payload = next;
     currentRev = Number.isFinite(next.rev) ? next.rev : 0;
-    currentTitle = next.title ?? "";
+    applyTitleFromHost(next.title ?? "", true);
     dirty = false;
     editSeq = 0;
     conflictResult = null;
-    titleEl.textContent = currentTitle || "Drawing";
     root.style.height = "100%";
     if (next.view_mode === "conflict" || next.view_mode === "diff" || next.conflict_merge) {
       await renderConflictView(next as unknown as ConflictPayload);
@@ -444,19 +567,26 @@ async function mountDrawingPlugin(
     mod = await deps.loadDesigner();
     mod.defineDrawingBoardDesigner?.();
     const loaded = await loadDesignerSchema(next);
-    const initialSchema = loaded ?? mod.createEmptyViewSchema();
+    const initialSchema = normalizeDrawingSchema(loaded, mod);
+    latestSchema = initialSchema;
+    lastSavedSchemaJson = safeSchemaJson(initialSchema);
 
     const el = deps.createDesignerElement(doc);
     if (el.style) {
       el.style.display = "block";
       el.style.width = "100%";
       el.style.height = "100%";
+      el.style.setProperty?.("--drawing-board-designer-border-radius", "0px");
+      el.style.setProperty?.("--drawing-board-designer-border-color", "transparent");
     }
     el.modelElements = [];
     el.viewSchema = initialSchema;
     el.config = buildDesignerConfig(host.themeMode, host.locale);
     el.addEventListener?.("schema-change", (event: Event) => {
       const detail = (event as CustomEvent<{ schema?: Record<string, unknown>; reason?: string }>).detail;
+      if (detail?.schema && typeof detail.schema === "object") {
+        latestSchema = detail.schema;
+      }
       if (detail?.reason !== "revert" && detail?.reason !== "schema-migration") {
         markDirty();
       }
@@ -465,7 +595,14 @@ async function mountDrawingPlugin(
       const detail = (event as CustomEvent<{ hasUnsavedChanges?: boolean }>).detail;
       if (typeof detail?.hasUnsavedChanges === "boolean") {
         if (detail.hasUnsavedChanges && !dirty) {
-          markDirty();
+          const currentJson = safeSchemaJson(latestSchema);
+          if (
+            lastSavedSchemaJson === null ||
+            currentJson === null ||
+            currentJson !== lastSavedSchemaJson
+          ) {
+            markDirty();
+          }
         } else if (!detail.hasUnsavedChanges) {
           dirty = false;
           setStatus("");
@@ -474,11 +611,19 @@ async function mountDrawingPlugin(
     });
     stage.appendChild(el as unknown as Node);
     designer = el;
+    injectStandaloneChromeStyle(el);
+    if (typeof MutationObserver === "function" && el.shadowRoot) {
+      shadowObserver = new MutationObserver(() => {
+        injectStandaloneChromeStyle(el);
+      });
+      shadowObserver.observe(el.shadowRoot, { childList: true, subtree: true });
+    }
     try {
       await el.updateComplete;
     } catch {
       // custom element may not expose updateComplete in lightweight hosts
     }
+    injectStandaloneChromeStyle(el);
     setStatus("");
   };
 
@@ -502,9 +647,22 @@ async function mountDrawingPlugin(
     },
     async flush(): Promise<PluginDirtyPayload | null> {
       if (!syncDesignerDirty() || !designer || !mod) return null;
-      const bundle = await prepareDrawingBundle(designer, mod, {
+      const rawSchema =
+        latestSchema ?? designer.viewSchema ?? mod.createEmptyViewSchema();
+      const bundleTarget: DrawingDesignerElementLike = {
+        viewSchema: rawSchema,
+        toSvg:
+          typeof designer.toSvg === "function"
+            ? (opts) => designer!.toSvg!(opts)
+            : undefined,
+      };
+      const flushSeq = editSeq;
+      const flushedRawJson = safeSchemaJson(rawSchema);
+      const bundle = await prepareDrawingBundle(bundleTarget, mod, {
         title: currentTitle,
       });
+      lastFlushEditSeq = flushSeq;
+      lastFlushedSchemaJson = flushedRawJson ?? bundle.drawing_bundle.schema_json;
       return bundle;
     },
     ackSaved(ack: SaveAckPayload) {
@@ -514,6 +672,9 @@ async function mountDrawingPlugin(
       if (Number.isFinite(ack.rev)) currentRev = ack.rev;
       if (ack.edit_seq >= editSeq) {
         dirty = false;
+        if (lastFlushedSchemaJson !== null && ack.edit_seq >= lastFlushEditSeq) {
+          lastSavedSchemaJson = lastFlushedSchemaJson;
+        }
         setStatus("已保存");
       } else {
         dirty = true;
@@ -570,9 +731,11 @@ async function mountDrawingPlugin(
         return true;
       }
       payload = next;
-      currentTitle = next.title ?? currentTitle;
-      titleEl.textContent = currentTitle || "Drawing";
+      applyTitleFromHost(next.title ?? currentTitle);
       return true;
+    },
+    updateTitle(title: string) {
+      applyTitleFromHost(title);
     },
     refreshHostDocument(next: ActiveNodePayload) {
       if (!next || !next.has_document) return false;
@@ -581,6 +744,7 @@ async function mountDrawingPlugin(
       return true;
     },
     unmount() {
+      clearTitleTimer();
       root.removeEventListener("keydown", onKeyDown, true);
       cleanupDesigner();
       root.remove();

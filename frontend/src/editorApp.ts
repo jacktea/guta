@@ -277,6 +277,11 @@ export function App() {
     activePluginKeyRef.current = "";
     const oldDocId = mountedDocIdRef.current;
     mountedDocIdRef.current = "";
+    const containerEl = pluginContainerRef.current;
+    if (containerEl) {
+      containerEl.removeAttribute("data-plugin-id");
+      containerEl.removeAttribute("data-doc-type");
+    }
     if (old) {
       try {
         const viewState = old.getViewState?.();
@@ -333,6 +338,9 @@ export function App() {
       "data-doc-type",
       payload?.doc_type ?? plugin.id,
     );
+    // Commit data-plugin-id on .gota-editor-host before instance.load() so
+    // viewport-constrained plugins (e.g. pdf-viewer) measure a bounded height.
+    forceRender();
     const latest = activePayloadRef.current;
     if (latest && latest.has_document) {
       activePluginKeyRef.current = matchDocumentPlugin(descriptorFromPayload(latest)).id;
@@ -572,6 +580,12 @@ export function App() {
         return activeInstanceRef.current?.focusTitle?.(selectAll) ?? false;
       },
       updateTitle(title: string): void {
+        if (activePayloadRef.current) {
+          activePayloadRef.current = {
+            ...activePayloadRef.current,
+            title,
+          };
+        }
         activeInstanceRef.current?.updateTitle?.(title);
       },
       getSnapshot() {
@@ -834,8 +848,6 @@ export function App() {
       ref: pluginContainerRef,
       style: {
         display: showLazy ? "none" : "block",
-        width: "100%",
-        minHeight: "100%",
       },
     }),
   );

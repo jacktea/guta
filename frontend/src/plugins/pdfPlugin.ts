@@ -21,6 +21,7 @@ import type {
   ConflictPayload,
   DocumentPlugin,
   DocumentPluginInstance,
+  DocumentPluginInstanceWithHooks,
   PluginConflictResult,
   PluginDirtyPayload,
   PluginDirtySnapshot,
@@ -113,7 +114,59 @@ export function buildPdfViewerConfig(
       leftPanelVisible: true,
       rightPanelVisible: true,
       pageIndicator: true,
-      header: true,
+      header: false,
+    },
+    toolbar: {
+      openFile: false,
+      modeSwitcher: false,
+      themeToggle: false,
+      saveExport: false,
+      zoomControls: true,
+      scaleModeSelector: true,
+      rotateButton: true,
+    },
+    layoutMode: {
+      layout: "full",
+      pageIndicator: {
+        items: ["pageNo", "sep", "pageTotal"],
+      },
+      header: {
+        visible: false,
+        modes: ["preview"],
+        buttons: [],
+      },
+      modes: {
+        preview: {
+          toolbar: [
+            { key: "sidebar", pos: "left" },
+            {
+              pos: "center",
+              container: "segment",
+              children: [
+                { key: "select", pos: "center" },
+                { key: "pan", pos: "center" },
+              ],
+            },
+            { key: "zoomControls", pos: "center" },
+            {
+              pos: "center",
+              container: "segment",
+              children: [
+                { key: "fitPage", pos: "center" },
+                { key: "fitWidth", pos: "center" },
+                { key: "fitActual", pos: "center" },
+              ],
+            },
+            { key: "rotate", pos: "center" },
+            { key: "annotations", pos: "right" },
+            { key: "info", pos: "right" },
+          ],
+          features: {
+            annotation: false,
+            pageEditing: false,
+          },
+        },
+      },
     },
     ignoredShortcuts: [...(host.shortcuts ?? [])],
     onHostShortcut: (shortcut: string, event: KeyboardEvent) => {
@@ -256,12 +309,17 @@ async function mountPdfPlugin(
   root.style.width = "100%";
   root.style.height = "100%";
   root.style.minHeight = "0";
+  root.style.overflow = "hidden";
 
   const toolbar = doc.createElement("div");
   toolbar.className = "gota-pdf-toolbar";
   toolbar.setAttribute("data-testid", "pdf-toolbar");
-  const titleEl = doc.createElement("span");
-  titleEl.className = "gota-pdf-title";
+  const titleInput = doc.createElement("input");
+  titleInput.type = "text";
+  titleInput.className = "gota-pdf-title gota-pdf-title-input";
+  titleInput.setAttribute("data-testid", "pdf-title-input");
+  titleInput.setAttribute("aria-label", "PDF 标题");
+  titleInput.placeholder = "未命名";
   const statusEl = doc.createElement("span");
   statusEl.className = "gota-pdf-status";
   statusEl.setAttribute("data-testid", "pdf-status");
@@ -270,7 +328,7 @@ async function mountPdfPlugin(
   exportBtn.className = "gota-pdf-export";
   exportBtn.setAttribute("data-testid", "pdf-export-annotated");
   exportBtn.textContent = "导出带批注 PDF";
-  toolbar.append(titleEl, statusEl, exportBtn);
+  toolbar.append(titleInput, statusEl, exportBtn);
 
   const conflictPanel = doc.createElement("div");
   conflictPanel.className = "gota-pdf-conflict";
@@ -285,8 +343,9 @@ async function mountPdfPlugin(
 
   const viewerHost = doc.createElement("div");
   viewerHost.className = "gota-pdf-viewer-host";
-  viewerHost.style.flex = "1";
-  viewerHost.style.minHeight = "320px";
+  viewerHost.style.flex = "1 1 0%";
+  viewerHost.style.minHeight = "0";
+  viewerHost.style.overflow = "hidden";
   viewerHost.style.position = "relative";
 
   root.append(toolbar, conflictPanel, noticeEl, viewerHost);
@@ -311,6 +370,8 @@ async function mountPdfPlugin(
   let unsubscribeState: (() => void) | null = null;
   let themeMedia: MediaQueryList | null = null;
   let themeListener: ((ev: MediaQueryListEvent) => void) | null = null;
+  let lastAppliedTitle = "";
+  let titleTimer: ReturnType<typeof setTimeout> | null = null;
   const eventListeners: Array<{ type: string; listener: EventListener }> = [];
 
   const updateStatus = (text: string, isError = false) => {
@@ -320,10 +381,78 @@ async function mountPdfPlugin(
     else statusEl.removeAttribute("data-error");
   };
 
-  const updateTitle = (payload: ActiveNodePayload | null) => {
-    const name = payload?.filename || payload?.title || "PDF";
-    titleEl.textContent = name;
+  const clearTitleTimer = () => {
+    if (titleTimer !== null) {
+      clearTimer(titleTimer);
+      titleTimer = null;
+    }
   };
+
+  const applyTitleText = (name: string, force = false) => {
+    lastAppliedTitle = name;
+    if (force || doc.activeElement !== titleInput) {
+      titleInput.value = name;
+    }
+  };
+
+  const updateTitle = (payload: ActiveNodePayload | null, force = false) => {
+    const name = payload?.title || payload?.filename || "PDF";
+    applyTitleText(name, force);
+  };
+
+  const commitTitleRename = (rawTitle: string) => {
+    clearTitleTimer();
+    const docId = currentDocId;
+    if (!docId) return;
+    const trimmed = rawTitle.trim();
+    if (!trimmed) {
+      titleInput.value = lastAppliedTitle;
+      return;
+    }
+    if (trimmed === lastAppliedTitle) return;
+    lastAppliedTitle = trimmed;
+    if (currentPayload) {
+      currentPayload = { ...currentPayload, title: trimmed };
+    }
+    if (host.renameNode) {
+      void host.renameNode(docId, trimmed).catch(() => {
+        // Host bridge may be unavailable in standalone preview.
+      });
+    } else {
+      void host.bridgeCall("HostBridge.RenameNode", docId, trimmed).catch(() => {
+        // Host bridge may be unavailable in standalone preview.
+      });
+    }
+  };
+
+  titleInput.addEventListener("input", () => {
+    clearTitleTimer();
+    const trimmed = titleInput.value.trim();
+    if (!trimmed || trimmed === lastAppliedTitle) return;
+    const docId = currentDocId;
+    if (!docId) return;
+    titleTimer = setTimer(() => {
+      titleTimer = null;
+      if (currentDocId !== docId) return;
+      commitTitleRename(titleInput.value);
+    }, 250);
+  });
+  titleInput.addEventListener("blur", () => {
+    commitTitleRename(titleInput.value);
+  });
+  titleInput.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (ev.isComposing) return;
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      commitTitleRename(titleInput.value);
+      titleInput.blur();
+    } else if (ev.key === "Escape") {
+      ev.preventDefault();
+      clearTitleTimer();
+      titleInput.value = lastAppliedTitle;
+      titleInput.blur();
+    }
+  });
 
   const clearDebounce = () => {
     if (debounceTimer !== null) {
@@ -357,7 +486,7 @@ async function mountPdfPlugin(
     return null;
   };
 
-  let instance: DocumentPluginInstance;
+  let instance: DocumentPluginInstanceWithHooks;
 
   const scheduleDebouncedExport = () => {
     clearDebounce();
@@ -463,6 +592,7 @@ async function mountPdfPlugin(
         created.style.width = "100%";
         created.style.height = "100%";
         created.style.display = "block";
+        created.style.setProperty?.("--pv-header-height", "0px");
       }
       viewerHost.appendChild(created as unknown as Node);
       viewer = created;
@@ -775,7 +905,7 @@ async function mountPdfPlugin(
       conflictState = null;
       renderConflictPanel();
     }
-    updateTitle(payload);
+    updateTitle(payload, true);
     const showNoTextNotice = Boolean(payload.no_text_layer);
     noticeEl.hidden = !showNoTextNotice;
     if (showNoTextNotice) {
@@ -928,6 +1058,12 @@ async function mountPdfPlugin(
       applyTheme();
       setupThemeWatcher();
     },
+    updateTitle(title: string): void {
+      if (currentPayload) {
+        currentPayload = { ...currentPayload, title };
+      }
+      applyTitleText(title || currentPayload?.filename || "PDF");
+    },
     scrollToAnchor(anchor: string): boolean {
       const page = parsePageAnchor(anchor);
       if (page === null) return false;
@@ -952,6 +1088,7 @@ async function mountPdfPlugin(
     unmount(): void {
       loadToken += 1;
       clearDebounce();
+      clearTitleTimer();
       if (unsubscribeState) {
         try {
           unsubscribeState();

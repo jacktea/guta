@@ -15,6 +15,23 @@ var validDrawingSchema = []byte(`{"schemaVersion":1,"elements":[{"id":"e1","text
 var validDrawingSVG = []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480"><rect width="640" height="480" fill="#ffffff"/><text>Alpha</text></svg>`)
 var validDrawingPNG = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 1}
 
+func TestDrawingNodeDefaultSchemaIncludesSettings(t *testing.T) {
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(vault.DefaultDrawingSchemaJSON), &parsed); err != nil {
+		t.Fatalf("unmarshal DefaultDrawingSchemaJSON: %v", err)
+	}
+	settings, ok := parsed["settings"].(map[string]any)
+	if !ok || settings == nil {
+		t.Fatalf("DefaultDrawingSchemaJSON missing settings object: %s", vault.DefaultDrawingSchemaJSON)
+	}
+	if _, ok := settings["background"].(string); !ok {
+		t.Fatalf("DefaultDrawingSchemaJSON settings.background missing: %v", settings)
+	}
+	if _, ok := settings["grid"].(map[string]any); !ok {
+		t.Fatalf("DefaultDrawingSchemaJSON settings.grid missing: %v", settings)
+	}
+}
+
 func TestDrawingNodeSaveValidationPersistenceAndFTS(t *testing.T) {
 	ctx := context.Background()
 	v := newTestVault(t)

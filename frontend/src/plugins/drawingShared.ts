@@ -152,6 +152,133 @@ export function parseDrawingSchemaJson(
   }
 }
 
+/**
+ * Normalize a loaded ViewSchema for @drawing-board/designer.
+ * Older Gota builds wrote DefaultDrawingSchemaJSON without `settings`, which
+ * the designer rejects with "View settings must be an object." (locking the
+ * board in an error state). Patch missing `settings` from createEmptyViewSchema().
+ */
+export function normalizeDrawingSchema(
+  raw: Record<string, unknown> | null,
+  mod: DrawingDesignerModuleLike,
+): Record<string, unknown> {
+  if (!raw) return mod.createEmptyViewSchema();
+  const settings = raw.settings;
+  if (settings && typeof settings === "object" && !Array.isArray(settings)) {
+    return raw;
+  }
+  const empty = mod.createEmptyViewSchema();
+  const fallbackSettings =
+    empty.settings && typeof empty.settings === "object" && !Array.isArray(empty.settings)
+      ? empty.settings
+      : {
+          background: "#ffffff",
+          grid: { visible: true, size: 10, color: "#e5e7eb", snap: false },
+        };
+  return {
+    ...raw,
+    settings: fallbackSettings,
+  };
+}
+
+/**
+ * Shadow DOM overrides injected into <drawing-board-designer> for the
+ * standalone editor so the canvas sits flush with zero outer border or radius.
+ */
+export const STANDALONE_DESIGNER_CHROME_CSS = `
+  .shell {
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+`;
+
+/**
+ * Shadow DOM chrome overrides injected into <drawing-board-designer> for the
+ * embedded modal editor, matching DocFabric's minimal full-screen bar.
+ */
+export const EMBEDDED_DESIGNER_CHROME_CSS = `
+  .shell {
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+  .command-bar {
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--drawing-board-designer-toolbar-background, var(--db-surface));
+  }
+  .command-bar [aria-label="History commands"],
+  .command-bar .command-title,
+  .command-bar [data-command="save-template"],
+  .command-bar [data-role="command-download"] {
+    display: none !important;
+  }
+  .gota-drawing-chrome-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .command-bar button.gota-drawing-chrome-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: auto;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+  }
+  .command-bar button.gota-drawing-chrome-close {
+    border-color: transparent;
+    background: transparent;
+    color: var(--db-text);
+  }
+  .command-bar button.gota-drawing-chrome-close:hover:not(:disabled) {
+    background: var(--db-surface-secondary, rgba(15, 23, 42, 0.06));
+  }
+  .gota-drawing-dirty-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--db-muted);
+    background: var(--db-surface-secondary, rgba(15, 23, 42, 0.05));
+  }
+`;
+
+export function createDesignerCloseIcon(doc: Document): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(ns, "svg");
+  svg.setAttribute("width", "14");
+  svg.setAttribute("height", "14");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  for (const [x1, y1, x2, y2] of [
+    ["18", "6", "6", "18"],
+    ["6", "6", "18", "18"],
+  ]) {
+    const line = doc.createElementNS(ns, "line");
+    line.setAttribute("x1", x1);
+    line.setAttribute("y1", y1);
+    line.setAttribute("x2", x2);
+    line.setAttribute("y2", y2);
+    svg.appendChild(line);
+  }
+  return svg;
+}
+
 export async function prepareDrawingBundle(
   element: DrawingDesignerElementLike,
   mod: DrawingDesignerModuleLike,

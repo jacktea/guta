@@ -628,6 +628,7 @@ function KdocPluginView({
       createElement(KdocEditor, {
         key: host.initialAssetId ?? "kdoc",
         ref: editorRef as never,
+        theme: "auto",
         defaultValue: host.initialDocument ?? EMPTY_EDITOR_KDOC,
         imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
         allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],

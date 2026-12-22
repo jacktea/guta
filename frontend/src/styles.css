@@ -1,6 +1,6 @@
 @import "@docfabric/kdoc-editor-bundle/styles.css";
-@import "@docfabric/kdoc-editor-bundle/theme.css";
 @import "@docfabric/kdoc-editor-bundle/diff/styles.css";
+@import "@docfabric/kdoc-editor-bundle/theme.css";
 
 :root {
   --gota-bg: #ffffff;
@@ -8,8 +8,31 @@
   --gota-border: #e4e4e4;
   --gota-fg: #222222;
   --gota-muted: #707070;
-  --gota-accent: #7c3aed;
-  --gota-accent-soft: rgba(124, 58, 237, 0.12);
+  --gota-accent: #2563eb;
+  --gota-accent-soft: rgba(37, 99, 235, 0.12);
+  --gota-scrollbar-thumb: rgba(31, 35, 40, 0.22);
+  --gota-scrollbar-thumb-hover: rgba(31, 35, 40, 0.38);
+
+  /* Override DocFabric's default green admin-console fallback tokens with a
+     clean neutral gray + blue palette shared by kdoc-editor, portals, and diff. */
+  --console-surface: #ffffff;
+  --console-surface-channels: 255 255 255;
+  --console-sidebar: #f6f8fa;
+  --console-canvas: #f3f4f6;
+  --console-hover: #eaeef2;
+  --console-selected: #e8f0fe;
+  --console-selection-line: #bfd4fa;
+  --console-line: #d8dee4;
+  --console-control-line: #c4cdd5;
+  --console-ink: #1f2328;
+  --console-secondary: #424a53;
+  --console-muted: #59636e;
+  --console-accent: #2563eb;
+  --console-accent-strong: #1d4ed8;
+  --console-accent-channels: 37 99 235;
+  --console-on-accent: #ffffff;
+  --primary: #2563eb;
+  --ring: #2563eb;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -19,9 +42,122 @@
     --gota-border: #363636;
     --gota-fg: #dadada;
     --gota-muted: #999999;
-    --gota-accent: #8b5cf6;
-    --gota-accent-soft: rgba(139, 92, 246, 0.22);
+    --gota-accent: #60a5fa;
+    --gota-accent-soft: rgba(96, 165, 250, 0.22);
+    --gota-scrollbar-thumb: rgba(228, 228, 231, 0.22);
+    --gota-scrollbar-thumb-hover: rgba(228, 228, 231, 0.38);
+
+    --console-surface: #1e1e1e;
+    --console-surface-channels: 30 30 30;
+    --console-sidebar: #252527;
+    --console-canvas: #18181a;
+    --console-hover: #2c2c30;
+    --console-selected: #1d3557;
+    --console-selection-line: #2f5589;
+    --console-line: #36363a;
+    --console-control-line: #4b4b52;
+    --console-ink: #e4e4e7;
+    --console-secondary: #c4c4cc;
+    --console-muted: #9a9aa4;
+    --console-accent: #60a5fa;
+    --console-accent-strong: #3b82f6;
+    --console-accent-channels: 96 165 250;
+    --console-on-accent: #0f172a;
+    --primary: #60a5fa;
+    --ring: #60a5fa;
   }
+}
+
+/* Override KDoc content/code-block tokens so standalone `.kdoc-body` surfaces,
+   editor blocks, and diff previews never fall back to purple defaults. */
+.kdoc-body,
+[data-kdoc-editor] .kdoc-body,
+[data-kdoc-editor-portal] .kdoc-body,
+.kdoc-diff .kdoc-body,
+.kdoc-diff-body.kdoc-body {
+  --kdoc-text: #1f2328;
+  --kdoc-muted: #59636e;
+  --kdoc-border: #d8dee4;
+  --kdoc-container: #f6f8fa;
+  --kdoc-page: #ffffff;
+  --kdoc-brand: #2563eb;
+  --kdoc-link: #1d4ed8;
+  --kdoc-inline-bg: #f1f3f5;
+  --kdoc-inline-border: #d8dee4;
+  --kdoc-code-bg: #f6f8fa;
+  --kdoc-code-bar: #eef1f4;
+  --kdoc-code-border: #d0d7de;
+  --kdoc-code-text: #1f2328;
+  --kdoc-code-muted: #59636e;
+  --kdoc-code-badge-bg: rgba(31, 35, 40, 0.06);
+  --kdoc-code-btn-hover: rgba(31, 35, 40, 0.08);
+  --kdoc-code-btn-active-bg: rgba(37, 99, 235, 0.12);
+  --kdoc-code-btn-active-fg: #1d4ed8;
+  --kdoc-code-copied-fg: #1a7f37;
+  --kdoc-quote-border: #93b4f5;
+  --kdoc-quote-bg: #f6f8fa;
+  --kdoc-anchor-highlight-bg: rgba(37, 99, 235, 0.1);
+  --kdoc-tok-kw: #cf222e;
+  --kdoc-tok-str: #0a3069;
+  --kdoc-tok-num: #0550ae;
+  --kdoc-tok-com: #6e7781;
+  --kdoc-tok-fn: #1d4ed8;
+  --kdoc-tok-key: #116329;
+  --kdoc-tok-pun: #24292f;
+}
+
+@media (prefers-color-scheme: dark) {
+  .kdoc-body,
+  [data-kdoc-editor][data-kdoc-editor-theme="auto"] .kdoc-body,
+  [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"] .kdoc-body,
+  .kdoc-diff[data-kdoc-diff-theme="auto"] .kdoc-body,
+  .kdoc-diff-body.kdoc-body {
+    --kdoc-text: #e4e4e7;
+    --kdoc-muted: #9a9aa4;
+    --kdoc-border: #36363a;
+    --kdoc-container: #252527;
+    --kdoc-page: #1e1e1e;
+    --kdoc-brand: #60a5fa;
+    --kdoc-link: #60a5fa;
+    --kdoc-inline-bg: rgba(148, 163, 184, 0.14);
+    --kdoc-inline-border: rgba(148, 163, 184, 0.26);
+    --kdoc-code-bg: #161b22;
+    --kdoc-code-bar: #1f242c;
+    --kdoc-code-border: #30363d;
+    --kdoc-code-text: #e6edf3;
+    --kdoc-code-muted: #8b949e;
+    --kdoc-code-badge-bg: rgba(255, 255, 255, 0.08);
+    --kdoc-code-btn-hover: rgba(255, 255, 255, 0.1);
+    --kdoc-code-btn-active-bg: rgba(96, 165, 250, 0.18);
+    --kdoc-code-btn-active-fg: #60a5fa;
+    --kdoc-code-copied-fg: #3fb950;
+    --kdoc-quote-border: #60a5fa;
+    --kdoc-quote-bg: rgba(148, 163, 184, 0.08);
+    --kdoc-anchor-highlight-bg: rgba(96, 165, 250, 0.16);
+    --kdoc-tok-kw: #ff7b72;
+    --kdoc-tok-str: #a5d6ff;
+    --kdoc-tok-num: #79c0ff;
+    --kdoc-tok-com: #8b949e;
+    --kdoc-tok-fn: #79c0ff;
+    --kdoc-tok-key: #7ee787;
+    --kdoc-tok-pun: #c9d1d9;
+  }
+}
+
+.kdoc-diff-code,
+.kdoc-diff-source-scroll {
+  --kdoc-code-bg: #161b22;
+  --kdoc-code-bar: #1f242c;
+  --kdoc-code-border: #30363d;
+  --kdoc-code-text: #e6edf3;
+  --kdoc-code-muted: #8b949e;
+  --kdoc-tok-kw: #ff7b72;
+  --kdoc-tok-str: #a5d6ff;
+  --kdoc-tok-num: #79c0ff;
+  --kdoc-tok-com: #8b949e;
+  --kdoc-tok-fn: #79c0ff;
+  --kdoc-tok-key: #7ee787;
+  --kdoc-tok-pun: #c9d1d9;
 }
 
 html,
@@ -31,9 +167,39 @@ body,
   padding: 0;
   height: 100%;
   width: 100%;
+  overflow: hidden;
   background: var(--kdoc-bg, var(--gota-bg));
   color: var(--kdoc-fg, var(--gota-fg));
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Slim, overlay-style scrollbars across the editor WebView and code blocks. */
+*::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--gota-scrollbar-thumb);
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--gota-scrollbar-thumb-hover);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--gota-scrollbar-thumb) transparent;
+  }
 }
 
 .gota-editor-host {
@@ -473,8 +639,23 @@ body,
   font-weight: 600;
 }
 
+.gota-editor-host[data-plugin-id="pdf"],
+.gota-editor-host[data-plugin-id="drawing"] {
+  padding: 0;
+  overflow: hidden;
+}
+
 .gota-plugin-container {
   box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+}
+
+.gota-plugin-container[data-plugin-id="pdf"],
+.gota-plugin-container[data-plugin-id="drawing"] {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .gota-kdoc-plugin {
@@ -598,6 +779,7 @@ body,
   width: 100%;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   background: var(--kdoc-bg, var(--gota-bg));
   color: var(--kdoc-fg, var(--gota-fg));
 }
@@ -606,16 +788,49 @@ body,
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 0 0 auto;
   padding: 6px 10px;
   border-bottom: 1px solid var(--kdoc-border, var(--gota-border));
   font-size: 12px;
 }
 
-.gota-pdf-title {
+.gota-pdf-title,
+.gota-pdf-title-input,
+.gota-drawing-title-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 480px;
+  margin: 0;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.4;
+  outline: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.gota-pdf-title-input:hover,
+.gota-drawing-title-input:hover {
+  border-color: var(--kdoc-border, var(--gota-border));
+  background: var(--gota-bg-secondary, rgba(15, 23, 42, 0.04));
+}
+
+.gota-pdf-title-input:focus,
+.gota-drawing-title-input:focus {
+  border-color: var(--gota-accent, #2563eb);
+  background: var(--kdoc-bg, var(--gota-bg));
+}
+
+.gota-drawing-plugin drawing-board-designer {
+  --drawing-board-designer-border-radius: 0px;
+  --drawing-board-designer-border-color: transparent;
 }
 
 .gota-pdf-status {
@@ -647,9 +862,85 @@ body,
 }
 
 .gota-pdf-viewer-host {
-  flex: 1;
-  min-height: 320px;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
   position: relative;
+}
+
+.gota-pdf-viewer-host pdf-viewer {
+  --pv-header-height: 0px;
+}
+
+.gota-embedded-drawing-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--gota-bg, #ffffff);
+  color: var(--gota-muted, #707070);
+  font-size: 13px;
+}
+
+.gota-embedded-drawing-loading-close {
+  position: absolute;
+  top: 10px;
+  left: 14px;
+}
+
+.gota-embedded-drawing-error-banner {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: min(640px, calc(100% - 32px));
+  padding: 8px 12px;
+  border: 1px solid #ef4444;
+  border-radius: 8px;
+  background: var(--gota-bg, #ffffff);
+  color: #b91c1c;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.gota-embedded-drawing-error-banner[hidden],
+.gota-embedded-drawing-loading[hidden] {
+  display: none;
+}
+
+.gota-embedded-drawing-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gota-embedded-drawing-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--gota-border, #e4e4e4);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gota-fg, #222222);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gota-embedded-drawing-btn:hover:not(:disabled) {
+  background: var(--gota-bg-secondary, rgba(15, 23, 42, 0.05));
+}
+
+.gota-embedded-drawing-btn.is-danger {
+  border-color: #ef4444;
+  color: #b91c1c;
 }
 
 .gota-pdf-conflict {
@@ -660,6 +951,11 @@ body,
   border-bottom: 1px solid var(--kdoc-border, var(--gota-border));
   background: var(--gota-bg-secondary, rgba(0, 0, 0, 0.04));
   font-size: 12px;
+}
+
+.gota-pdf-conflict[hidden],
+.gota-pdf-notice[hidden] {
+  display: none;
 }
 
 .gota-pdf-conflict-heading {

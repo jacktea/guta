@@ -194,9 +194,7 @@ export function computeMergedKdoc(
     normalizedLeft.blocks,
     normalizedRight.blocks,
   );
-  const merged = mergeKdocDiff(left, right, diffResult, decisions, {
-    imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-  });
+  const merged = mergeKdocDiff(left, right, diffResult, decisions);
   return merged as unknown as Record<string, unknown>;
 }
 

@@ -6,6 +6,7 @@ import {
 } from "../src/plugins/drawingPlugin.ts";
 import {
   buildDesignerConfig,
+  normalizeDrawingSchema,
   parseDrawingSchemaJson,
   parseSvgDimensions,
   prepareDrawingBundle,
@@ -71,6 +72,7 @@ interface FakeDesignerElement extends DrawingDesignerElementLike {
 
 function createFakeDesignerElement(
   svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><text>Hello</text></svg>`,
+  options: { withShadowChrome?: boolean } = {},
 ): FakeDesignerElement {
   const node = win.document.createElement("div") as unknown as HTMLElement & {
     toSvg: () => Promise<string>;
@@ -83,6 +85,15 @@ function createFakeDesignerElement(
   node.viewSchema = null;
   node.mounted = false;
   node.toSvg = async () => svg;
+  if (options.withShadowChrome) {
+    const shadow = node.attachShadow({ mode: "open" });
+    const commandBar = win.document.createElement("div");
+    commandBar.className = "command-bar";
+    const endGroup = win.document.createElement("div");
+    endGroup.className = "command-group command-group-end";
+    commandBar.appendChild(endGroup);
+    shadow.appendChild(commandBar as unknown as Node);
+  }
   node.emit = (type, detail) => {
     node.dispatchEvent(new win.CustomEvent(type, { detail: detail as unknown as object }) as unknown as Event);
   };
@@ -96,6 +107,10 @@ function createFakeDesignerModule(
     defineDrawingBoardDesigner() {},
     createEmptyViewSchema: () => ({
       schemaVersion: 1,
+      settings: {
+        background: "#ffffff",
+        grid: { visible: true, size: 10, color: "#e5e7eb", snap: false },
+      },
       elements: [],
       edges: [],
     }),
@@ -147,6 +162,18 @@ test("drawing helpers parse SVG dimensions and prepare validated bundles", async
   assert.equal(parseDrawingSchemaJson("not json"), null);
   assert.equal(buildDesignerConfig("dark").theme.mode, "dark");
   assert.equal(buildDesignerConfig("dark", "en-US").locale, "en-US");
+
+  const mod = createFakeDesignerModule();
+  const patched = normalizeDrawingSchema(
+    { schemaVersion: 1, elements: [], edges: [] },
+    mod,
+  );
+  assert.ok(patched.settings && typeof patched.settings === "object");
+  const preserved = normalizeDrawingSchema(
+    { schemaVersion: 1, settings: { background: "#000000" }, elements: [], edges: [] },
+    mod,
+  );
+  assert.deepEqual(preserved.settings, { background: "#000000" });
 
   const el = createFakeDesignerElement();
   el.viewSchema = { schemaVersion: 1, elements: [{ id: "e1", text: "Hello" }], edges: [] };
@@ -254,6 +281,100 @@ test("drawing plugin lazy-loads designer, probes dirty canvas and flushes bundle
     assert.equal(instance.probeDirty().dirty, false);
     assert.ok(calls.some((c) => c.method === "HostBridge.GetDrawingSchema"));
     assert.ok(container.querySelector("[data-testid='drawing-save-button']"));
+    instance.unmount();
+  } finally {
+    container.remove();
+  }
+});
+
+test("drawing plugin removes shell border radius, saves latest schema-change payload, and supports title editing", async () => {
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const fakeEl = createFakeDesignerElement(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"></svg>`,
+    { withShadowChrome: true },
+  );
+  const renamed: Array<{ docId: string; title: string }> = [];
+  const plugin = createDrawingPlugin({
+    loadDesigner: async () => createFakeDesignerModule(),
+    createDesignerElement: () => fakeEl,
+  });
+  const { host } = createFakeHost(async (method) => {
+    if (method === "HostBridge.GetDrawingSchema") {
+      return {
+        schema_json: JSON.stringify({
+          schemaVersion: 1,
+          settings: { background: "#ffffff" },
+          elements: [],
+          edges: [],
+        }),
+      };
+    }
+    return null;
+  });
+  host.renameNode = async (docId: string, title: string) => {
+    renamed.push({ docId, title });
+  };
+  try {
+    const instance = await plugin.mount(container as unknown as HTMLElement, host);
+    await instance.load({
+      has_document: true,
+      tab_id: "tab-draw-2",
+      doc_id: "doc-draw-2",
+      title: "初始画板",
+      doc_type: "drawing",
+      view_mode: "view",
+      scroll_top: 0,
+      rev: 1,
+      content_hash: `sha256:${"a".repeat(64)}`,
+    });
+
+    // Standalone designer removes outer border and border-radius.
+    assert.equal(fakeEl.style?.getPropertyValue("--drawing-board-designer-border-radius"), "0px");
+    assert.equal(fakeEl.style?.getPropertyValue("--drawing-board-designer-border-color"), "transparent");
+    const injected = fakeEl.shadowRoot?.querySelector('style[data-gota-drawing-standalone="1"]');
+    assert.ok(injected);
+    assert.ok((injected?.textContent ?? "").includes("border-radius: 0"));
+
+    // Simulate real @drawing-board/designer behavior: getter `viewSchema` stays
+    // at initial input while edits arrive via `schema-change` event detail.
+    const latestEdited = {
+      schemaVersion: 1,
+      settings: { background: "#ffffff" },
+      elements: [{ id: "node-1", text: "LatestFromEvent" }],
+      edges: [],
+    };
+    fakeEl.hasUnsavedChanges = true;
+    fakeEl.emit("schema-change", { schema: latestEdited, reason: "user-command" });
+
+    const flushed = await instance.flush();
+    assert.ok(flushed);
+    const bundle = flushed?.drawing_bundle as Record<string, unknown>;
+    assert.ok(String(bundle.schema_json).includes("LatestFromEvent"));
+
+    // After ackSaved, stale designer.hasUnsavedChanges must not re-dirty unchanged schema.
+    instance.ackSaved({
+      doc_id: "doc-draw-2",
+      edit_seq: 1,
+      rev: 2,
+      content_hash: `sha256:${"c".repeat(64)}`,
+    });
+    assert.equal(instance.probeDirty().dirty, false);
+
+    // Inline title editing and external tree-rename sync.
+    const titleInput = container.querySelector(
+      "[data-testid='drawing-title-input']",
+    ) as unknown as HTMLInputElement;
+    assert.equal(titleInput.value, "初始画板");
+    titleInput.value = "新画板名称";
+    titleInput.dispatchEvent(
+      new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event,
+    );
+    assert.deepEqual(renamed, [{ docId: "doc-draw-2", title: "新画板名称" }]);
+
+    (instance as { updateTitle?: (title: string) => void }).updateTitle?.("树重命名画板");
+    assert.equal(titleInput.value, "树重命名画板");
+
     instance.unmount();
   } finally {
     container.remove();
@@ -389,7 +510,8 @@ test("drawing plugin renders graceful message when remote conflict SVG unavailab
   }
 });
 
-test("embedded drawing modal saves envelope revision and supports save-as-standalone", async () => {
+test("embedded drawing modal uses minimal Shadow DOM chrome and close-to-save semantics", async () => {
+  let failSave = false;
   const { host, calls } = createFakeHost(async (method) => {
     if (method === "HostBridge.GetEmbeddedDrawing") {
       return {
@@ -401,53 +523,87 @@ test("embedded drawing modal saves envelope revision and supports save-as-standa
       };
     }
     if (method === "HostBridge.SaveEmbeddedDrawing") {
+      if (failSave) throw new Error("disk full");
       return { drawing_id: "drw_1", version: 2, title: "Embedded v2", width_px: 320, height_px: 200 };
-    }
-    if (method === "HostBridge.SaveEmbeddedDrawingAsNode") {
-      return { id: "doc-standalone", title: "Embedded Copy" };
     }
     return null;
   });
-  const fakeEl = createFakeDesignerElement();
-  const promise = openEmbeddedDrawingEditor(
+
+  // 1) Closing without changes does not create an empty revision.
+  const unchangedEl = createFakeDesignerElement(undefined, { withShadowChrome: true });
+  const unchangedPromise = openEmbeddedDrawingEditor(
     host,
     { mode: "edit", blockId: "blk_1", drawingId: "drw_1", version: 1, title: "Embedded" },
     {
       hostDocId: "doc-kdoc",
       loadDesigner: async () => createFakeDesignerModule(),
-      createDesignerElement: () => fakeEl,
+      createDesignerElement: () => unchangedEl,
     },
   );
   await new Promise((resolve) => setTimeout(resolve, 20));
-  const modal = win.document.querySelector(
-    "[data-testid='gota-embedded-drawing-modal']",
+  assert.ok(win.document.querySelector("[data-testid='gota-embedded-drawing-modal']"));
+  assert.equal(win.document.querySelector(".gota-embedded-drawing-toolbar"), null);
+  assert.ok(unchangedEl.shadowRoot?.querySelector("style[data-gota-chrome='true']"));
+  const closeBtn1 = unchangedEl.shadowRoot?.querySelector(
+    "[data-testid='drawing-close-btn']",
+  ) as unknown as HTMLButtonElement | null;
+  const dirtyBadge1 = unchangedEl.shadowRoot?.querySelector(
+    "[data-testid='drawing-unsaved-badge']",
+  ) as unknown as HTMLElement | null;
+  assert.ok(closeBtn1 && dirtyBadge1);
+  assert.equal(dirtyBadge1.hidden, true);
+  assert.ok(
+    (unchangedEl.viewSchema as { settings?: unknown } | null)?.settings,
+    "expected missing settings to be normalized",
   );
-  assert.ok(modal, `expected embedded drawing modal, body=${win.document.body.innerHTML}`);
-  assert.ok(win.document.querySelector("[data-testid='embedded-drawing-designer-host']"));
-  assert.equal(
-    (fakeEl.viewSchema as { schemaVersion?: number } | null)?.schemaVersion,
-    1,
-  );
+  closeBtn1.click();
+  assert.equal(await unchangedPromise, null);
+  assert.equal(calls.some((c) => c.method === "HostBridge.SaveEmbeddedDrawing"), false);
 
-  // One-click save embedded drawing as standalone Drawing node.
-  (win.document.querySelector("[data-testid='embedded-drawing-save-standalone']") as unknown as HTMLElement).click();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  const standaloneCall = calls.find(
-    (c) => c.method === "HostBridge.SaveEmbeddedDrawingAsNode",
+  // 2) Dirty edits show badge, save failure displays error + discard, retry via close saves.
+  failSave = true;
+  const editedEl = createFakeDesignerElement(undefined, { withShadowChrome: true });
+  const editedPromise = openEmbeddedDrawingEditor(
+    host,
+    { mode: "edit", blockId: "blk_1", drawingId: "drw_1", version: 1, title: "Embedded" },
+    {
+      hostDocId: "doc-kdoc",
+      loadDesigner: async () => createFakeDesignerModule(),
+      createDesignerElement: () => editedEl,
+    },
   );
-  assert.ok(standaloneCall);
-  assert.deepEqual(standaloneCall.args.slice(0, 4), [
-    "doc-kdoc",
-    "drw_1",
-    1,
-    "Embedded",
-  ]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const updatedSchema = {
+    schemaVersion: 1,
+    settings: { background: "#ffffff", grid: { visible: true, size: 10, color: "#e5e7eb", snap: false } },
+    elements: [{ id: "e1", text: "Updated" }],
+    edges: [],
+  };
+  editedEl.viewSchema = updatedSchema;
+  editedEl.emit("schema-change", { schema: updatedSchema, reason: "user" });
+  const dirtyBadge2 = editedEl.shadowRoot?.querySelector(
+    "[data-testid='drawing-unsaved-badge']",
+  ) as unknown as HTMLElement;
+  assert.equal(dirtyBadge2.hidden, false);
 
-  // Save closes the modal and returns the new embedded revision.
-  (win.document.querySelector("[data-testid='embedded-drawing-save']") as unknown as HTMLElement).click();
-  const result = await promise;
+  const closeBtn2 = editedEl.shadowRoot?.querySelector(
+    "[data-testid='drawing-close-btn']",
+  ) as unknown as HTMLButtonElement;
+  closeBtn2.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const errorBanner = win.document.querySelector(
+    "[data-testid='embedded-drawing-error-banner']",
+  ) as unknown as HTMLElement;
+  assert.equal(errorBanner.hidden, false);
+  assert.ok((errorBanner.textContent ?? "").includes("disk full"));
+  assert.ok(win.document.querySelector("[data-testid='embedded-drawing-discard-btn']"));
+
+  // Retry close once save succeeds.
+  failSave = false;
+  closeBtn2.click();
+  const result = await editedPromise;
   assert.deepEqual(result, { drawingId: "drw_1", version: 2, title: "Embedded v2" });
-  const saveCall = calls.find((c) => c.method === "HostBridge.SaveEmbeddedDrawing");
+  const saveCall = calls.filter((c) => c.method === "HostBridge.SaveEmbeddedDrawing").at(-1);
   assert.ok(saveCall);
   const payload = saveCall.args[0] as Record<string, unknown>;
   assert.equal(payload.host_doc_id, "doc-kdoc");

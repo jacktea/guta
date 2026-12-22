@@ -453,6 +453,12 @@ return host.toggleLinksPanel();
 	return err
 }
 
+// TitleUpdateRuntime is optionally implemented by runtimes that can sync a
+// renamed node's title into the active plugin's in-WebView title bar.
+type TitleUpdateRuntime interface {
+	UpdateTitle(ctx context.Context, title string) error
+}
+
 // Clear tells the frontend no document is active in the reused editor.
 func (r *PageEditorRuntime) Clear(ctx context.Context) error {
 	if _, err := r.eval(ctx, `
@@ -463,6 +469,24 @@ if (host && typeof host.clearDocument === "function") {
 return true;
 `); err != nil {
 		return fmt.Errorf("desktop: clear editor document: %w", err)
+	}
+	return nil
+}
+
+// UpdateTitle notifies the active frontend plugin that the node title changed.
+func (r *PageEditorRuntime) UpdateTitle(ctx context.Context, title string) error {
+	titleJSON, err := json.Marshal(title)
+	if err != nil {
+		return fmt.Errorf("desktop: encode title: %w", err)
+	}
+	if _, err := r.eval(ctx, fmt.Sprintf(`
+const host = window.__gotaHost;
+if (host && typeof host.updateTitle === "function") {
+  host.updateTitle(%s);
+}
+return true;
+`, titleJSON)); err != nil {
+		return fmt.Errorf("desktop: update editor title: %w", err)
 	}
 	return nil
 }

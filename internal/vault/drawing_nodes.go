@@ -16,7 +16,9 @@ const (
 	// DrawingMimeType is the canonical media type for ViewSchema v1 payloads.
 	DrawingMimeType = "application/vnd.drawing-board.view+json"
 	// DefaultDrawingSchemaJSON is the canonical empty ViewSchema v1 document.
-	DefaultDrawingSchemaJSON = `{"schemaVersion":1,"elements":[],"edges":[]}`
+	// Matches @drawing-board/designer's createEmptyViewSchema() output, including
+	// the required settings object so freshly created boards remain editable.
+	DefaultDrawingSchemaJSON = `{"schemaVersion":1,"settings":{"background":"#ffffff","grid":{"visible":true,"size":10,"color":"#e5e7eb","snap":false}},"elements":[],"edges":[]}`
 	// DefaultDrawingSVG is a minimal safe empty SVG preview for new drawings.
 	DefaultDrawingSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"></svg>`
 )

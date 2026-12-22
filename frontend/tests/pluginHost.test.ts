@@ -389,6 +389,11 @@ test("Lazy Asset Fetch progress view supports cancel and ready fallback", async 
       container2.querySelector("[data-plugin-id='pdf']"),
       `expected pdf plugin after ready, html=${container2.innerHTML}`,
     );
+    const pdfHostEl = container2.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    const pdfContainerEl = container2.querySelector(".gota-plugin-container") as unknown as HTMLElement;
+    assert.equal(pdfHostEl.dataset.pluginId, "pdf");
+    assert.equal(pdfContainerEl.dataset.pluginId, "pdf");
+    assert.equal(pdfContainerEl.style.minHeight, "");
     assert.equal(container2.querySelector("[data-testid='lazy-asset-fetch']"), null);
   } finally {
     await act(async () => {

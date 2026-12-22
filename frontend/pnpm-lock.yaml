@@ -128,7 +128,7 @@ packages:
     resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
 
   '@docfabric/kdoc-editor-bundle@file:vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz':
-    resolution: {integrity: sha512-R4O7KHy/Vln232+6qBu14kauAc4aLuk+dQ9xG8D/omvVHp5E2iCA3xGh/CHJGO5raA4yHG7QeoR2oa4bIK2vjA==, tarball: file:vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz}
+    resolution: {integrity: sha512-B4tsYdGLW6gTzq2owwosnoTW9Ko7zv0JCws8Q0oIurJVW+1r8M3DfajxF8p08rL6EFDZRp0sUuOcOa7tzTGjxw==, tarball: file:vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz}
     version: 0.1.0
     peerDependencies:
       react: '>=18.2.0 <20'
