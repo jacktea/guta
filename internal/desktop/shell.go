@@ -97,6 +97,7 @@ type ShellState struct {
 	WebDAVURLInput      *ui.Signal[string]
 	WebDAVUsernameInput *ui.Signal[string]
 	WebDAVPasswordInput *ui.Signal[string]
+	SyncAllOffline      *ui.Signal[bool]
 	SyncStatusText      *ui.Signal[string]
 	SyncState           *ui.Signal[string]
 	SyncRunning         *ui.Signal[bool]
@@ -275,6 +276,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		WebDAVURLInput:      ui.NewSignal(""),
 		WebDAVUsernameInput: ui.NewSignal(""),
 		WebDAVPasswordInput: ui.NewSignal(""),
+		SyncAllOffline:      ui.NewSignal(false),
 		SyncStatusText:      ui.NewSignal("Sync: not configured"),
 		SyncState:           ui.NewSignal("unconfigured"),
 		SyncRunning:         ui.NewSignal(false),
@@ -454,10 +456,10 @@ func (b *HostBridge) OnHostShortcut(_ context.Context, shortcut string) string {
 }
 
 var (
-	shellFill  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
-	headingSt  = s.Of(s.FontSize(14), s.FontWeight(s.Bold))
-	mutedSt    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	navItemSt  = s.Of(s.Padding(5, 8), s.Radius(5), s.Background(s.Palette.Background), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	shellFill = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	headingSt = s.Of(s.FontSize(14), s.FontWeight(s.Bold))
+	mutedSt   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	navItemSt = s.Of(s.Padding(5, 8), s.Radius(5), s.Background(s.Palette.Background), s.Hover(s.Background(s.Palette.SurfaceHover)))
 )
 
 // ShellView builds the Obsidian-inspired native MyGo UI tree containing the

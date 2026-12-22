@@ -49,6 +49,8 @@ var (
 	ErrInvalidRestoreStrategy = errors.New("vault: invalid restore strategy")
 	// ErrInvalidAsset indicates an asset upload is empty, oversized, or not a supported image.
 	ErrInvalidAsset = errors.New("vault: invalid asset")
+	// ErrAssetChecksumMismatch indicates streamed asset bytes did not match the expected SHA-256.
+	ErrAssetChecksumMismatch = errors.New("vault: asset checksum mismatch")
 	// ErrInvalidDrawing indicates an imported drawing snapshot is malformed or unsafe.
 	ErrInvalidDrawing = errors.New("vault: invalid drawing snapshot")
 	// ErrDrawingNotFound indicates no cached snapshot exists for a drawing revision.

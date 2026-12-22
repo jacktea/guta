@@ -394,6 +394,80 @@ func (a *App) ConflictsDir() string {
 	return eng.ConflictsDir()
 }
 
+// FetchAsset streams one referenced asset from WebDAV into the vault (no-op
+// when already local), reporting progress and honoring ctx cancellation.
+func (a *App) FetchAsset(ctx context.Context, assetID string, onProgress func(websync.AssetFetchProgress)) (*vault.AssetRecord, error) {
+	eng, err := a.ensureEngine()
+	if err != nil {
+		return nil, err
+	}
+	return eng.FetchAsset(ctx, assetID, onProgress)
+}
+
+// EnsureNodeAssets downloads any missing assets referenced by nodeID on demand
+// (Lazy Asset Fetch when opening a node).
+func (a *App) EnsureNodeAssets(ctx context.Context, nodeID string, onProgress func(websync.AssetFetchProgress)) error {
+	eng, err := a.ensureEngine()
+	if err != nil {
+		return err
+	}
+	return eng.EnsureNodeAssets(ctx, nodeID, onProgress)
+}
+
+// RemoteAssetStates returns deferred remote-only asset states recorded locally.
+func (a *App) RemoteAssetStates(ctx context.Context) ([]vault.RemoteAssetState, error) {
+	eng, err := a.ensureEngine()
+	if err != nil {
+		return nil, err
+	}
+	return eng.RemoteAssetStates(ctx)
+}
+
+// SetSyncAllOffline persists the "sync all offline copies" setting.
+func (a *App) SetSyncAllOffline(ctx context.Context, enabled bool) error {
+	eng, err := a.ensureEngine()
+	if err != nil {
+		return err
+	}
+	return eng.SetSyncAllOffline(ctx, enabled)
+}
+
+// SyncAllOffline reports whether the "sync all offline copies" toggle is on.
+func (a *App) SyncAllOffline() bool {
+	eng, err := a.ensureEngine()
+	if err != nil {
+		return false
+	}
+	return eng.SyncAllOffline()
+}
+
+// SetLazyAssetThreshold updates the Lazy Asset Fetch hot-pull threshold in bytes.
+func (a *App) SetLazyAssetThreshold(ctx context.Context, bytes int64) error {
+	eng, err := a.ensureEngine()
+	if err != nil {
+		return err
+	}
+	return eng.SetLazyAssetThreshold(ctx, bytes)
+}
+
+// LazyAssetThreshold returns the active Lazy Asset Fetch threshold in bytes.
+func (a *App) LazyAssetThreshold() int64 {
+	eng, err := a.ensureEngine()
+	if err != nil {
+		return websync.DefaultLazyAssetThreshold
+	}
+	return eng.LazyAssetThreshold()
+}
+
+// HasLocalAsset reports whether assetID is already available locally.
+func (a *App) HasLocalAsset(ctx context.Context, assetID string) bool {
+	v := a.ActiveVault()
+	if v == nil {
+		return false
+	}
+	return v.HasLocalAsset(ctx, assetID)
+}
+
 // FormatSyncStatusText renders a compact status string for UI/host surfaces.
 func FormatSyncStatusText(st websync.Status) string {
 	if !st.Configured {

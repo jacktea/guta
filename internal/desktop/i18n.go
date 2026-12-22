@@ -27,26 +27,26 @@ type UITexts struct {
 	Or     string
 
 	// Ribbon & Explorer
-	ToggleSidebar     string
-	ExpandSidebar     string
-	Search            string
-	NewNote           string
-	NewFolder         string
-	ImportEllipsis    string
-	ExportEllipsis    string
-	SyncNow           string
-	Conflicts         string
-	Proposals         string
-	Trash             string
-	AIChat            string
-	VaultSettings     string
-	ExplorerTitle     string
-	CollapseExpandAll string
-	NodeActions       string
-	SwitchVault       string
-	NoVaultShort      string
-	NoFolderOpen      string
-	WelcomeSidebarTip string
+	ToggleSidebar       string
+	ExpandSidebar       string
+	Search              string
+	NewNote             string
+	NewFolder           string
+	ImportEllipsis      string
+	ExportEllipsis      string
+	SyncNow             string
+	Conflicts           string
+	Proposals           string
+	Trash               string
+	AIChat              string
+	VaultSettings       string
+	ExplorerTitle       string
+	CollapseExpandAll   string
+	NodeActions         string
+	SwitchVault         string
+	NoVaultShort        string
+	NoFolderOpen        string
+	WelcomeSidebarTip   string
 	EmptyVault          string
 	NotePlaceholder     string
 	FolderPlaceholder   string
@@ -114,28 +114,30 @@ type UITexts struct {
 	SettingsNavGC         string
 	SettingsNavAppearance string
 
-	VaultSectionDesc    string
-	VaultPathLabel      string
-	VaultPathHint       string
-	CreateVaultBtn      string
-	SwitchVaultBtn      string
-	WebDAVSectionTitle  string
-	WebDAVURLLabel      string
-	WebDAVUserLabel     string
-	WebDAVPasswordLabel string
-	WebDAVSaveBtn       string
-	WebDAVConfirmBtn    string
-	TypstSectionTitle   string
-	TypstBinLabel       string
-	TypstBinHint        string
-	TypstSaveBtn        string
-	TypstProbeBtn       string
-	TypstDownloadBtn    string
-	GCSectionTitle      string
-	GCSectionDesc       string
-	GCSafetyDaysLabel   string
-	GCSaveDaysBtn       string
-	GCCleanupBtn        string
+	VaultSectionDesc     string
+	VaultPathLabel       string
+	VaultPathHint        string
+	CreateVaultBtn       string
+	SwitchVaultBtn       string
+	WebDAVSectionTitle   string
+	WebDAVURLLabel       string
+	WebDAVUserLabel      string
+	WebDAVPasswordLabel  string
+	WebDAVSaveBtn        string
+	WebDAVConfirmBtn     string
+	SyncAllOfflineToggle string
+	SyncAllOfflineHint   string
+	TypstSectionTitle    string
+	TypstBinLabel        string
+	TypstBinHint         string
+	TypstSaveBtn         string
+	TypstProbeBtn        string
+	TypstDownloadBtn     string
+	GCSectionTitle       string
+	GCSectionDesc        string
+	GCSafetyDaysLabel    string
+	GCSaveDaysBtn        string
+	GCCleanupBtn         string
 
 	AppearanceSectionTitle string
 	LanguageLabel          string
@@ -197,39 +199,41 @@ type UITexts struct {
 	AIAutoApplyOff      string
 
 	// Other Dialogs
-	ConflictsTitle       string
-	ConflictsDesc        string
-	OpenMerge            string
-	ProposalsTitle       string
-	ProposalsDesc        string
-	Review               string
-	NodeActionsTitle     string
-	NodeTitleLabel       string
-	NodeParentLabel      string
-	NodeSortLabel        string
-	Rename               string
-	Move                 string
-	SetSort              string
-	TrashTitle           string
-	TrashDesc            string
-	RestorePrefix        string
-	EmptyTrash           string
-	PurgeExpired         string
-	ImportTitle          string
-	ImportDesc           string
-	ImportBtn            string
-	ExportTitle          string
-	ExportDesc           string
-	ExportOutLabel       string
-	RestoreTitle         string
-	RestoreAncestors     string
-	RestoreToRoot        string
-	KeepLocal            string
-	AcceptRemoteDelete   string
-	ConfirmMerge         string
-	ConflictMergeTitle   string
-	ProposalReviewTitle  string
-	AcceptProposal       string
+	ConflictsTitle      string
+	ConflictsDesc       string
+	OpenMerge           string
+	ProposalsTitle      string
+	ProposalsDesc       string
+	Review              string
+	NodeActionsTitle    string
+	NodeTitleLabel      string
+	NodeParentLabel     string
+	NodeSortLabel       string
+	Rename              string
+	Move                string
+	SetSort             string
+	TrashTitle          string
+	TrashDesc           string
+	RestorePrefix       string
+	EmptyTrash          string
+	PurgeExpired        string
+	ImportTitle         string
+	ImportDesc          string
+	ImportBtn           string
+	ExportTitle         string
+	ExportDesc          string
+	ExportOutLabel      string
+	RestoreTitle        string
+	RestoreAncestors    string
+	RestoreToRoot       string
+	KeepLocal           string
+	TakeRemote          string
+	SaveAsCopy          string
+	AcceptRemoteDelete  string
+	ConfirmMerge        string
+	ConflictMergeTitle  string
+	ProposalReviewTitle string
+	AcceptProposal      string
 }
 
 var zhCNTexts = UITexts{
@@ -242,26 +246,26 @@ var zhCNTexts = UITexts{
 	Save:   "保存",
 	Or:     "或",
 
-	ToggleSidebar:     "收起侧栏",
-	ExpandSidebar:     "展开侧栏",
-	Search:            "快速切换 / 搜索 (⌘P)",
-	NewNote:           "新建文档",
-	NewFolder:         "新建文件夹",
-	ImportEllipsis:    "导入...",
-	ExportEllipsis:    "导出...",
-	SyncNow:           "立即同步",
-	Conflicts:         "同步冲突",
-	Proposals:         "待审提案",
-	Trash:             "回收站",
-	AIChat:            "AI 助手",
-	VaultSettings:     "设置",
-	ExplorerTitle:     "文件浏览",
-	CollapseExpandAll: "全部折叠 / 展开",
-	NodeActions:       "节点操作",
-	SwitchVault:       "切换仓库",
-	NoVaultShort:      "未打开仓库",
-	NoFolderOpen:      "尚未打开目录",
-	WelcomeSidebarTip: "请在右侧打开或新建本地仓库",
+	ToggleSidebar:       "收起侧栏",
+	ExpandSidebar:       "展开侧栏",
+	Search:              "快速切换 / 搜索 (⌘P)",
+	NewNote:             "新建文档",
+	NewFolder:           "新建文件夹",
+	ImportEllipsis:      "导入...",
+	ExportEllipsis:      "导出...",
+	SyncNow:             "立即同步",
+	Conflicts:           "同步冲突",
+	Proposals:           "待审提案",
+	Trash:               "回收站",
+	AIChat:              "AI 助手",
+	VaultSettings:       "设置",
+	ExplorerTitle:       "文件浏览",
+	CollapseExpandAll:   "全部折叠 / 展开",
+	NodeActions:         "节点操作",
+	SwitchVault:         "切换仓库",
+	NoVaultShort:        "未打开仓库",
+	NoFolderOpen:        "尚未打开目录",
+	WelcomeSidebarTip:   "请在右侧打开或新建本地仓库",
 	EmptyVault:          "空仓库",
 	NotePlaceholder:     "输入文档标题...",
 	FolderPlaceholder:   "输入文件夹名称...",
@@ -323,28 +327,30 @@ var zhCNTexts = UITexts{
 	SettingsNavGC:         "存储清理",
 	SettingsNavAppearance: "外观与语言",
 
-	VaultSectionDesc:    "创建新仓库，或切换当前唯一激活的本地仓库目录。",
-	VaultPathLabel:      "仓库目录路径",
-	VaultPathHint:       "/path/to/your/vault",
-	CreateVaultBtn:      "新建仓库",
-	SwitchVaultBtn:      "切换仓库",
-	WebDAVSectionTitle:  "WebDAV 同步",
-	WebDAVURLLabel:      "WebDAV 地址",
-	WebDAVUserLabel:     "用户名",
-	WebDAVPasswordLabel: "密码（仅保存在系统钥匙串，不写入配置文件）",
-	WebDAVSaveBtn:       "保存并绑定",
-	WebDAVConfirmBtn:    "确认覆盖绑定",
-	TypstSectionTitle:   "Typst PDF 导出",
-	TypstBinLabel:       "Typst 可执行文件路径（留空自动探测）",
-	TypstBinHint:        "自动探测 PATH / Homebrew",
-	TypstSaveBtn:        "保存路径",
-	TypstProbeBtn:       "重新探测",
-	TypstDownloadBtn:    "下载 Typst",
-	GCSectionTitle:      "未引用资源清理",
-	GCSectionDesc:       "仅清理在当前文档、回收站、提案与冲突中均未引用且超过安全保留期的本地/远端资源。",
-	GCSafetyDaysLabel:   "安全保留期（天）",
-	GCSaveDaysBtn:       "保存保留期",
-	GCCleanupBtn:        "立即清理",
+	VaultSectionDesc:     "创建新仓库，或切换当前唯一激活的本地仓库目录。",
+	VaultPathLabel:       "仓库目录路径",
+	VaultPathHint:        "/path/to/your/vault",
+	CreateVaultBtn:       "新建仓库",
+	SwitchVaultBtn:       "切换仓库",
+	WebDAVSectionTitle:   "WebDAV 同步",
+	WebDAVURLLabel:       "WebDAV 地址",
+	WebDAVUserLabel:      "用户名",
+	WebDAVPasswordLabel:  "密码（仅保存在系统钥匙串，不写入配置文件）",
+	WebDAVSaveBtn:        "保存并绑定",
+	WebDAVConfirmBtn:     "确认覆盖绑定",
+	SyncAllOfflineToggle: "同步全部离线副本",
+	SyncAllOfflineHint:   "开启后大体积资产（默认 >5MB）也会在后台自动下载；关闭时仅在打开节点时按需拉取。",
+	TypstSectionTitle:    "Typst PDF 导出",
+	TypstBinLabel:        "Typst 可执行文件路径（留空自动探测）",
+	TypstBinHint:         "自动探测 PATH / Homebrew",
+	TypstSaveBtn:         "保存路径",
+	TypstProbeBtn:        "重新探测",
+	TypstDownloadBtn:     "下载 Typst",
+	GCSectionTitle:       "未引用资源清理",
+	GCSectionDesc:        "仅清理在当前文档、回收站、提案与冲突中均未引用且超过安全保留期的本地/远端资源。",
+	GCSafetyDaysLabel:    "安全保留期（天）",
+	GCSaveDaysBtn:        "保存保留期",
+	GCCleanupBtn:         "立即清理",
 
 	AppearanceSectionTitle: "外观与语言",
 	LanguageLabel:          "界面语言",
@@ -432,6 +438,8 @@ var zhCNTexts = UITexts{
 	RestoreAncestors:    "同时恢复父目录",
 	RestoreToRoot:       "恢复到根目录",
 	KeepLocal:           "保留本地并推送",
+	TakeRemote:          "采用远端",
+	SaveAsCopy:          "另存副本",
 	AcceptRemoteDelete:  "接受远端删除",
 	ConfirmMerge:        "确认合并",
 	ConflictMergeTitle:  "冲突合并",
@@ -449,26 +457,26 @@ var enUSTexts = UITexts{
 	Save:   "Save",
 	Or:     "or",
 
-	ToggleSidebar:     "Toggle Sidebar",
-	ExpandSidebar:     "Expand Sidebar",
-	Search:            "Quick Switcher / Search (⌘P)",
-	NewNote:           "New Note",
-	NewFolder:         "New Folder",
-	ImportEllipsis:    "Import...",
-	ExportEllipsis:    "Export...",
-	SyncNow:           "Sync Now",
-	Conflicts:         "Conflicts",
-	Proposals:         "Proposals",
-	Trash:             "Trash",
-	AIChat:            "AI Assistant",
-	VaultSettings:     "Settings",
-	ExplorerTitle:     "Explorer",
-	CollapseExpandAll: "Collapse / Expand All",
-	NodeActions:       "Node Actions",
-	SwitchVault:       "Switch Vault",
-	NoVaultShort:      "No vault",
-	NoFolderOpen:      "No folder open",
-	WelcomeSidebarTip: "Open or create a local vault on the right",
+	ToggleSidebar:       "Toggle Sidebar",
+	ExpandSidebar:       "Expand Sidebar",
+	Search:              "Quick Switcher / Search (⌘P)",
+	NewNote:             "New Note",
+	NewFolder:           "New Folder",
+	ImportEllipsis:      "Import...",
+	ExportEllipsis:      "Export...",
+	SyncNow:             "Sync Now",
+	Conflicts:           "Conflicts",
+	Proposals:           "Proposals",
+	Trash:               "Trash",
+	AIChat:              "AI Assistant",
+	VaultSettings:       "Settings",
+	ExplorerTitle:       "Explorer",
+	CollapseExpandAll:   "Collapse / Expand All",
+	NodeActions:         "Node Actions",
+	SwitchVault:         "Switch Vault",
+	NoVaultShort:        "No vault",
+	NoFolderOpen:        "No folder open",
+	WelcomeSidebarTip:   "Open or create a local vault on the right",
 	EmptyVault:          "Empty vault",
 	NotePlaceholder:     "Note title...",
 	FolderPlaceholder:   "Folder name...",
@@ -530,28 +538,30 @@ var enUSTexts = UITexts{
 	SettingsNavGC:         "Storage GC",
 	SettingsNavAppearance: "Appearance",
 
-	VaultSectionDesc:    "Create a new vault or switch the single active local vault directory.",
-	VaultPathLabel:      "Vault path",
-	VaultPathHint:       "/path/to/your/vault",
-	CreateVaultBtn:      "Create Vault",
-	SwitchVaultBtn:      "Switch Vault",
-	WebDAVSectionTitle:  "WebDAV Sync",
-	WebDAVURLLabel:      "WebDAV URL",
-	WebDAVUserLabel:     "Username",
-	WebDAVPasswordLabel: "Password (stored in OS Keychain only)",
-	WebDAVSaveBtn:       "Save & Bind",
-	WebDAVConfirmBtn:    "Confirm Binding",
-	TypstSectionTitle:   "Typst PDF Export",
-	TypstBinLabel:       "Typst binary path (empty = auto-detect)",
-	TypstBinHint:        "Auto-detect PATH / Homebrew",
-	TypstSaveBtn:        "Save Path",
-	TypstProbeBtn:       "Probe Again",
-	TypstDownloadBtn:    "Download Typst",
-	GCSectionTitle:      "Unreferenced Asset Cleanup",
-	GCSectionDesc:       "Removes only assets unreferenced in active/trash docs, proposals and conflicts past the safety window.",
-	GCSafetyDaysLabel:   "Safety window (days)",
-	GCSaveDaysBtn:       "Save Window",
-	GCCleanupBtn:        "Clean Up Now",
+	VaultSectionDesc:     "Create a new vault or switch the single active local vault directory.",
+	VaultPathLabel:       "Vault path",
+	VaultPathHint:        "/path/to/your/vault",
+	CreateVaultBtn:       "Create Vault",
+	SwitchVaultBtn:       "Switch Vault",
+	WebDAVSectionTitle:   "WebDAV Sync",
+	WebDAVURLLabel:       "WebDAV URL",
+	WebDAVUserLabel:      "Username",
+	WebDAVPasswordLabel:  "Password (stored in OS Keychain only)",
+	WebDAVSaveBtn:        "Save & Bind",
+	WebDAVConfirmBtn:     "Confirm Binding",
+	SyncAllOfflineToggle: "Sync all offline copies",
+	SyncAllOfflineHint:   "When on, large assets (>5MB by default) also download automatically in the background; when off they are fetched on demand when opening a node.",
+	TypstSectionTitle:    "Typst PDF Export",
+	TypstBinLabel:        "Typst binary path (empty = auto-detect)",
+	TypstBinHint:         "Auto-detect PATH / Homebrew",
+	TypstSaveBtn:         "Save Path",
+	TypstProbeBtn:        "Probe Again",
+	TypstDownloadBtn:     "Download Typst",
+	GCSectionTitle:       "Unreferenced Asset Cleanup",
+	GCSectionDesc:        "Removes only assets unreferenced in active/trash docs, proposals and conflicts past the safety window.",
+	GCSafetyDaysLabel:    "Safety window (days)",
+	GCSaveDaysBtn:        "Save Window",
+	GCCleanupBtn:         "Clean Up Now",
 
 	AppearanceSectionTitle: "Appearance & Language",
 	LanguageLabel:          "Language",
@@ -639,6 +649,8 @@ var enUSTexts = UITexts{
 	RestoreAncestors:    "Restore Ancestors",
 	RestoreToRoot:       "Attach to Root",
 	KeepLocal:           "Keep Local (Push)",
+	TakeRemote:          "Take Remote",
+	SaveAsCopy:          "Save as Copy",
 	AcceptRemoteDelete:  "Accept Remote Deletion",
 	ConfirmMerge:        "Confirm Merge",
 	ConflictMergeTitle:  "Conflict Merge",

@@ -39,6 +39,7 @@ type Server struct {
 	RequirePass         string
 	RejectIfMatchStatus int
 	AssetPUTDelay       time.Duration
+	AssetGETDelay       time.Duration
 	PropfindDelay       time.Duration
 	IgnoreIfMatch       bool
 	FailNextPutStatus   int
@@ -268,8 +269,16 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request, rel string) {
 		http.NotFound(w, r)
 		return
 	}
+	if strings.HasPrefix(rel, "assets/") && s.AssetGETDelay > 0 {
+		select {
+		case <-time.After(s.AssetGETDelay):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	w.Header().Set("ETag", f.etag)
 	w.Header().Set("Last-Modified", f.modTime.UTC().Format(http.TimeFormat))
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(f.data)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(f.data)
 }

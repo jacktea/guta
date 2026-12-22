@@ -155,28 +155,28 @@ var assetExtensionMediaTypes = map[string]string{
 }
 
 var mediaTypePreferredExtension = map[string]string{
-	"image/png":                                                                   "png",
-	"image/jpeg":                                                                  "jpg",
-	"image/webp":                                                                  "webp",
-	"image/gif":                                                                   "gif",
-	"image/svg+xml":                                                               "svg",
-	"image/bmp":                                                                   "bmp",
-	"image/x-icon":                                                                "ico",
-	"image/avif":                                                                  "avif",
-	"application/pdf":                                                             "pdf",
-	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":     "docx",
+	"image/png":       "png",
+	"image/jpeg":      "jpg",
+	"image/webp":      "webp",
+	"image/gif":       "gif",
+	"image/svg+xml":   "svg",
+	"image/bmp":       "bmp",
+	"image/x-icon":    "ico",
+	"image/avif":      "avif",
+	"application/pdf": "pdf",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document":   "docx",
 	"application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
-	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":           "xlsx",
-	"text/markdown":                                                               "md",
-	"text/plain":                                                                  "txt",
-	"application/json":                                                            "json",
-	"application/vnd.drawing-board.view+json":                                     "json",
-	"text/csv":                                                                    "csv",
-	"application/xml":                                                             "xml",
-	"text/html":                                                                   "html",
-	"application/yaml":                                                            "yaml",
-	"application/zip":                                                             "zip",
-	"application/octet-stream":                                                    "bin",
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":         "xlsx",
+	"text/markdown":    "md",
+	"text/plain":       "txt",
+	"application/json": "json",
+	"application/vnd.drawing-board.view+json": "json",
+	"text/csv":                 "csv",
+	"application/xml":          "xml",
+	"text/html":                "html",
+	"application/yaml":         "yaml",
+	"application/zip":          "zip",
+	"application/octet-stream": "bin",
 }
 
 var safeAssetExtensionPattern = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
@@ -660,6 +660,15 @@ func (v *Vault) storeAssetFromReader(
 	r io.Reader,
 	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
 ) (*AssetRecord, error) {
+	return v.storeAssetFromReaderExpected(ctx, r, "", resolveMeta)
+}
+
+func (v *Vault) storeAssetFromReaderExpected(
+	ctx context.Context,
+	r io.Reader,
+	expectedSHA string,
+	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
+) (*AssetRecord, error) {
 	if r == nil {
 		return nil, fmt.Errorf("%w: nil reader", ErrInvalidAsset)
 	}
@@ -671,11 +680,11 @@ func (v *Vault) storeAssetFromReader(
 	}
 	maxBytes := v.MaxAssetBytes()
 	if _, isNoop := v.Cipher().(NoopCipher); isNoop {
-		return v.storeAssetStreamingNoop(ctx, r, maxBytes, resolveMeta)
+		return v.storeAssetStreamingNoop(ctx, r, maxBytes, expectedSHA, resolveMeta)
 	}
 	// Future chunked streaming BlobCipher seam: currently non-Noop ciphers
-	// encrypt whole blobs in memory before atomic write.
-	return v.storeAssetStreamingCipher(ctx, r, maxBytes, resolveMeta)
+	// encrypt whole blobs in memory before atomic write. See StreamingBlobCipher.
+	return v.storeAssetStreamingCipher(ctx, r, maxBytes, expectedSHA, resolveMeta)
 }
 
 func streamReadBounded(ctx context.Context, r io.Reader, maxBytes int64, onChunk func([]byte) error) (int64, []byte, error) {
@@ -719,6 +728,7 @@ func (v *Vault) storeAssetStreamingNoop(
 	ctx context.Context,
 	r io.Reader,
 	maxBytes int64,
+	expectedSHA string,
 	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
 ) (*AssetRecord, error) {
 	tmpDir := v.tempDir()
@@ -768,6 +778,9 @@ func (v *Vault) storeAssetStreamingNoop(
 		return nil, err
 	}
 	sha := hex.EncodeToString(hasher.Sum(nil))
+	if expectedSHA != "" && sha != expectedSHA {
+		return nil, fmt.Errorf("%w: expected %s, got %s", ErrAssetChecksumMismatch, expectedSHA, sha)
+	}
 	relPath := filepath.ToSlash(filepath.Join(AssetsDirName, sha[:2], sha+"."+ext))
 	target := filepath.Join(v.AssetsDir(), sha[:2], sha+"."+ext)
 
@@ -795,6 +808,7 @@ func (v *Vault) storeAssetStreamingCipher(
 	ctx context.Context,
 	r io.Reader,
 	maxBytes int64,
+	expectedSHA string,
 	resolveMeta func(sniff []byte) (ext, mediaType string, err error),
 ) (*AssetRecord, error) {
 	var data bytes.Buffer
@@ -808,6 +822,11 @@ func (v *Vault) storeAssetStreamingCipher(
 	ext, mediaType, err := resolveMeta(sniff)
 	if err != nil {
 		return nil, err
+	}
+	if expectedSHA != "" {
+		if got := SumSHA256Hex(data.Bytes()); got != expectedSHA {
+			return nil, fmt.Errorf("%w: expected %s, got %s", ErrAssetChecksumMismatch, expectedSHA, got)
+		}
 	}
 	return v.commitAssetBytes(ctx, ext, mediaType, data.Bytes())
 }

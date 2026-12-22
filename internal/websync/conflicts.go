@@ -14,6 +14,32 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
+// ConflictTier classifies per-Document-Type conflict resolution strategy.
+type ConflictTier string
+
+const (
+	// ConflictTierKDoc uses the existing dual-layer KDoc merge (kdoc-diff + metadata).
+	ConflictTierKDoc ConflictTier = "kdoc"
+	// ConflictTierMarkdown uses text diff merge over the Markdown blob.
+	ConflictTierMarkdown ConflictTier = "markdown"
+	// ConflictTierDrawing uses dual-SVG visual comparison slots.
+	ConflictTierDrawing ConflictTier = "drawing"
+	// ConflictTierPDFAnnotations indicates only the PDF annotations sidecar differs.
+	ConflictTierPDFAnnotations ConflictTier = "pdf_annotations"
+	// ConflictTierFileMetadata indicates binary metadata comparison (filename/size/mtime/SHA-256).
+	ConflictTierFileMetadata ConflictTier = "file_metadata"
+)
+
+// IsConflictTierValid reports whether tier is a known conflict tier.
+func IsConflictTierValid(tier string) bool {
+	switch ConflictTier(strings.TrimSpace(tier)) {
+	case ConflictTierKDoc, ConflictTierMarkdown, ConflictTierDrawing, ConflictTierPDFAnnotations, ConflictTierFileMetadata:
+		return true
+	default:
+		return false
+	}
+}
+
 // ConflictKind classifies a staged sync conflict for ticket 07 merge UIs.
 type ConflictKind string
 
@@ -29,21 +55,33 @@ const (
 // Conflict is persisted metadata describing a remote copy staged under
 // .vault/conflicts/ while the local working copy was left untouched.
 type Conflict struct {
-	ID                string       `json:"id"`
-	NodeID            string       `json:"node_id"`
-	Kind              ConflictKind `json:"kind"`
-	LocalContentHash  string       `json:"local_content_hash"`
-	RemoteContentHash string       `json:"remote_content_hash"`
-	LocalFileSHA256   string       `json:"local_file_sha256"`
-	RemoteFileSHA256  string       `json:"remote_file_sha256"`
-	LocalRev          int64        `json:"local_rev"`
-	RemoteETag        string       `json:"remote_etag,omitempty"`
-	LocalPath         string       `json:"local_path"`
-	RemoteFile        string       `json:"remote_file,omitempty"`
-	StagedPath        string       `json:"staged_path,omitempty"`
-	RemoteDeleted     bool         `json:"remote_deleted,omitempty"`
-	CreatedAt         time.Time    `json:"created_at"`
-	Resolved          bool         `json:"resolved,omitempty"`
+	ID                       string       `json:"id"`
+	NodeID                   string       `json:"node_id"`
+	Kind                     ConflictKind `json:"kind"`
+	LocalContentHash         string       `json:"local_content_hash"`
+	RemoteContentHash        string       `json:"remote_content_hash"`
+	LocalFileSHA256          string       `json:"local_file_sha256"`
+	RemoteFileSHA256         string       `json:"remote_file_sha256"`
+	LocalRev                 int64        `json:"local_rev"`
+	RemoteETag               string       `json:"remote_etag,omitempty"`
+	LocalPath                string       `json:"local_path"`
+	RemoteFile               string       `json:"remote_file,omitempty"`
+	StagedPath               string       `json:"staged_path,omitempty"`
+	RemoteDeleted            bool         `json:"remote_deleted,omitempty"`
+	DocType                  string       `json:"doc_type,omitempty"`
+	Tier                     ConflictTier `json:"tier,omitempty"`
+	LocalBlobAssetID         string       `json:"local_blob_asset_id,omitempty"`
+	RemoteBlobAssetID        string       `json:"remote_blob_asset_id,omitempty"`
+	LocalAnnotationsAssetID  string       `json:"local_annotations_asset_id,omitempty"`
+	RemoteAnnotationsAssetID string       `json:"remote_annotations_asset_id,omitempty"`
+	LocalPreviewSVGAssetID   string       `json:"local_preview_svg_asset_id,omitempty"`
+	RemotePreviewSVGAssetID  string       `json:"remote_preview_svg_asset_id,omitempty"`
+	LocalPreviewPNGAssetID   string       `json:"local_preview_png_asset_id,omitempty"`
+	RemotePreviewPNGAssetID  string       `json:"remote_preview_png_asset_id,omitempty"`
+	AnnotationsOnly          bool         `json:"annotations_only,omitempty"`
+	BlobConflict             bool         `json:"blob_conflict,omitempty"`
+	CreatedAt                time.Time    `json:"created_at"`
+	Resolved                 bool         `json:"resolved,omitempty"`
 }
 
 // ConflictStore persists conflict metadata and staged remote envelopes under
@@ -367,4 +405,71 @@ func IsConflictKindValid(kind string) bool {
 	default:
 		return false
 	}
+}
+
+// decorateConflict fills per-Document-Type tier classification and asset slots.
+// It may return an adjusted ConflictKind (PDF annotations-only conflicts are
+// content conflicts even though the PDF blob/content_hash is unchanged).
+func decorateConflict(rec *Conflict, local, remote *vault.Node, kind ConflictKind) ConflictKind {
+	node := local
+	if node == nil {
+		node = remote
+	}
+	docType := vault.DocType("")
+	if node != nil {
+		docType = node.EffectiveDocType()
+	}
+	rec.DocType = string(docType)
+	if local != nil {
+		rec.LocalBlobAssetID = blobAssetID(local)
+		rec.LocalAnnotationsAssetID = local.AnnotationsAssetID
+		rec.LocalPreviewSVGAssetID = local.PreviewSVGAssetID
+		rec.LocalPreviewPNGAssetID = local.PreviewPNGAssetID
+	}
+	if remote != nil {
+		rec.RemoteBlobAssetID = blobAssetID(remote)
+		rec.RemoteAnnotationsAssetID = remote.AnnotationsAssetID
+		rec.RemotePreviewSVGAssetID = remote.PreviewSVGAssetID
+		rec.RemotePreviewPNGAssetID = remote.PreviewPNGAssetID
+	}
+	rec.BlobConflict = local != nil && remote != nil && rec.LocalBlobAssetID != rec.RemoteBlobAssetID
+	annotationsDiffer := local != nil && remote != nil && rec.LocalAnnotationsAssetID != rec.RemoteAnnotationsAssetID
+	switch docType {
+	case vault.DocTypeKDoc:
+		rec.Tier = ConflictTierKDoc
+	case vault.DocTypeMarkdown:
+		rec.Tier = ConflictTierMarkdown
+	case vault.DocTypeDrawing:
+		rec.Tier = ConflictTierDrawing
+	case vault.DocTypeFile:
+		if rec.AnnotationsOnly {
+			rec.Tier = ConflictTierPDFAnnotations
+		} else {
+			rec.Tier = ConflictTierFileMetadata
+		}
+	}
+	if !rec.RemoteDeleted && docType == vault.DocTypeFile && annotationsDiffer && !rec.BlobConflict && (isPDFNode(local) || isPDFNode(remote)) {
+		rec.AnnotationsOnly = true
+		rec.Tier = ConflictTierPDFAnnotations
+		kind = ConflictContent
+	}
+	return kind
+}
+
+func blobAssetID(node *vault.Node) string {
+	if node == nil || node.Blob == nil {
+		return ""
+	}
+	return node.Blob.AssetID
+}
+
+func isPDFNode(node *vault.Node) bool {
+	if node == nil || node.Blob == nil {
+		return false
+	}
+	mime := strings.ToLower(strings.TrimSpace(node.Blob.MimeType))
+	if mime == "application/pdf" {
+		return true
+	}
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(node.Blob.Filename)), ".pdf")
 }

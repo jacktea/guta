@@ -84,6 +84,15 @@ CREATE TABLE IF NOT EXISTS assets (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_assets_media_type ON assets(media_type);
+CREATE TABLE IF NOT EXISTS remote_assets (
+	sha256 TEXT PRIMARY KEY,
+	extension TEXT NOT NULL,
+	media_type TEXT NOT NULL,
+	byte_size INTEGER NOT NULL,
+	remote_path TEXT NOT NULL,
+	last_modified TEXT NOT NULL DEFAULT '',
+	recorded_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS indexed_docs (
 	doc_id TEXT PRIMARY KEY,
 	kind TEXT NOT NULL,
