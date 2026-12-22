@@ -56,6 +56,9 @@ type App struct {
 	exportSettings  ExportSettings
 	mermaidRenderer exportMermaidRenderer
 
+	pdfExtractorMu sync.RWMutex
+	pdfExtractor   vault.PDFPageExtractor
+
 	extMu          sync.Mutex
 	extManager     *externalEditManager
 	extOpenerMu    sync.RWMutex
@@ -102,6 +105,9 @@ func (a *App) persistActiveVault(root string) {
 // closing any previously active vault.
 func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
 	a.closeExternalEdit()
+	if ext := a.PDFPageExtractor(); ext != nil {
+		opts = append(opts, vault.WithPDFPageExtractor(ext))
+	}
 	v, err := vault.CreateVault(ctx, root, opts...)
 	if err != nil {
 		return nil, err
@@ -120,6 +126,9 @@ func (a *App) CreateVault(ctx context.Context, root string, opts ...vault.Option
 // OpenVault opens an existing vault and makes it the single active vault.
 func (a *App) OpenVault(ctx context.Context, root string, opts ...vault.Option) (*vault.Vault, error) {
 	a.closeExternalEdit()
+	if ext := a.PDFPageExtractor(); ext != nil {
+		opts = append(opts, vault.WithPDFPageExtractor(ext))
+	}
 	v, err := vault.OpenVault(ctx, root, opts...)
 	if err != nil {
 		return nil, err
@@ -164,6 +173,42 @@ func (a *App) Close() error {
 		return old.Close()
 	}
 	return nil
+}
+
+// SetPDFPageExtractor installs the offscreen PDF page text extractor for new
+// and currently active vaults, rescheduling PDF extraction when possible.
+func (a *App) SetPDFPageExtractor(extractor vault.PDFPageExtractor) {
+	if a == nil {
+		return
+	}
+	a.pdfExtractorMu.Lock()
+	a.pdfExtractor = extractor
+	a.pdfExtractorMu.Unlock()
+	if v := a.ActiveVault(); v != nil {
+		v.SetPDFPageExtractor(extractor)
+		if extractor != nil {
+			go func() { _ = v.RescheduleDocumentIndexing(context.Background()) }()
+		}
+	}
+}
+
+// PDFPageExtractor returns the configured offscreen PDF page extractor.
+func (a *App) PDFPageExtractor() vault.PDFPageExtractor {
+	if a == nil {
+		return nil
+	}
+	a.pdfExtractorMu.RLock()
+	defer a.pdfExtractorMu.RUnlock()
+	return a.pdfExtractor
+}
+
+// DocumentExtractionMeta returns persisted extraction metadata for one node.
+func (a *App) DocumentExtractionMeta(ctx context.Context, docID string) (vault.DocumentExtractionMeta, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return vault.DocumentExtractionMeta{}, err
+	}
+	return v.DocumentExtractionMeta(ctx, docID)
 }
 
 // ActiveVault returns the currently active vault, or nil if none is open.

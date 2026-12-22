@@ -36,6 +36,8 @@ const (
 	DefaultTrashRetention = 30 * 24 * time.Hour
 	// DefaultAssetGCSafetyWindow protects recently created assets from manual GC.
 	DefaultAssetGCSafetyWindow = 7 * 24 * time.Hour
+	// DefaultExtractionTimeout bounds one background content extraction job.
+	DefaultExtractionTimeout = 2 * time.Minute
 )
 
 // Meta is the synced vault identity stored in vault.json.
@@ -53,6 +55,8 @@ type Options struct {
 	AssetGCSafetyWindow time.Duration
 	MaxAssetBytes       int64
 	Cipher              BlobCipher
+	PDFPageExtractor    PDFPageExtractor
+	ExtractionTimeout   time.Duration
 }
 
 // Option mutates Vault options.
@@ -85,6 +89,22 @@ func WithTrashRetention(retention time.Duration) Option {
 	}
 }
 
+// WithPDFPageExtractor installs the offscreen PDF page text extractor.
+func WithPDFPageExtractor(extractor PDFPageExtractor) Option {
+	return func(o *Options) {
+		o.PDFPageExtractor = extractor
+	}
+}
+
+// WithExtractionTimeout overrides the per-job background extraction timeout.
+func WithExtractionTimeout(timeout time.Duration) Option {
+	return func(o *Options) {
+		if timeout > 0 {
+			o.ExtractionTimeout = timeout
+		}
+	}
+}
+
 // WithAssetGCSafetyWindow sets the minimum age before an unreferenced asset
 // may be physically removed by manual asset GC.
 func WithAssetGCSafetyWindow(window time.Duration) Option {
@@ -102,6 +122,7 @@ func resolveOptions(opts []Option) Options {
 		AssetGCSafetyWindow: DefaultAssetGCSafetyWindow,
 		MaxAssetBytes:       DefaultMaxAssetBytes,
 		Cipher:              NoopCipher{},
+		ExtractionTimeout:   DefaultExtractionTimeout,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -123,6 +144,9 @@ func resolveOptions(opts []Option) Options {
 	if o.Cipher == nil {
 		o.Cipher = NoopCipher{}
 	}
+	if o.ExtractionTimeout <= 0 {
+		o.ExtractionTimeout = DefaultExtractionTimeout
+	}
 	return o
 }
 
@@ -137,6 +161,9 @@ type Vault struct {
 	syncState  *SyncStateDB
 	extractors *ContentExtractorRegistry
 	indexQueue *indexQueue
+
+	pdfExtractorMu sync.RWMutex
+	pdfExtractor   PDFPageExtractor
 
 	indexWarnMu   sync.RWMutex
 	indexWarnings map[string]error
@@ -260,6 +287,7 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 		selfDeletes:         map[string]bool{},
 		extractors:          DefaultContentExtractorRegistry(),
 		indexWarnings:       map[string]error{},
+		pdfExtractor:        opts.PDFPageExtractor,
 	}
 	if err := v.ensureLayout(); err != nil {
 		return nil, err
@@ -411,6 +439,86 @@ func (v *Vault) TempDir() string { return v.tempDir() }
 
 // IndexDB returns the local FTS/index database handle.
 func (v *Vault) IndexDB() *IndexDB { return v.index }
+
+// PDFPageExtractor returns the configured offscreen PDF page extractor, if any.
+func (v *Vault) PDFPageExtractor() PDFPageExtractor {
+	if v == nil {
+		return nil
+	}
+	v.pdfExtractorMu.RLock()
+	defer v.pdfExtractorMu.RUnlock()
+	return v.pdfExtractor
+}
+
+// SetPDFPageExtractor installs or replaces the offscreen PDF page extractor.
+func (v *Vault) SetPDFPageExtractor(extractor PDFPageExtractor) {
+	if v == nil {
+		return
+	}
+	v.pdfExtractorMu.Lock()
+	v.pdfExtractor = extractor
+	v.pdfExtractorMu.Unlock()
+}
+
+// ExtractionTimeout returns the per-job extraction timeout.
+func (v *Vault) ExtractionTimeout() time.Duration {
+	if v == nil || v.opts.ExtractionTimeout <= 0 {
+		return DefaultExtractionTimeout
+	}
+	return v.opts.ExtractionTimeout
+}
+
+// RescheduleDocumentIndexing re-enqueues extraction for every active document
+// (used after installing a PDF page extractor on an already-open vault).
+func (v *Vault) RescheduleDocumentIndexing(ctx context.Context) error {
+	if v == nil || v.indexQueue == nil {
+		return nil
+	}
+	v.mu.RLock()
+	nodes, err := v.loadAllNodesLocked()
+	v.mu.RUnlock()
+	if err != nil {
+		return err
+	}
+	for _, n := range nodes {
+		if n == nil || n.IsDeleted() || n.Kind != NodeKindDocument {
+			continue
+		}
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		v.indexQueue.Schedule(n)
+	}
+	return nil
+}
+
+// NotifyAssetAvailable re-enqueues any active document referencing assetID so
+// deferred extraction (e.g. PDF body text) can run once Lazy Asset Fetch lands.
+func (v *Vault) NotifyAssetAvailable(ctx context.Context, assetID string) {
+	if v == nil || v.index == nil || v.indexQueue == nil {
+		return
+	}
+	sha, err := NormalizeAssetSHA256(assetID)
+	if err != nil {
+		return
+	}
+	ids, err := v.index.documentIDsForAsset(ctx, sha)
+	if err != nil {
+		return
+	}
+	for _, id := range ids {
+		v.mu.RLock()
+		node, nerr := v.readNodeFileLocked(id)
+		v.mu.RUnlock()
+		if nerr != nil || node == nil || node.IsDeleted() || node.Kind != NodeKindDocument {
+			continue
+		}
+		if node.Blob == nil {
+			continue
+		}
+		v.indexQueue.Schedule(node)
+	}
+}
 
 // ContentExtractors returns the vault's pluggable content extractor registry.
 func (v *Vault) ContentExtractors() *ContentExtractorRegistry {

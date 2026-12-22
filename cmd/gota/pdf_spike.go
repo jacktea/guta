@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/egoist/mygo"
 	"github.com/jacktea/gota/internal/desktop"
@@ -30,6 +31,72 @@ func minimalChinesePDF() []byte {
 		"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /FontDescriptor 7 0 R /DW 1000 >>",
 		"<< /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 80 >>",
 	}
+	var buf bytes.Buffer
+	buf.WriteString("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n")
+	offsets := make([]int, len(objects)+1)
+	for i, body := range objects {
+		offsets[i+1] = buf.Len()
+		fmt.Fprintf(&buf, "%d 0 obj\n%s\nendobj\n", i+1, body)
+	}
+	xrefOffset := buf.Len()
+	fmt.Fprintf(&buf, "xref\n0 %d\n", len(objects)+1)
+	buf.WriteString("0000000000 65535 f \n")
+	for i := 1; i <= len(objects); i++ {
+		fmt.Fprintf(&buf, "%010d 00000 n \n", offsets[i])
+	}
+	fmt.Fprintf(&buf, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xrefOffset)
+	return buf.Bytes()
+}
+
+// chineseTextHex encodes text as UTF-16BE hex for PDF Unicode strings.
+func chineseTextHex(text string) string {
+	units := utf16.Encode([]rune(text))
+	var b strings.Builder
+	for _, u := range units {
+		fmt.Fprintf(&b, "%04X", u)
+	}
+	return b.String()
+}
+
+// buildChinesePagesPDF builds a valid multi-page PDF using the predefined
+// STSong-Light CID font + UniGB-UCS2-H. Empty page text produces a page with
+// only a vector rectangle (no text layer), modeling an image-only/scanned PDF.
+func buildChinesePagesPDF(texts []string) []byte {
+	if len(texts) == 0 {
+		texts = []string{""}
+	}
+	n := len(texts)
+	pageIDs := make([]int, n)
+	contentIDs := make([]int, n)
+	for i := 0; i < n; i++ {
+		pageIDs[i] = 3 + i
+		contentIDs[i] = 3 + n + i
+	}
+	fontID := 3 + 2*n
+	cidID := fontID + 1
+	descID := fontID + 2
+	objects := make([]string, 0, descID)
+	objects = append(objects, "<< /Type /Catalog /Pages 2 0 R >>")
+	kids := make([]string, 0, n)
+	for _, id := range pageIDs {
+		kids = append(kids, fmt.Sprintf("%d 0 R", id))
+	}
+	objects = append(objects, fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), n))
+	for i := 0; i < n; i++ {
+		objects = append(objects, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 240] /Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>", fontID, contentIDs[i]))
+	}
+	for _, text := range texts {
+		content := "q 0 0 20 20 re f Q"
+		if text != "" {
+			content = fmt.Sprintf("BT /F1 24 Tf 24 110 Td <%s> Tj ET", chineseTextHex(text))
+		}
+		objects = append(objects, fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
+	}
+	objects = append(objects,
+		"<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts ["+fmt.Sprintf("%d 0 R", cidID)+"] >>",
+		"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /FontDescriptor "+fmt.Sprintf("%d 0 R", descID)+" /DW 1000 >>",
+		"<< /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 80 >>",
+	)
 	var buf bytes.Buffer
 	buf.WriteString("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n")
 	offsets := make([]int, len(objects)+1)
@@ -443,5 +510,169 @@ try {
 	}
 
 	fmt.Printf("[PASS] Spike 5: PDF plugin rendered offline Chinese CMap (%q), Range/206 load, sidecar save/reload, annotated PDF export, shortcuts routed from Shadow DOM\n", strings.TrimSpace(textModel.Text))
+	return nil
+}
+
+func verifyPDFExtractionSpike(ctx context.Context, st *desktop.ShellState) error {
+	root := filepath.Join(os.TempDir(), fmt.Sprintf("gota-pdf-extract-spike-%d", time.Now().UnixNano()))
+	defer func() { _ = os.RemoveAll(root) }()
+	if _, err := st.CreateVault(ctx, root); err != nil {
+		return fmt.Errorf("pdf extraction spike create vault: %w", err)
+	}
+	v := st.App().ActiveVault()
+	if v == nil {
+		return fmt.Errorf("pdf extraction spike: active vault missing")
+	}
+	if v.PDFPageExtractor() == nil {
+		return fmt.Errorf("pdf extraction spike: app did not wire offscreen PDF extractor")
+	}
+
+	// 1. Multi-page Chinese sample + annotation/comment sidecar.
+	annRec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{
+  "version": "1.0",
+  "annotations": [
+    {
+      "id": "spike-ann-1", "pageIndex": 1, "type": "highlight",
+      "metadata": { "createdAt": 1, "content": "第二页批注 中文批注唯一" },
+      "commentThread": { "id": "spike-thread-1", "targetAnnotationId": "spike-ann-1", "comments": [
+        { "id": "spike-comment-1", "authorId": "u1", "content": { "text": "评论线程 中文评论唯一" }, "createdAt": 2 }
+      ] }
+    }
+  ]
+}`))
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike store annotations: %w", err)
+	}
+	pdfBytes := buildChinesePagesPDF([]string{"中文第一页 cjkpage1", "中文第二页 cjkpage2"})
+	pdfRec, err := v.StoreBlobAsset(ctx, "chinese-multipage.pdf", "application/pdf", pdfBytes)
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike store pdf: %w", err)
+	}
+	cjkNode, err := st.App().CreateNode(ctx, vault.CreateNodeInput{
+		Kind:               vault.NodeKindDocument,
+		DocType:            vault.DocTypeFile,
+		Title:              "Multi Page Chinese PDF",
+		AnnotationsAssetID: annRec.SHA256,
+		Blob: &vault.NodeBlob{
+			AssetID:  pdfRec.SHA256,
+			Filename: "chinese-multipage.pdf",
+			MimeType: "application/pdf",
+			ByteSize: pdfRec.ByteSize,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike create node: %w", err)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	err = st.App().WaitIndexing(waitCtx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike WaitIndexing: %w", err)
+	}
+	if warning := v.IndexWarning(cjkNode.ID); warning != nil {
+		return fmt.Errorf("pdf extraction spike unexpected warning: %w", warning)
+	}
+	blocks, err := v.DocumentBlocks(ctx, cjkNode.ID)
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike DocumentBlocks: %w", err)
+	}
+	byID := map[string]vault.DocumentBlock{}
+	for _, b := range blocks {
+		byID[b.BlockID] = b
+	}
+	if p1, ok := byID["page_1"]; !ok || !strings.Contains(p1.Text, "中文第一页") || !strings.Contains(p1.Text, "cjkpage1") {
+		return fmt.Errorf("pdf extraction spike page_1 = %+v (all=%+v)", p1, blocks)
+	}
+	if p2, ok := byID["page_2"]; !ok || !strings.Contains(p2.Text, "中文第二页") || !strings.Contains(p2.Text, "cjkpage2") {
+		return fmt.Errorf("pdf extraction spike page_2 = %+v (all=%+v)", p2, blocks)
+	}
+	if cmt, ok := byID["pdf_comment_spike-ann-1"]; !ok || cmt.Page != 2 ||
+		!strings.Contains(cmt.Text, "中文批注唯一") || !strings.Contains(cmt.Text, "中文评论唯一") {
+		return fmt.Errorf("pdf extraction spike comment block = %+v (all=%+v)", cmt, blocks)
+	}
+	meta, err := v.DocumentExtractionMeta(ctx, cjkNode.ID)
+	if err != nil || meta.PageCount != 2 || meta.NoTextLayer {
+		return fmt.Errorf("pdf extraction spike metadata = %+v err=%v", meta, err)
+	}
+	search, err := st.App().Search(ctx, vault.SearchRequest{Query: "cjkpage2"})
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike search page2: %w", err)
+	}
+	foundPage2 := false
+	for _, hit := range search.Results {
+		if hit.DocID == cjkNode.ID && hit.BlockID == "page_2" && hit.Anchor == "page_2" && hit.Page == 2 {
+			foundPage2 = true
+		}
+	}
+	if !foundPage2 {
+		return fmt.Errorf("pdf extraction spike page_2 search hit missing: %+v", search.Results)
+	}
+	commentSearch, err := st.App().Search(ctx, vault.SearchRequest{Query: "中文评论唯一"})
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike search comment: %w", err)
+	}
+	foundComment := false
+	for _, hit := range commentSearch.Results {
+		if hit.DocID == cjkNode.ID && hit.BlockID == "pdf_comment_spike-ann-1" && hit.Anchor == "page_2" && hit.Page == 2 {
+			foundComment = true
+		}
+	}
+	if !foundComment {
+		return fmt.Errorf("pdf extraction spike comment search hit missing: %+v", commentSearch.Results)
+	}
+
+	// 2. Scanned/image-only PDF: no text layer, no page blocks, clear metadata.
+	scanBytes := buildChinesePagesPDF([]string{""})
+	scanRec, err := v.StoreBlobAsset(ctx, "scan.pdf", "application/pdf", scanBytes)
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike store scan: %w", err)
+	}
+	scanNode, err := st.App().CreateNode(ctx, vault.CreateNodeInput{
+		Kind:    vault.NodeKindDocument,
+		DocType: vault.DocTypeFile,
+		Title:   "Scanned PDF",
+		Blob: &vault.NodeBlob{
+			AssetID:  scanRec.SHA256,
+			Filename: "scan.pdf",
+			MimeType: "application/pdf",
+			ByteSize: scanRec.ByteSize,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike create scan node: %w", err)
+	}
+	waitCtx, cancel = context.WithTimeout(ctx, 40*time.Second)
+	err = st.App().WaitIndexing(waitCtx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike WaitIndexing(scan): %w", err)
+	}
+	if warning := v.IndexWarning(scanNode.ID); warning != nil {
+		return fmt.Errorf("pdf extraction spike scan warning: %w", warning)
+	}
+	scanMeta, err := v.DocumentExtractionMeta(ctx, scanNode.ID)
+	if err != nil || !scanMeta.NoTextLayer || scanMeta.PageCount != 1 {
+		return fmt.Errorf("pdf extraction spike scanned metadata = %+v err=%v", scanMeta, err)
+	}
+	scanBlocks, err := v.DocumentBlocks(ctx, scanNode.ID)
+	if err != nil || len(scanBlocks) != 0 {
+		return fmt.Errorf("pdf extraction spike scanned blocks = %+v err=%v", scanBlocks, err)
+	}
+	scanSearch, err := st.App().Search(ctx, vault.SearchRequest{Query: "Scanned PDF"})
+	if err != nil {
+		return fmt.Errorf("pdf extraction spike search scanned title: %w", err)
+	}
+	foundScanTitle := false
+	for _, hit := range scanSearch.Results {
+		if hit.DocID == scanNode.ID && hit.MatchType == "title" {
+			foundScanTitle = true
+		}
+	}
+	if !foundScanTitle {
+		return fmt.Errorf("pdf extraction spike scanned title hit missing: %+v", scanSearch.Results)
+	}
+
+	fmt.Printf("[PASS] Spike 6: Offscreen PDF extraction produced deterministic Chinese pages (%q / %q), indexed annotation comments, and degraded scanned PDF without text layer\n",
+		strings.TrimSpace(byID["page_1"].Text), strings.TrimSpace(byID["page_2"].Text))
 	return nil
 }

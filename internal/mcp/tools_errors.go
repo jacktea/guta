@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 
 	"github.com/jacktea/DocFabric/pkg/kdoc"
@@ -56,6 +57,14 @@ func (ct *coreTools) nodeMetadata(n *vault.Node) map[string]any {
 		"deleted":          n.IsDeleted(),
 		"deleted_at":       deletedAt,
 		"deleted_batch_id": deletedBatchID,
+	}
+	if ct != nil && ct.app != nil && vault.IsPDFNode(n) {
+		if meta, err := ct.app.DocumentExtractionMeta(context.Background(), n.ID); err == nil {
+			out["no_text_layer"] = meta.NoTextLayer
+			if meta.PageCount > 0 {
+				out["page_count"] = meta.PageCount
+			}
+		}
 	}
 	return out
 }

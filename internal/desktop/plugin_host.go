@@ -189,6 +189,9 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 		delete(ph.fetchCancel, node.ID)
 		ph.mu.Unlock()
 		if err == nil {
+			if v := st.app.ActiveVault(); v != nil {
+				v.NotifyAssetAvailable(context.Background(), assetID)
+			}
 			st.markTabAssetReady(node.ID, true)
 		}
 	}()

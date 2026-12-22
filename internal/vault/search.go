@@ -360,9 +360,10 @@ func (s *IndexDB) queryBlockHits(ctx context.Context, ftsQuery, tagClause string
 SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.asset_ready,
        fts_blocks.block_id, fts_blocks.top_level_block_id, fts_blocks.block_type,
        fts_blocks.heading_level, fts_blocks.ordinal, fts_blocks.text,
-       bm25(fts_blocks) AS rank
+       COALESCE(b.page, 0), bm25(fts_blocks) AS rank
 FROM fts_blocks
 JOIN indexed_docs d ON d.doc_id = fts_blocks.doc_id
+LEFT JOIN doc_blocks b ON b.doc_id = fts_blocks.doc_id AND b.block_id = fts_blocks.block_id
 WHERE fts_blocks MATCH ? AND d.kind = 'document'` + tagClause + `
 ORDER BY rank ASC, d.doc_id ASC, fts_blocks.ordinal ASC
 LIMIT ?`
@@ -383,10 +384,11 @@ LIMIT ?`
 			blockID, topLevelID, blockType            string
 			headingLevel, ordinal                     int
 			text                                      string
+			page                                      int
 			rank                                      float64
 		)
 		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &assetReady,
-			&blockID, &topLevelID, &blockType, &headingLevel, &ordinal, &text, &rank); err != nil {
+			&blockID, &topLevelID, &blockType, &headingLevel, &ordinal, &text, &page, &rank); err != nil {
 			return nil, fmt.Errorf("vault: scan block hit: %w", err)
 		}
 		var tagList []string
@@ -396,6 +398,13 @@ LIMIT ?`
 			score = 0
 		}
 		snippet, plain := highlightSnippet(text, terms, 180)
+		if page <= 0 {
+			page = shardPage(blockID)
+		}
+		anchor := blockID
+		if strings.HasPrefix(blockID, "pdf_comment_") && page > 0 {
+			anchor = fmt.Sprintf("page_%d", page)
+		}
 		out = append(out, rawSearchHit{
 			ordinal: ordinal,
 			result: SearchResult{
@@ -407,11 +416,12 @@ LIMIT ?`
 				AssetReady:      assetReady != 0,
 				MatchType:       "block",
 				BlockID:         blockID,
-				Anchor:          blockID,
-				Anchors:         []string{blockID},
+				Anchor:          anchor,
+				Anchors:         []string{anchor},
 				TopLevelBlockID: topLevelID,
 				BlockType:       blockType,
 				HeadingLevel:    headingLevel,
+				Page:            page,
 				Snippet:         snippet,
 				PlainSnippet:    plain,
 				Tags:            tagList,

@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 )
@@ -174,9 +175,23 @@ func (q *indexQueue) run(job *indexJob) {
 		job.cancel()
 		return
 	}
-	extracted, err := q.v.extractNodeContent(job.ctx, job.node)
+	runCtx := job.ctx
+	var timeoutCancel context.CancelFunc
+	if timeout := q.v.ExtractionTimeout(); timeout > 0 {
+		runCtx, timeoutCancel = context.WithTimeout(job.ctx, timeout)
+		defer timeoutCancel()
+	}
+	extracted, err := q.v.extractNodeContent(runCtx, job.node)
+	if timeoutCancel != nil {
+		timeoutCancel()
+	}
 	if err != nil {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		switch {
+		case errors.Is(err, context.Canceled):
+			// Superseded by a newer snapshot or vault shutdown.
+		case errors.Is(err, context.DeadlineExceeded) && job.ctx.Err() == nil:
+			q.v.recordIndexWarning(job.node.ID, fmt.Errorf("extraction timed out after %s: %w", q.v.ExtractionTimeout(), err))
+		default:
 			q.v.recordIndexWarning(job.node.ID, err)
 		}
 		job.cancel()

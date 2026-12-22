@@ -24,6 +24,7 @@ type SearchResult struct {
 	TopLevelBlockID string   `json:"top_level_block_id,omitempty"`
 	BlockType       string   `json:"block_type,omitempty"`
 	HeadingLevel    int      `json:"heading_level,omitempty"`
+	Page            int      `json:"page,omitempty"`
 	Snippet         string   `json:"snippet"`
 	PlainSnippet    string   `json:"plain_snippet"`
 	Tags            []string `json:"tags,omitempty"`

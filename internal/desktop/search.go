@@ -252,7 +252,11 @@ func (st *ShellState) OpenSearchResult(ctx context.Context, result vault.SearchR
 	if strings.TrimSpace(result.DocID) == "" {
 		return errors.New("desktop: search result missing doc_id")
 	}
-	_, err := st.OpenDocumentAt(ctx, result.DocID, result.BlockID, 1600)
+	anchor := strings.TrimSpace(result.Anchor)
+	if anchor == "" {
+		anchor = result.BlockID
+	}
+	_, err := st.OpenDocumentAt(ctx, result.DocID, anchor, 1600)
 	if err != nil {
 		return err
 	}
@@ -267,6 +271,18 @@ func (st *ShellState) OpenDocumentAt(ctx context.Context, docID, blockID string,
 		return TabInfo{}, errors.New("desktop: missing shell state")
 	}
 	blockID = strings.TrimSpace(blockID)
+	if strings.HasPrefix(blockID, "pdf_comment_") && st.app != nil {
+		if v := st.app.ActiveVault(); v != nil {
+			if blocks, berr := v.IndexedBlocks(ctx, docID); berr == nil {
+				for _, b := range blocks {
+					if b.BlockID == blockID && b.Page > 0 {
+						blockID = fmt.Sprintf("page_%d", b.Page)
+						break
+					}
+				}
+			}
+		}
+	}
 	tab, err := st.openTabInternalWithAnchor(ctx, docID, false, blockID)
 	if err != nil {
 		return TabInfo{}, err

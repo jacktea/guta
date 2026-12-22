@@ -583,6 +583,7 @@ func (e *Engine) downloadRemoteAsset(ctx context.Context, client *Client, sha st
 		}
 	}
 	_ = e.vault.ClearRemoteAssetState(ctx, sha)
+	e.vault.NotifyAssetAvailable(context.Background(), sha)
 	reportDone(rec)
 	return rec, nil
 }
