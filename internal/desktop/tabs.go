@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -18,17 +20,48 @@ const DefaultAutosaveDelay = 800 * time.Millisecond
 type TabViewMode string
 
 const (
-	TabViewEditor TabViewMode = "editor"
-	TabViewDiff   TabViewMode = "diff"
+	TabViewView     TabViewMode = "view"
+	TabViewConflict TabViewMode = "conflict"
+	// Legacy aliases retained for backward compatibility with editor/diff callers.
+	TabViewEditor TabViewMode = TabViewView
+	TabViewDiff   TabViewMode = TabViewConflict
 )
+
+// NormalizeTabViewMode accepts the canonical view/conflict modes and the
+// legacy editor/diff aliases, returning the canonical mode or an error.
+func NormalizeTabViewMode(mode TabViewMode) (TabViewMode, error) {
+	switch strings.ToLower(strings.TrimSpace(string(mode))) {
+	case "view", "editor", "":
+		if strings.TrimSpace(string(mode)) == "" {
+			return "", fmt.Errorf("desktop: invalid tab view mode %q", mode)
+		}
+		return TabViewView, nil
+	case "conflict", "diff":
+		return TabViewConflict, nil
+	default:
+		return "", fmt.Errorf("desktop: invalid tab view mode %q", mode)
+	}
+}
+
+// IsConflict reports whether the mode renders the conflict/merge view.
+func (m TabViewMode) IsConflict() bool {
+	return m == TabViewConflict
+}
 
 // TabInfo is the IPC/UI-facing metadata for one open document tab.
 type TabInfo struct {
 	ID          string      `json:"id"`
 	DocID       string      `json:"doc_id"`
 	Title       string      `json:"title"`
+	DocType     string      `json:"doc_type,omitempty"`
+	MimeType    string      `json:"mime_type,omitempty"`
+	Filename    string      `json:"filename,omitempty"`
+	BlobAssetID string      `json:"blob_asset_id,omitempty"`
+	AssetReady  bool        `json:"asset_ready"`
 	ViewMode    TabViewMode `json:"view_mode"`
 	ScrollTop   float64     `json:"scroll_top"`
+	Page        int         `json:"page,omitempty"`
+	Zoom        float64     `json:"zoom,omitempty"`
 	Dirty       bool        `json:"dirty"`
 	Rev         int64       `json:"rev"`
 	ContentHash string      `json:"content_hash"`
@@ -36,12 +69,19 @@ type TabInfo struct {
 }
 
 type tabRecord struct {
-	ID          string
-	DocID       string
-	Title       string
-	ViewMode    TabViewMode
-	ScrollTop   float64
-	Dirty       bool
+	ID                string
+	DocID             string
+	Title             string
+	DocType           string
+	MimeType          string
+	Filename          string
+	BlobAssetID       string
+	AssetReady        bool
+	Anchor            string
+	ViewMode          TabViewMode
+	ScrollTop         float64
+	ViewState         map[string]any
+	Dirty             bool
 	Rev               int64
 	ContentHash       string
 	notifyGen         uint64
@@ -52,13 +92,88 @@ func tabIDForDoc(docID string) string {
 	return "tab_" + docID
 }
 
+func tabInfosEqual(a, b []TabInfo) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].DocID != b[i].DocID || a[i].Title != b[i].Title ||
+			a[i].DocType != b[i].DocType || a[i].MimeType != b[i].MimeType ||
+			a[i].Filename != b[i].Filename || a[i].BlobAssetID != b[i].BlobAssetID ||
+			a[i].AssetReady != b[i].AssetReady || a[i].ViewMode != b[i].ViewMode ||
+			a[i].ScrollTop != b[i].ScrollTop || a[i].Page != b[i].Page || a[i].Zoom != b[i].Zoom ||
+			a[i].Dirty != b[i].Dirty ||
+			a[i].Rev != b[i].Rev || a[i].ContentHash != b[i].ContentHash ||
+			a[i].Active != b[i].Active {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneViewState(in map[string]any) map[string]any {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func viewStateInt(state map[string]any, key string) int {
+	if state == nil {
+		return 0
+	}
+	switch v := state[key].(type) {
+	case float64:
+		return int(v)
+	case float32:
+		return int(v)
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case int32:
+		return int(v)
+	}
+	return 0
+}
+
+func viewStateFloat(state map[string]any, key string) float64 {
+	if state == nil {
+		return 0
+	}
+	switch v := state[key].(type) {
+	case float64:
+		return v
+	case float32:
+		return float64(v)
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	case int32:
+		return float64(v)
+	}
+	return 0
+}
+
 func (t *tabRecord) info(activeID string) TabInfo {
 	return TabInfo{
 		ID:          t.ID,
 		DocID:       t.DocID,
 		Title:       t.Title,
+		DocType:     t.DocType,
+		MimeType:    t.MimeType,
+		Filename:    t.Filename,
+		BlobAssetID: t.BlobAssetID,
+		AssetReady:  t.AssetReady,
 		ViewMode:    t.ViewMode,
 		ScrollTop:   t.ScrollTop,
+		Page:        viewStateInt(t.ViewState, "page"),
+		Zoom:        viewStateFloat(t.ViewState, "zoom"),
 		Dirty:       t.Dirty,
 		Rev:         t.Rev,
 		ContentHash: t.ContentHash,
@@ -192,6 +307,145 @@ func isEffectivelyEmptyKdoc(kdoc map[string]any) bool {
 	return ok && len(bItems) == 0
 }
 
+type tabDocumentMeta struct {
+	DocType     string
+	MimeType    string
+	Filename    string
+	BlobAssetID string
+	AssetReady  bool
+}
+
+func nodeAssetReady(v *vault.Vault, node *vault.Node) bool {
+	if node == nil || node.Kind != vault.NodeKindDocument {
+		return false
+	}
+	if node.EffectiveDocType() == vault.DocTypeKDoc {
+		return true
+	}
+	if node.Blob == nil || strings.TrimSpace(node.Blob.AssetID) == "" {
+		return false
+	}
+	if v != nil {
+		return v.NodeAssetReady(node)
+	}
+	return false
+}
+
+func tabMetaForNode(v *vault.Vault, node *vault.Node) tabDocumentMeta {
+	if node == nil || node.Kind != vault.NodeKindDocument {
+		return tabDocumentMeta{}
+	}
+	docType := string(node.EffectiveDocType())
+	meta := tabDocumentMeta{
+		DocType:    docType,
+		MimeType:   vault.NodeMimeType(node),
+		AssetReady: nodeAssetReady(v, node),
+	}
+	if node.Blob != nil {
+		meta.Filename = node.Blob.Filename
+		meta.BlobAssetID = node.Blob.AssetID
+	}
+	return meta
+}
+
+func viewStateScrollTop(state map[string]any, fallback float64) float64 {
+	if state != nil {
+		if raw, ok := state["scrollTop"]; ok {
+			switch v := raw.(type) {
+			case float64:
+				if v >= 0 {
+					return v
+				}
+			case float32:
+				if v >= 0 {
+					return float64(v)
+				}
+			case int:
+				if v >= 0 {
+					return float64(v)
+				}
+			case int64:
+				if v >= 0 {
+					return float64(v)
+				}
+			}
+		}
+	}
+	return fallback
+}
+
+// applyViewState merges a plugin's arbitrary view state (scrollTop/page/zoom/etc)
+// into a tab record, keeping the legacy ScrollTop field synchronized.
+func (t *tabRecord) applyViewState(viewState map[string]any, scrollTop float64, hasScroll bool) {
+	if len(viewState) > 0 {
+		if t.ViewState == nil {
+			t.ViewState = make(map[string]any, len(viewState))
+		}
+		for k, v := range viewState {
+			t.ViewState[k] = v
+		}
+	}
+	if hasScroll {
+		if scrollTop < 0 {
+			scrollTop = 0
+		}
+		t.ScrollTop = scrollTop
+		if t.ViewState == nil {
+			t.ViewState = map[string]any{}
+		}
+		t.ViewState["scrollTop"] = scrollTop
+		return
+	}
+	t.ScrollTop = viewStateScrollTop(viewState, t.ScrollTop)
+	if len(viewState) > 0 && t.ViewState == nil {
+		t.ViewState = map[string]any{"scrollTop": t.ScrollTop}
+	}
+}
+
+func effectiveViewState(buf EditorBuffer) map[string]any {
+	vs := cloneViewState(buf.ViewState)
+	ensure := func() {
+		if vs == nil {
+			vs = map[string]any{}
+		}
+	}
+	if _, ok := vs["scrollTop"]; !ok {
+		ensure()
+		if buf.ScrollTop < 0 {
+			vs["scrollTop"] = float64(0)
+		} else {
+			vs["scrollTop"] = buf.ScrollTop
+		}
+	}
+	if buf.Page != 0 {
+		ensure()
+		if _, ok := vs["page"]; !ok {
+			vs["page"] = float64(buf.Page)
+		}
+	}
+	if buf.Zoom != 0 {
+		ensure()
+		if _, ok := vs["zoom"]; !ok {
+			vs["zoom"] = buf.Zoom
+		}
+	}
+	return vs
+}
+
+func (st *ShellState) updateTabViewStateFromBufferLocked(tabID string, buf EditorBuffer) {
+	st.tabMu.Lock()
+	defer st.tabMu.Unlock()
+	rec := st.findTabByIDLocked(tabID)
+	if rec == nil {
+		return
+	}
+	if buf.DocID != "" && buf.DocID != rec.DocID {
+		return
+	}
+	vs := effectiveViewState(buf)
+	rec.applyViewState(vs, buf.ScrollTop, buf.ScrollTop >= 0)
+}
+
 // kdocDiffersFromBaseline reports whether the live editor KDoc differs from
 // the tab's last-persisted content_hash baseline (detects unsignaled mutations
 // even when the frontend dirty flag is false).
@@ -221,9 +475,9 @@ func (st *ShellState) autosaveStopLocked() {
 	st.autosaveDocID = ""
 }
 
-// SetEditorRuntime attaches the WebView editor runtime used for dirty probes
-// and document application.
-func (st *ShellState) SetEditorRuntime(rt EditorRuntime) {
+// SetPluginRuntime attaches the WebView Document Plugin runtime used for dirty
+// probes, flush, and view-state persistence.
+func (st *ShellState) SetPluginRuntime(rt PluginRuntime) {
 	if st == nil {
 		return
 	}
@@ -232,14 +486,24 @@ func (st *ShellState) SetEditorRuntime(rt EditorRuntime) {
 	st.tabMu.Unlock()
 }
 
-// EditorRuntime returns the currently installed editor runtime, if any.
-func (st *ShellState) EditorRuntime() EditorRuntime {
+// PluginRuntime returns the currently installed Document Plugin runtime, if any.
+func (st *ShellState) PluginRuntime() PluginRuntime {
 	if st == nil {
 		return nil
 	}
 	st.tabMu.Lock()
 	defer st.tabMu.Unlock()
 	return st.editorRuntime
+}
+
+// SetEditorRuntime retains the legacy alias for SetPluginRuntime.
+func (st *ShellState) SetEditorRuntime(rt EditorRuntime) {
+	st.SetPluginRuntime(rt)
+}
+
+// EditorRuntime returns the currently installed editor runtime, if any.
+func (st *ShellState) EditorRuntime() EditorRuntime {
+	return st.PluginRuntime()
 }
 
 // SetAutosaveDelay overrides the editor autosave debounce (primarily for tests).
@@ -301,6 +565,10 @@ func (st *ShellState) OpenTab(ctx context.Context, docID string) (TabInfo, error
 }
 
 func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTitle bool) (TabInfo, error) {
+	return st.openTabInternalWithAnchor(ctx, docID, focusTitle, "")
+}
+
+func (st *ShellState) openTabInternalWithAnchor(ctx context.Context, docID string, focusTitle bool, anchor string) (TabInfo, error) {
 	if st == nil || st.app == nil {
 		return TabInfo{}, errors.New("desktop: missing shell state")
 	}
@@ -316,6 +584,10 @@ func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTi
 		st.setStatusError(err)
 		return TabInfo{}, err
 	}
+	return st.openTabForNode(ctx, node, focusTitle, anchor)
+}
+
+func (st *ShellState) openTabForNode(ctx context.Context, node *vault.Node, focusTitle bool, anchor string) (TabInfo, error) {
 	if node.Kind != vault.NodeKindDocument {
 		err := vault.ErrNotDocument
 		st.setStatusError(err)
@@ -326,6 +598,9 @@ func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTi
 		st.setStatusError(err)
 		return TabInfo{}, err
 	}
+	docID := node.ID
+	v := st.app.ActiveVault()
+	meta := tabMetaForNode(v, node)
 
 	st.flushPendingDocTitle(ctx)
 
@@ -336,6 +611,14 @@ func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTi
 	active := st.activeTabCopyLocked()
 	st.tabMu.Unlock()
 	if active != nil && active.DocID == docID {
+		if active.Anchor != anchor {
+			st.tabMu.Lock()
+			if rec := st.findTabByIDLocked(active.ID); rec != nil {
+				rec.Anchor = anchor
+			}
+			st.tabMu.Unlock()
+			_ = st.applyActiveRuntime(ctx)
+		}
 		return st.tabInfoCopy(active.ID), nil
 	}
 	if active != nil {
@@ -351,7 +634,13 @@ func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTi
 			ID:                tabIDForDoc(docID),
 			DocID:             docID,
 			Title:             node.Title,
-			ViewMode:          TabViewEditor,
+			DocType:           meta.DocType,
+			MimeType:          meta.MimeType,
+			Filename:          meta.Filename,
+			BlobAssetID:       meta.BlobAssetID,
+			AssetReady:        meta.AssetReady,
+			Anchor:            anchor,
+			ViewMode:          TabViewView,
 			Rev:               node.Rev,
 			ContentHash:       node.ContentHash,
 			pendingFocusTitle: focusTitle,
@@ -359,6 +648,12 @@ func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTi
 		st.tabs = append(st.tabs, rec)
 	} else {
 		rec.Title = node.Title
+		rec.DocType = meta.DocType
+		rec.MimeType = meta.MimeType
+		rec.Filename = meta.Filename
+		rec.BlobAssetID = meta.BlobAssetID
+		rec.AssetReady = meta.AssetReady
+		rec.Anchor = anchor
 		rec.Rev = node.Rev
 		rec.ContentHash = node.ContentHash
 		rec.Dirty = false
@@ -579,11 +874,12 @@ func (st *ShellState) SetTabViewMode(ctx context.Context, tabID string, mode Tab
 	if st == nil || st.app == nil {
 		return TabInfo{}, errors.New("desktop: missing shell state")
 	}
-	if mode != TabViewEditor && mode != TabViewDiff {
-		err := fmt.Errorf("desktop: invalid tab view mode %q", mode)
+	normalizedMode, err := NormalizeTabViewMode(mode)
+	if err != nil {
 		st.setStatusError(err)
 		return TabInfo{}, err
 	}
+	mode = normalizedMode
 	st.flushPendingDocTitle(ctx)
 
 	st.flushMu.Lock()
@@ -640,9 +936,9 @@ func (st *ShellState) ToggleActiveTabView(ctx context.Context) (TabInfo, error) 
 	if active == nil {
 		return TabInfo{}, nil
 	}
-	next := TabViewDiff
-	if active.ViewMode == TabViewDiff {
-		next = TabViewEditor
+	next := TabViewConflict
+	if active.ViewMode == TabViewConflict {
+		next = TabViewView
 	}
 	return st.SetTabViewMode(ctx, active.ID, next)
 }
@@ -658,7 +954,20 @@ func (st *ShellState) UpdateTabScroll(_ context.Context, docID string, scrollTop
 	}
 	st.tabMu.Lock()
 	if rec := st.findTabByDocLocked(strings.TrimSpace(docID)); rec != nil {
-		rec.ScrollTop = scrollTop
+		rec.applyViewState(nil, scrollTop, true)
+	}
+	st.tabMu.Unlock()
+	return nil
+}
+
+// UpdateTabViewState persists arbitrary plugin view state (scrollTop/page/zoom/mode).
+func (st *ShellState) UpdateTabViewState(_ context.Context, docID string, viewState map[string]any) error {
+	if st == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	st.tabMu.Lock()
+	if rec := st.findTabByDocLocked(strings.TrimSpace(docID)); rec != nil {
+		rec.applyViewState(viewState, rec.ScrollTop, false)
 	}
 	st.tabMu.Unlock()
 	return nil
@@ -718,7 +1027,19 @@ func (st *ShellState) runAutosave(gen uint64, docID string) {
 	_, _ = st.FlushDocument(context.Background(), docID)
 }
 
-// ProbeDirtyBuffer reads the live WebView editor dirty buffer without clearing
+func bufferHasEditorContent(buf EditorBuffer) bool {
+	return buf.Dirty || len(buf.Kdoc) > 0 || payloadHasContent(buf.EffectiveDirtyPayload())
+}
+
+func payloadHasContent(p *PluginFlushPayload) bool {
+	if p == nil {
+		return false
+	}
+	return p.Kind != "" || len(p.Kdoc) > 0 || p.MarkdownText != "" ||
+		len(p.DrawingBundle) > 0 || len(p.PDFAnnotations) > 0
+}
+
+// ProbeDirtyBuffer reads the live WebView plugin dirty buffer without clearing
 // it. If the runtime is unavailable and a tab may be dirty, it returns an error
 // instead of reporting clean.
 func (st *ShellState) ProbeDirtyBuffer(ctx context.Context) (DirtyBufferStatus, error) {
@@ -732,10 +1053,16 @@ func (st *ShellState) ProbeDirtyBuffer(ctx context.Context) (DirtyBufferStatus, 
 	if tab == nil {
 		return DirtyBufferStatus{}, nil
 	}
+	docType := tab.DocType
+	if docType == "" {
+		docType = string(vault.DocTypeKDoc)
+	}
 	status := DirtyBufferStatus{
 		DocID:            tab.DocID,
 		TabID:            tab.ID,
+		DocType:          docType,
 		Rev:              tab.Rev,
+		ViewState:        cloneViewState(tab.ViewState),
 		RuntimeAvailable: rt != nil,
 	}
 	if rt == nil {
@@ -752,20 +1079,41 @@ func (st *ShellState) ProbeDirtyBuffer(ctx context.Context) (DirtyBufferStatus, 
 		st.setStatusError(err)
 		return status, err
 	}
-	if buf.DocID != "" && buf.DocID != tab.DocID && (buf.Dirty || len(buf.Kdoc) > 0) {
+	if buf.DocID != "" && buf.DocID != tab.DocID && bufferHasEditorContent(buf) {
 		err := fmt.Errorf("desktop: editor buffer doc %q does not match active tab doc %q", buf.DocID, tab.DocID)
 		st.setStatusError(err)
 		return status, err
 	}
-	unsignaledChange := kdocDiffersFromBaseline(buf.Kdoc, tab.ContentHash)
-	status.Dirty = buf.Dirty || unsignaledChange
+	if buf.DocType != "" {
+		status.DocType = buf.DocType
+	}
+	payload := buf.EffectiveDirtyPayload()
+	kdoc := buf.Kdoc
+	if len(kdoc) == 0 && payload != nil && len(payload.Kdoc) > 0 {
+		kdoc = payload.Kdoc
+	}
+	unsignaledChange := false
+	if docType == string(vault.DocTypeKDoc) {
+		unsignaledChange = kdocDiffersFromBaseline(kdoc, tab.ContentHash)
+	}
+	effectiveDirty := buf.Dirty || unsignaledChange || payloadHasContent(payload)
+	status.Dirty = effectiveDirty
 	status.EditSeq = buf.EditSeq
 	status.ScrollTop = buf.ScrollTop
+	status.Page = buf.Page
+	status.Zoom = buf.Zoom
+	if vs := effectiveViewState(buf); len(vs) > 0 {
+		status.ViewState = vs
+		status.Page = viewStateInt(vs, "page")
+		status.Zoom = viewStateFloat(vs, "zoom")
+	}
 	if buf.Rev > 0 {
 		status.Rev = buf.Rev
 	}
-	status.Kdoc = buf.Kdoc
-	if unsignaledChange && !tab.Dirty {
+	status.Kdoc = kdoc
+	status.DirtyPayload = payload
+	st.updateTabViewStateFromBufferLocked(tab.ID, buf)
+	if effectiveDirty && !tab.Dirty {
 		st.tabMu.Lock()
 		if rec := st.findTabByIDLocked(tab.ID); rec != nil {
 			rec.Dirty = true
@@ -815,9 +1163,9 @@ func (st *ShellState) FlushDocument(ctx context.Context, docID string) (FlushRes
 		if tab.Dirty {
 			err := fmt.Errorf("desktop: document %s has unsaved changes but is not active", docID)
 			st.setStatusError(err)
-			return FlushResult{DocID: docID, TabID: tab.ID, Rev: tab.Rev, ContentHash: tab.ContentHash, Dirty: true}, err
+			return FlushResult{DocID: docID, TabID: tab.ID, DocType: tab.DocType, Rev: tab.Rev, ContentHash: tab.ContentHash, Dirty: true}, err
 		}
-		return FlushResult{DocID: docID, TabID: tab.ID, Rev: tab.Rev, ContentHash: tab.ContentHash}, nil
+		return FlushResult{DocID: docID, TabID: tab.ID, DocType: tab.DocType, Rev: tab.Rev, ContentHash: tab.ContentHash}, nil
 	}
 	return st.flushActiveLocked(ctx)
 }
@@ -831,10 +1179,15 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 	if tab == nil {
 		return FlushResult{}, nil
 	}
+	docType := tab.DocType
+	if docType == "" {
+		docType = string(vault.DocTypeKDoc)
+	}
 	startGen := tab.notifyGen
 	res := FlushResult{
 		DocID:       tab.DocID,
 		TabID:       tab.ID,
+		DocType:     docType,
 		Rev:         tab.Rev,
 		ContentHash: tab.ContentHash,
 	}
@@ -853,27 +1206,30 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 		st.setStatusError(err)
 		return res, err
 	}
-	if buf.DocID != "" && buf.DocID != tab.DocID && (buf.Dirty || len(buf.Kdoc) > 0) {
+	if buf.DocID != "" && buf.DocID != tab.DocID && bufferHasEditorContent(buf) {
 		err := fmt.Errorf("desktop: editor buffer doc %q does not match active tab doc %q", buf.DocID, tab.DocID)
 		st.setStatusError(err)
 		return res, err
 	}
 
 	st.tabMu.Lock()
-	if rec := st.findTabByIDLocked(tab.ID); rec != nil && (buf.DocID == "" || buf.DocID == tab.DocID) && buf.ScrollTop >= 0 {
-		rec.ScrollTop = buf.ScrollTop
+	if rec := st.findTabByIDLocked(tab.ID); rec != nil && (buf.DocID == "" || buf.DocID == tab.DocID) {
+		rec.applyViewState(effectiveViewState(buf), buf.ScrollTop, buf.ScrollTop >= 0)
 	}
 	tabNow := st.findTabCopyByIDLocked(tab.ID)
 	st.tabMu.Unlock()
 
-	unsignaledChange := kdocDiffersFromBaseline(buf.Kdoc, tab.ContentHash)
-	effectiveDirty := buf.Dirty || unsignaledChange
-	if !effectiveDirty || len(buf.Kdoc) == 0 {
-		if effectiveDirty && len(buf.Kdoc) == 0 {
-			err := errors.New("desktop: dirty editor buffer has no document content")
-			st.setStatusError(err)
-			return res, err
-		}
+	payload := buf.EffectiveDirtyPayload()
+	kdoc := buf.Kdoc
+	if len(kdoc) == 0 && payload != nil && len(payload.Kdoc) > 0 {
+		kdoc = payload.Kdoc
+	}
+	unsignaledChange := false
+	if docType == string(vault.DocTypeKDoc) {
+		unsignaledChange = kdocDiffersFromBaseline(kdoc, tab.ContentHash)
+	}
+	effectiveDirty := buf.Dirty || unsignaledChange || payloadHasContent(payload)
+	if !effectiveDirty {
 		changed := false
 		st.tabMu.Lock()
 		if rec := st.findTabByIDLocked(tab.ID); rec != nil {
@@ -895,7 +1251,17 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 		return res, nil
 	}
 
-	node, err := st.app.UpdateDocument(ctx, tab.DocID, buf.Kdoc)
+	var node *vault.Node
+	if docType == string(vault.DocTypeKDoc) {
+		if len(kdoc) == 0 {
+			err := errors.New("desktop: dirty editor buffer has no document content")
+			st.setStatusError(err)
+			return res, err
+		}
+		node, err = st.app.UpdateDocument(ctx, tab.DocID, kdoc)
+	} else {
+		node, err = st.savePluginPayloadLocked(ctx, tab, buf, payload)
+	}
 	if err != nil {
 		if errors.Is(err, vault.ErrNodeDeleted) || errors.Is(err, vault.ErrNotFound) {
 			st.removeTabsForDeletedNodes(ctx, []string{tab.DocID})
@@ -913,8 +1279,14 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 		rec.Rev = node.Rev
 		rec.ContentHash = node.ContentHash
 		rec.Title = node.Title
+		meta := tabMetaForNode(st.app.ActiveVault(), node)
+		rec.DocType = meta.DocType
+		rec.MimeType = meta.MimeType
+		rec.Filename = meta.Filename
+		rec.BlobAssetID = meta.BlobAssetID
+		rec.AssetReady = meta.AssetReady
 		if buf.DocID == "" || buf.DocID == tab.DocID {
-			rec.ScrollTop = buf.ScrollTop
+			rec.applyViewState(effectiveViewState(buf), buf.ScrollTop, buf.ScrollTop >= 0)
 		}
 		if rec.notifyGen == startGen {
 			rec.Dirty = false
@@ -941,6 +1313,118 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 		return res, err
 	}
 	return res, nil
+}
+
+// savePluginPayloadLocked persists structured dirty payloads for non-KDoc
+// Document Types through the active vault. KDoc keeps using UpdateDocument.
+func (st *ShellState) savePluginPayloadLocked(ctx context.Context, tab *tabRecord, _ EditorBuffer, payload *PluginFlushPayload) (*vault.Node, error) {
+	v := st.app.ActiveVault()
+	if v == nil {
+		return nil, app.ErrNoActiveVault
+	}
+	if payload == nil {
+		return nil, errors.New("desktop: dirty plugin buffer has no payload")
+	}
+	docType := tab.DocType
+	if docType == "" {
+		docType = string(vault.DocTypeKDoc)
+	}
+	switch docType {
+	case string(vault.DocTypeMarkdown):
+		kind := payload.Kind
+		if kind == "" {
+			kind = "markdown_text"
+		}
+		if kind != "markdown_text" {
+			return nil, fmt.Errorf("desktop: unsupported markdown payload kind %q", kind)
+		}
+		filename := tab.Filename
+		if strings.TrimSpace(filename) == "" {
+			filename = "note.md"
+		}
+		rec, err := v.StoreBlobAsset(ctx, filename, "text/markdown", []byte(payload.MarkdownText))
+		if err != nil {
+			return nil, err
+		}
+		blob := &vault.NodeBlob{
+			AssetID:  rec.SHA256,
+			Filename: filename,
+			MimeType: "text/markdown",
+			ByteSize: rec.ByteSize,
+		}
+		return v.UpdateBlobDocument(ctx, tab.DocID, vault.BlobDocumentUpdate{Blob: blob})
+	case string(vault.DocTypeDrawing):
+		kind := payload.Kind
+		if kind == "" {
+			kind = "drawing_bundle"
+		}
+		if kind != "drawing_bundle" {
+			return nil, fmt.Errorf("desktop: unsupported drawing payload kind %q", kind)
+		}
+		rawSource := any(payload.DrawingBundle)
+		if schema, ok := payload.DrawingBundle["view_schema"]; ok {
+			rawSource = schema
+		}
+		data, err := json.Marshal(rawSource)
+		if err != nil {
+			return nil, fmt.Errorf("desktop: encode drawing bundle: %w", err)
+		}
+		filename := tab.Filename
+		if strings.TrimSpace(filename) == "" {
+			filename = "drawing.drawing.json"
+		}
+		rec, err := v.StoreBlobAsset(ctx, filename, "application/vnd.drawing-board.view+json", data)
+		if err != nil {
+			return nil, err
+		}
+		update := vault.BlobDocumentUpdate{
+			Blob: &vault.NodeBlob{
+				AssetID:  rec.SHA256,
+				Filename: filename,
+				MimeType: "application/vnd.drawing-board.view+json",
+				ByteSize: rec.ByteSize,
+			},
+		}
+		if svg, ok := payload.DrawingBundle["preview_svg"].(string); ok && svg != "" {
+			svgRec, err := v.StoreBlobAsset(ctx, "preview.svg", "image/svg+xml", []byte(svg))
+			if err != nil {
+				return nil, err
+			}
+			update.PreviewSVGAssetID = svgRec.SHA256
+		}
+		if png, ok := payload.DrawingBundle["preview_png_base64"].(string); ok && png != "" {
+			raw, err := base64.StdEncoding.DecodeString(png)
+			if err == nil {
+				pngRec, err := v.StoreBlobAsset(ctx, "preview.png", "image/png", raw)
+				if err != nil {
+					return nil, err
+				}
+				update.PreviewPNGAssetID = pngRec.SHA256
+			}
+		}
+		return v.UpdateBlobDocument(ctx, tab.DocID, update)
+	case string(vault.DocTypeFile):
+		kind := payload.Kind
+		if kind == "" {
+			kind = "pdf_annotations"
+		}
+		if kind != "pdf_annotations" {
+			return nil, fmt.Errorf("desktop: unsupported file payload kind %q", kind)
+		}
+		data, err := json.Marshal(payload.PDFAnnotations)
+		if err != nil {
+			return nil, fmt.Errorf("desktop: encode pdf annotations: %w", err)
+		}
+		rec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", data)
+		if err != nil {
+			return nil, err
+		}
+		return v.UpdateBlobDocument(ctx, tab.DocID, vault.BlobDocumentUpdate{
+			AnnotationsAssetID: rec.SHA256,
+		})
+	default:
+		return nil, fmt.Errorf("desktop: unsupported document type %q for plugin flush", docType)
+	}
 }
 
 // OnWindowBlur synchronously flushes pending editor edits when the window loses focus.
@@ -985,11 +1469,29 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		return ActiveDocument{}, vault.ErrNotDocument
 	}
 	focusTitle := false
+	meta := tabMetaForNode(v, node)
+	docType := meta.DocType
+	if docType == "" {
+		docType = string(vault.DocTypeKDoc)
+	}
+	blobAssetID := ""
+	blobURL := ""
+	if node.Blob != nil {
+		blobAssetID = node.Blob.AssetID
+		if blobAssetID != "" {
+			blobURL = "mygo://asset/" + blobAssetID
+		}
+	}
 	st.tabMu.Lock()
 	if rec := st.findTabByIDLocked(tab.ID); rec != nil {
 		rec.Title = node.Title
 		rec.Rev = node.Rev
 		rec.ContentHash = node.ContentHash
+		rec.DocType = docType
+		rec.MimeType = meta.MimeType
+		rec.Filename = meta.Filename
+		rec.BlobAssetID = blobAssetID
+		rec.AssetReady = meta.AssetReady
 		if rec.pendingFocusTitle {
 			focusTitle = true
 			rec.pendingFocusTitle = false
@@ -998,17 +1500,34 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		tab = &cp
 	}
 	st.tabMu.Unlock()
+	viewState := cloneViewState(tab.ViewState)
+	if len(viewState) > 0 {
+		viewState["scrollTop"] = tab.ScrollTop
+	}
 	return ActiveDocument{
-		HasDocument: true,
-		TabID:       tab.ID,
-		DocID:       tab.DocID,
-		Title:       tab.Title,
-		ViewMode:    tab.ViewMode,
-		ScrollTop:   tab.ScrollTop,
-		Rev:         tab.Rev,
-		ContentHash: tab.ContentHash,
-		Kdoc:        node.Kdoc,
-		FocusTitle:  focusTitle,
+		HasDocument:        true,
+		TabID:              tab.ID,
+		DocID:              tab.DocID,
+		Title:              tab.Title,
+		DocType:            docType,
+		MimeType:           meta.MimeType,
+		Filename:           meta.Filename,
+		BlobAssetID:        blobAssetID,
+		BlobURL:            blobURL,
+		AssetReady:         meta.AssetReady,
+		PreviewSVGAssetID:  node.PreviewSVGAssetID,
+		PreviewPNGAssetID:  node.PreviewPNGAssetID,
+		AnnotationsAssetID: node.AnnotationsAssetID,
+		Anchor:             tab.Anchor,
+		ViewMode:           tab.ViewMode,
+		ScrollTop:          tab.ScrollTop,
+		Page:               viewStateInt(tab.ViewState, "page"),
+		Zoom:               viewStateFloat(tab.ViewState, "zoom"),
+		ViewState:          viewState,
+		Rev:                tab.Rev,
+		ContentHash:        tab.ContentHash,
+		Kdoc:               node.Kdoc,
+		FocusTitle:         focusTitle,
 	}, nil
 }
 

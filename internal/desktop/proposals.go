@@ -147,6 +147,7 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 			TabID:         "proposal_" + prop.ID,
 			DocID:         node.ID,
 			Title:         "提案审阅: " + node.Title,
+			DocType:       "kdoc",
 			ViewMode:      TabViewDiff,
 			Rev:           node.Rev,
 			ContentHash:   node.ContentHash,
