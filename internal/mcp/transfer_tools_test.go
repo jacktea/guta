@@ -83,9 +83,10 @@ func TestMCPTransferToolsImportAllFormatsAndPreserveDrawings(t *testing.T) {
 		t.Fatal(err)
 	}
 	mdOut := f.mustTool(mcp.ToolDocImport, map[string]any{
-		"file_path": mdPath,
-		"parent_id": folderID,
-		"title":     "Imported Guide Title",
+		"file_path":       mdPath,
+		"parent_id":       folderID,
+		"title":           "Imported Guide Title",
+		"preserve_format": false,
 	})
 	if mdOut["format"] != "md" || mdOut["title"] != "Imported Guide Title" {
 		t.Fatalf("doc_import md result = %v", mdOut)
@@ -140,7 +141,7 @@ func TestMCPTransferToolsImportAllFormatsAndPreserveDrawings(t *testing.T) {
 	if err := os.WriteFile(docxPath, docxRes.Data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	docxOut := f.mustTool(mcp.ToolDocImport, map[string]any{"file_path": docxPath, "parent_id": folderID})
+	docxOut := f.mustTool(mcp.ToolDocImport, map[string]any{"file_path": docxPath, "parent_id": folderID, "preserve_format": false})
 	if docxOut["format"] != "docx" {
 		t.Fatalf("doc_import docx result = %v", docxOut)
 	}
@@ -243,7 +244,7 @@ func TestMCPTransferToolsImportAllFormatsAndPreserveDrawings(t *testing.T) {
 	if err := os.WriteFile(txtPath, []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	unsupported := f.mustToolError(mcp.ToolDocImport, map[string]any{"file_path": txtPath})
+	unsupported := f.mustToolError(mcp.ToolDocImport, map[string]any{"file_path": txtPath, "preserve_format": false})
 	if unsupported["code"] != "unsupported_import_format" {
 		t.Fatalf("unsupported import error = %v", unsupported)
 	}

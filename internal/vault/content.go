@@ -76,6 +76,8 @@ func DefaultContentExtractorRegistry() *ContentExtractorRegistry {
 	_ = r.Register(DocTypeMarkdown, ContentExtractorFunc(extractMarkdownContent))
 	_ = r.Register(DocTypeDrawing, ContentExtractorFunc(extractDrawingContent))
 	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPlainFileContent))
+	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractDOCXContent))
+	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPPTXContent))
 	return r
 }
 

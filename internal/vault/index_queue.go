@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 )
 
@@ -203,6 +204,10 @@ func (q *indexQueue) run(job *indexJob) {
 	job.cancel()
 	if err != nil {
 		q.v.recordIndexWarning(job.node.ID, err)
+		return
+	}
+	if len(extracted.Warnings) > 0 {
+		q.v.recordIndexWarning(job.node.ID, errors.New(strings.Join(extracted.Warnings, "; ")))
 		return
 	}
 	q.v.clearIndexWarning(job.node.ID)

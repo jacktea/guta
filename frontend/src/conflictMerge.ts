@@ -39,6 +39,42 @@ export interface MetadataMergeChoice {
   deleted_at: ConflictSideChoice;
 }
 
+export interface PDFAnnotationsMergeDetailLike {
+  auto_merged?: boolean;
+  local_count?: number;
+  remote_count?: number;
+  merged_count?: number;
+  merged?: Record<string, unknown> | null;
+  conflicts?: Array<{
+    kind?: "annotation" | "comment" | string;
+    id?: string;
+    target_annotation_id?: string;
+    page_index?: number;
+    local?: Record<string, unknown>;
+    remote?: Record<string, unknown>;
+    default_choice?: ConflictSideChoice;
+  }>;
+}
+
+export interface FileConflictDetailLike {
+  local?: Record<string, unknown> | null;
+  remote?: Record<string, unknown> | null;
+  blob_conflict?: boolean;
+  annotations_conflict?: boolean;
+  annotations_only?: boolean;
+  annotations_merge?: PDFAnnotationsMergeDetailLike | null;
+}
+
+export interface MarkdownConflictDetail {
+  local_asset_id?: string;
+  remote_asset_id?: string;
+  local_text?: string;
+  remote_text?: string;
+  local_text_available?: boolean;
+  remote_text_available?: boolean;
+  text_diff?: boolean;
+}
+
 export interface ConflictMergePayload {
   conflict_id: string;
   node_id: string;
@@ -58,6 +94,8 @@ export interface ConflictMergePayload {
     dual_svg_compare?: boolean;
     [key: string]: unknown;
   } | null;
+  file?: FileConflictDetailLike | null;
+  markdown?: MarkdownConflictDetail | null;
   [key: string]: unknown;
 }
 
@@ -65,12 +103,16 @@ export interface ConflictMergeResultPayload {
   conflict_id: string;
   decisions: Record<string, KdocDiffMergeChoice>;
   merged_kdoc: Record<string, unknown> | null;
+  merged_pdf_annotations?: Record<string, unknown> | null;
+  annotation_choices?: Record<string, string>;
+  merged_text?: string | null;
   error: string;
 }
 
 export interface ProposalMergePayload {
   proposal_id: string;
   doc_id: string;
+  doc_type?: string;
   kind: string;
   doc_title?: string;
   base_rev: number;
@@ -80,6 +122,8 @@ export interface ProposalMergePayload {
   target_label?: string;
   local?: ConflictNodeMeta | null;
   target_kdoc?: Record<string, unknown> | null;
+  target_text?: string;
+  local_text?: string;
   target_meta?: Record<string, unknown> | null;
   diff_active?: boolean;
 }
@@ -88,6 +132,7 @@ export interface ProposalMergeResultPayload {
   proposal_id: string;
   decisions: Record<string, KdocDiffMergeChoice>;
   merged_kdoc: Record<string, unknown> | null;
+  merged_text?: string | null;
   error: string;
 }
 

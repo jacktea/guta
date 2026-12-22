@@ -78,13 +78,14 @@ type FileBlobMeta struct {
 
 // FileConflictDetail describes file/PDF conflict classification.
 type FileConflictDetail struct {
-	Local                    *FileBlobMeta `json:"local,omitempty"`
-	Remote                   *FileBlobMeta `json:"remote,omitempty"`
-	BlobConflict             bool          `json:"blob_conflict"`
-	AnnotationsConflict      bool          `json:"annotations_conflict"`
-	AnnotationsOnly          bool          `json:"annotations_only"`
-	LocalAnnotationsAssetID  string        `json:"local_annotations_asset_id,omitempty"`
-	RemoteAnnotationsAssetID string        `json:"remote_annotations_asset_id,omitempty"`
+	Local                    *FileBlobMeta              `json:"local,omitempty"`
+	Remote                   *FileBlobMeta              `json:"remote,omitempty"`
+	BlobConflict             bool                       `json:"blob_conflict"`
+	AnnotationsConflict      bool                       `json:"annotations_conflict"`
+	AnnotationsOnly          bool                       `json:"annotations_only"`
+	LocalAnnotationsAssetID  string                     `json:"local_annotations_asset_id,omitempty"`
+	RemoteAnnotationsAssetID string                     `json:"remote_annotations_asset_id,omitempty"`
+	AnnotationsMerge         *PDFAnnotationsMergeDetail `json:"annotations_merge,omitempty"`
 }
 
 // ConflictDetail exposes both sides of one staged sync conflict for UIs/MCP.
@@ -107,12 +108,14 @@ type ConflictDetail struct {
 // ConflictResolveRequest carries the resolution action, metadata choices and
 // Document-Type-specific merged payload.
 type ConflictResolveRequest struct {
-	ConflictID         string                `json:"conflict_id"`
-	Action             ConflictResolveAction `json:"action,omitempty"`
-	Metadata           MetadataMergeChoice   `json:"metadata"`
-	Kdoc               map[string]any        `json:"kdoc,omitempty"`
-	MarkdownText       *string               `json:"markdown_text,omitempty"`
-	AcceptRemoteDelete bool                  `json:"accept_remote_delete,omitempty"`
+	ConflictID         string                         `json:"conflict_id"`
+	Action             ConflictResolveAction          `json:"action,omitempty"`
+	Metadata           MetadataMergeChoice            `json:"metadata"`
+	Kdoc               map[string]any                 `json:"kdoc,omitempty"`
+	MarkdownText       *string                        `json:"markdown_text,omitempty"`
+	PDFAnnotations     map[string]any                 `json:"pdf_annotations,omitempty"`
+	AnnotationChoices  map[string]ConflictFieldChoice `json:"annotation_choices,omitempty"`
+	AcceptRemoteDelete bool                           `json:"accept_remote_delete,omitempty"`
 }
 
 var (
@@ -276,7 +279,7 @@ func (a *App) buildConflictDetail(ctx context.Context, eng *websync.Engine, c we
 	case vault.DocTypeDrawing:
 		detail.Drawing = buildDrawingDetail(local, remote, tier)
 	case vault.DocTypeFile:
-		detail.File = buildFileConflictDetail(local, remote, tier, c)
+		detail.File = buildFileConflictDetail(ctx, v, eng, local, remote, tier, c)
 	}
 	return detail, nil
 }
@@ -403,7 +406,7 @@ func fileBlobMeta(node *vault.Node) *FileBlobMeta {
 	}
 }
 
-func buildFileConflictDetail(local, remote *vault.Node, tier websync.ConflictTier, c websync.Conflict) *FileConflictDetail {
+func buildFileConflictDetail(ctx context.Context, v *vault.Vault, eng *websync.Engine, local, remote *vault.Node, tier websync.ConflictTier, c websync.Conflict) *FileConflictDetail {
 	out := &FileConflictDetail{
 		Local:  fileBlobMeta(local),
 		Remote: fileBlobMeta(remote),
@@ -419,7 +422,44 @@ func buildFileConflictDetail(local, remote *vault.Node, tier websync.ConflictTie
 		out.AnnotationsConflict = local.AnnotationsAssetID != remote.AnnotationsAssetID
 	}
 	out.AnnotationsOnly = (c.AnnotationsOnly || tier == websync.ConflictTierPDFAnnotations || (out.AnnotationsConflict && !out.BlobConflict && (isPDFNode(local) || isPDFNode(remote)))) && !out.BlobConflict
+	if out.AnnotationsConflict {
+		localRaw := readNodeAnnotationBytes(ctx, v, local)
+		remoteRaw := readNodeAnnotationBytesEnsured(ctx, v, eng, remote)
+		if merged, detail, err := MergePDFAnnotationsJSON(localRaw, remoteRaw, nil); err == nil {
+			detail.Merged = merged
+			out.AnnotationsMerge = detail
+		}
+	}
 	return out
+}
+
+func readNodeAnnotationBytes(ctx context.Context, v *vault.Vault, node *vault.Node) []byte {
+	if v == nil || node == nil || strings.TrimSpace(node.AnnotationsAssetID) == "" {
+		return nil
+	}
+	_, data, err := v.ReadAssetBytes(ctx, node.AnnotationsAssetID)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// readNodeAnnotationBytesEnsured downloads a remote annotations sidecar when it
+// is not yet local so conflict detail/merge can inspect both sides.
+func readNodeAnnotationBytesEnsured(ctx context.Context, v *vault.Vault, eng *websync.Engine, node *vault.Node) []byte {
+	if v == nil || node == nil || strings.TrimSpace(node.AnnotationsAssetID) == "" {
+		return nil
+	}
+	if data := readNodeAnnotationBytes(ctx, v, node); data != nil {
+		return data
+	}
+	if eng == nil || v.HasLocalAsset(ctx, node.AnnotationsAssetID) {
+		return nil
+	}
+	if _, err := eng.FetchAsset(ctx, node.AnnotationsAssetID, nil); err == nil {
+		return readNodeAnnotationBytes(ctx, v, node)
+	}
+	return nil
 }
 
 func normalizeChoice(c ConflictFieldChoice, fallback ConflictFieldChoice) (ConflictFieldChoice, error) {
@@ -623,7 +663,15 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 
 	var inputKdoc map[string]any
 	var inputBlob *vault.NodeBlob
-	if detail.ContentConflict {
+	var inputAnnotations *string
+	annotationsOnlyMerge := detail.DocType == vault.DocTypeFile && detail.File != nil && detail.File.AnnotationsOnly && !detail.File.BlobConflict
+	if annotationsOnlyMerge && action == ConflictActionMerge {
+		merged, mergeErr := resolvePDFAnnotationsMerge(ctx, v, detail, req)
+		if mergeErr != nil {
+			return nil, mergeErr
+		}
+		inputAnnotations = &merged
+	} else if detail.ContentConflict {
 		switch detail.DocType {
 		case vault.DocTypeKDoc:
 			if req.Kdoc == nil {
@@ -682,14 +730,15 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 		}
 	}
 	input := vault.ResolvedNodeInput{
-		Title:          titleNode.Title,
-		ParentID:       parentID,
-		SortOrder:      sortNode.SortOrder,
-		Tags:           append([]string(nil), tagsNode.Tags...),
-		DeletedAt:      deletedAt,
-		DeletedBatchID: deletedBatch,
-		Kdoc:           inputKdoc,
-		Blob:           inputBlob,
+		Title:              titleNode.Title,
+		ParentID:           parentID,
+		SortOrder:          sortNode.SortOrder,
+		Tags:               append([]string(nil), tagsNode.Tags...),
+		DeletedAt:          deletedAt,
+		DeletedBatchID:     deletedBatch,
+		Kdoc:               inputKdoc,
+		Blob:               inputBlob,
+		AnnotationsAssetID: inputAnnotations,
 	}
 	resolved, err := v.ApplyResolvedNode(ctx, c.NodeID, input)
 	if err != nil {

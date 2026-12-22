@@ -249,12 +249,84 @@ func NewProtocolHandlerWithOptions(frontendFS fs.FS, resolve AssetResolver, opts
 			serveFontRequest(w, r, fontResolver)
 			return
 		}
+		if (strings.EqualFold(r.URL.Host, "localhost") || r.URL.Host == "") &&
+			strings.HasPrefix(r.URL.Path, "/pdfjs/") {
+			servePdfJsRequest(w, r, frontendFS)
+			return
+		}
 		if frontend == nil {
 			http.NotFound(w, r)
 			return
 		}
 		frontend.ServeHTTP(w, r)
 	})
+}
+
+// servePdfJsRequest serves the vendored PDF.js offline resources (worker,
+// CMaps and standard fonts) from the embedded frontend filesystem under
+// /pdfjs/. It rejects traversal and sets explicit MIME types for .mjs/.bcmap.
+func servePdfJsRequest(w http.ResponseWriter, r *http.Request, frontendFS fs.FS) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if frontendFS == nil {
+		http.NotFound(w, r)
+		return
+	}
+	escaped := strings.TrimPrefix(r.URL.EscapedPath(), "/")
+	if strings.Contains(escaped, "%") {
+		http.Error(w, "invalid pdfjs path", http.StatusBadRequest)
+		return
+	}
+	rel := strings.TrimPrefix(r.URL.Path, "/pdfjs/")
+	cleanRel, ok := cleanPluginRelPath(rel)
+	if !ok {
+		http.Error(w, "invalid pdfjs path", http.StatusBadRequest)
+		return
+	}
+	file, err := frontendFS.Open("pdfjs/" + cleanRel)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "failed to load pdfjs asset", http.StatusInternalServerError)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		http.Error(w, "failed to read pdfjs asset", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", pdfJsMimeType(cleanRel))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, filepath.Base(cleanRel), info.ModTime(), bytes.NewReader(data))
+}
+
+func pdfJsMimeType(relPath string) string {
+	switch strings.ToLower(filepath.Ext(relPath)) {
+	case ".mjs", ".js":
+		return "text/javascript; charset=utf-8"
+	case ".bcmap", ".pfb":
+		return "application/octet-stream"
+	case ".ttf":
+		return "font/ttf"
+	case ".otf":
+		return "font/otf"
+	case ".wasm":
+		return "application/wasm"
+	case ".json":
+		return "application/json; charset=utf-8"
+	}
+	return pluginMimeType(relPath)
 }
 
 func defaultPluginsDir() string {

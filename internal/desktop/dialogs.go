@@ -385,6 +385,37 @@ func conflictMergeDialogView(st *ShellState) {
 						})
 					})
 				}
+				if panel.File != nil && panel.File.BlobConflict && panel.File.Local != nil && panel.File.Remote != nil {
+					ui.Textf("PDF/文件原文件元信息对比: %s (%d B, %s) | %s (%d B, %s)",
+						panel.File.Local.Filename, panel.File.Local.ByteSize, shortPDFSHA(panel.File.Local.SHA256),
+						panel.File.Remote.Filename, panel.File.Remote.ByteSize, shortPDFSHA(panel.File.Remote.SHA256),
+					).Style(mutedSt, s.SingleLine(true))
+				}
+				if panel.File != nil && panel.File.AnnotationsMerge != nil {
+					merge := panel.File.AnnotationsMerge
+					ui.Textf("PDF 批注 Sidecar 合并: local=%d remote=%d merged=%d conflicts=%d",
+						merge.LocalCount, merge.RemoteCount, merge.MergedCount, len(merge.Conflicts),
+					).Style(mutedSt)
+					for _, item := range merge.Conflicts {
+						conflictKey := item.Kind + ":" + item.ID
+						localMark, remoteMark := "", ""
+						switch panel.AnnotationChoices[conflictKey] {
+						case app.ChoiceLocal:
+							localMark = " ✓"
+						case app.ChoiceRemote:
+							remoteMark = " ✓"
+						}
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Textf("%s %s", item.Kind, item.ID).Style(mutedSt, s.Grow(1), s.MinWidth(0))
+							ui.Button("Local" + localMark).Style(compactChipSt).OnClick(func() {
+								st.SetConflictAnnotationChoiceFromUI(conflictKey, string(app.ChoiceLocal))
+							})
+							ui.Button("Remote" + remoteMark).Style(compactChipSt).OnClick(func() {
+								st.SetConflictAnnotationChoiceFromUI(conflictKey, string(app.ChoiceRemote))
+							})
+						})
+					}
+				}
 				ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 					ui.Button(t.KeepLocal).Style(compactChipSt).OnClick(func() {
 						st.ResolveConflictActionFromUI(string(app.ConflictActionKeepLocal))
@@ -493,6 +524,7 @@ func importDialogView(st *ShellState) {
 				ui.TextInput(st.ImportFilePath).Placeholder("/path/to/file.md").Style(s.Grow(1), s.MinWidth(0))
 				ui.Button(t.Browse).OnClick(st.BrowseImportFile)
 			})
+			ui.Toggle(st.ImportConvertToKDoc, t.ImportConvertOption)
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton(t.ImportBtn).OnClick(st.ImportFromInput)
 				ui.Button(t.Close).OnClick(func() { st.ImportDialogOpen.Set(false) })

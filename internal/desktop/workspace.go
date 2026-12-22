@@ -63,15 +63,17 @@ type NodeInfo struct {
 	ID             string   `json:"id"`
 	Kind           string   `json:"kind"`
 	DocType        string   `json:"doc_type,omitempty"`
-	MimeType       string   `json:"mime_type,omitempty"`
-	Filename       string   `json:"filename,omitempty"`
-	BlobAssetID    string   `json:"blob_asset_id,omitempty"`
 	Title          string   `json:"title"`
 	ParentID       string   `json:"parent_id,omitempty"`
 	SortOrder      int64    `json:"sort_order"`
 	Tags           []string `json:"tags"`
 	Rev            int64    `json:"rev"`
 	ContentHash    string   `json:"content_hash"`
+	MimeType       string   `json:"mime_type,omitempty"`
+	Filename       string   `json:"filename,omitempty"`
+	BlobAssetID    string   `json:"blob_asset_id,omitempty"`
+	ByteSize       int64    `json:"byte_size,omitempty"`
+	AssetReady     bool     `json:"asset_ready"`
 	Deleted        bool     `json:"deleted"`
 	DeletedAt      string   `json:"deleted_at,omitempty"`
 	DeletedBatchID string   `json:"deleted_batch_id,omitempty"`

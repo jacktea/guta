@@ -237,7 +237,7 @@ func main() {
 					log.Printf("SPIKE VERIFICATION FAILED: %v", err)
 					exitCode = 1
 				} else {
-					fmt.Println("ALL 4 DESKTOP TECHNICAL SPIKES PASSED")
+					fmt.Println("ALL 5 DESKTOP TECHNICAL SPIKES PASSED")
 				}
 				app.Quit()
 			}()
@@ -262,7 +262,7 @@ func main() {
 }
 
 func runLiveSpikes(wv *mygo.WebView, st *desktop.ShellState, sampleSHA string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
 	page := wv.Page()
@@ -270,6 +270,9 @@ func runLiveSpikes(wv *mygo.WebView, st *desktop.ShellState, sampleSHA string) e
 		return err
 	}
 	if err := verifyShortcutRoutingSpike(ctx, page, st); err != nil {
+		return err
+	}
+	if err := verifyPDFPluginSpike(ctx, page, st); err != nil {
 		return err
 	}
 
