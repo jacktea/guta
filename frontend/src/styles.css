@@ -592,6 +592,124 @@ body,
   overflow-wrap: anywhere;
 }
 
+.gota-pdf-plugin {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--kdoc-bg, var(--gota-bg));
+  color: var(--kdoc-fg, var(--gota-fg));
+}
+
+.gota-pdf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--kdoc-border, var(--gota-border));
+  font-size: 12px;
+}
+
+.gota-pdf-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gota-pdf-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--gota-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gota-pdf-status[data-error="true"] {
+  color: #b91c1c;
+}
+
+.gota-pdf-export {
+  padding: 4px 10px;
+  border: 1px solid var(--kdoc-border, var(--gota-border));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.gota-pdf-export:hover:not(:disabled) {
+  background: var(--gota-accent-soft);
+  border-color: var(--gota-accent);
+}
+
+.gota-pdf-viewer-host {
+  flex: 1;
+  min-height: 320px;
+  position: relative;
+}
+
+.gota-pdf-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--kdoc-border, var(--gota-border));
+  background: var(--gota-bg-secondary, rgba(0, 0, 0, 0.04));
+  font-size: 12px;
+}
+
+.gota-pdf-conflict-heading {
+  font-weight: 600;
+}
+
+.gota-pdf-conflict-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gota-pdf-conflict-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gota-pdf-conflict-row button,
+.gota-pdf-lazy button {
+  padding: 3px 8px;
+  border: 1px solid var(--kdoc-border, var(--gota-border));
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.gota-pdf-lazy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 420px;
+  margin: 32px auto;
+  padding: 16px;
+  border: 1px solid var(--kdoc-border, var(--gota-border));
+  border-radius: 10px;
+}
+
+.gota-pdf-lazy-status {
+  margin: 0;
+}
+
+.gota-pdf-lazy-status[data-error="true"] {
+  color: #b91c1c;
+}
+
 /* Native Markdown Document Plugin (CodeMirror 6 + safe preview + text diff) */
 .gota-markdown-plugin {
   position: relative;

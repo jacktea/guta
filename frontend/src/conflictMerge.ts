@@ -39,6 +39,32 @@ export interface MetadataMergeChoice {
   deleted_at: ConflictSideChoice;
 }
 
+export interface PDFAnnotationsMergeDetailLike {
+  auto_merged?: boolean;
+  local_count?: number;
+  remote_count?: number;
+  merged_count?: number;
+  merged?: Record<string, unknown> | null;
+  conflicts?: Array<{
+    kind?: "annotation" | "comment" | string;
+    id?: string;
+    target_annotation_id?: string;
+    page_index?: number;
+    local?: Record<string, unknown>;
+    remote?: Record<string, unknown>;
+    default_choice?: ConflictSideChoice;
+  }>;
+}
+
+export interface FileConflictDetailLike {
+  local?: Record<string, unknown> | null;
+  remote?: Record<string, unknown> | null;
+  blob_conflict?: boolean;
+  annotations_conflict?: boolean;
+  annotations_only?: boolean;
+  annotations_merge?: PDFAnnotationsMergeDetailLike | null;
+}
+
 export interface MarkdownConflictDetail {
   local_asset_id?: string;
   remote_asset_id?: string;
@@ -60,6 +86,7 @@ export interface ConflictMergePayload {
   local?: ConflictNodeMeta | null;
   remote?: ConflictNodeMeta | null;
   metadata_defaults?: Partial<MetadataMergeChoice>;
+  file?: FileConflictDetailLike | null;
   markdown?: MarkdownConflictDetail | null;
 }
 
@@ -67,6 +94,8 @@ export interface ConflictMergeResultPayload {
   conflict_id: string;
   decisions: Record<string, KdocDiffMergeChoice>;
   merged_kdoc: Record<string, unknown> | null;
+  merged_pdf_annotations?: Record<string, unknown> | null;
+  annotation_choices?: Record<string, string>;
   merged_text?: string | null;
   error: string;
 }

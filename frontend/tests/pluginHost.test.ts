@@ -81,7 +81,7 @@ test("plugin registry matches document types and lazily loads built-in plugins",
   clearPluginCacheForTests();
   assert.deepEqual(
     listBuiltinPlugins().map((p) => p.id),
-    ["kdoc", "markdown", "drawing", "file"],
+    ["kdoc", "markdown", "drawing", "pdf", "file"],
   );
   assert.equal(matchDocumentPlugin({ doc_id: "a", title: "A" }).id, "kdoc");
   assert.equal(
@@ -102,6 +102,15 @@ test("plugin registry matches document types and lazily loads built-in plugins",
       title: "E",
       doc_type: "file",
       mime_type: "application/pdf",
+    }).id,
+    "pdf",
+  );
+  assert.equal(
+    matchDocumentPlugin({
+      doc_id: "f",
+      title: "F",
+      doc_type: "file",
+      mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }).id,
     "file",
   );
@@ -376,8 +385,8 @@ test("Lazy Asset Fetch progress view supports cancel and ready fallback", async 
     });
     await wait(180);
     assert.ok(
-      container2.querySelector("[data-plugin-id='file']"),
-      `expected file plugin after ready, html=${container2.innerHTML}`,
+      container2.querySelector("[data-plugin-id='pdf']"),
+      `expected pdf plugin after ready, html=${container2.innerHTML}`,
     );
     assert.equal(container2.querySelector("[data-testid='lazy-asset-fetch']"), null);
   } finally {

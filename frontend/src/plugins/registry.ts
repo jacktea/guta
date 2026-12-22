@@ -31,6 +31,17 @@ function effectiveDocType(node: ActiveNodeDescriptor): string {
   return raw || "kdoc";
 }
 
+function isPdfFileDescriptor(node: ActiveNodeDescriptor): boolean {
+  if (effectiveDocType(node) !== "file") return false;
+  const rawMime = typeof node.mime_type === "string" ? node.mime_type.trim().toLowerCase() : "";
+  const mime = rawMime.split(";")[0];
+  if (mime === "application/pdf") return true;
+  if (!mime && typeof node.filename === "string") {
+    return node.filename.trim().toLowerCase().endsWith(".pdf");
+  }
+  return false;
+}
+
 /**
  * Built-in official plugins are registered with dynamic import() thunks so
  * Vite emits one lazily-loaded code-split chunk per Document Plugin.
@@ -50,6 +61,11 @@ const builtinRegistrations: BuiltinPluginRegistration[] = [
     id: "drawing",
     match: (node) => effectiveDocType(node) === "drawing",
     load: () => import("./drawingPlugin.ts").then((m) => m.drawingPlugin),
+  },
+  {
+    id: "pdf",
+    match: isPdfFileDescriptor,
+    load: () => import("./pdfPlugin.ts").then((m) => m.pdfPlugin),
   },
   {
     id: "file",
@@ -76,19 +92,10 @@ export function registerDocumentPlugin(
 export function matchDocumentPlugin(
   node: ActiveNodeDescriptor,
 ): BuiltinPluginRegistration {
-  const docType = effectiveDocType(node);
-  const byType = [...extraRegistrations, ...builtinRegistrations].find(
-    (reg) => {
-      if (reg.id === docType) return true;
-      return false;
-    },
-  );
-  if (byType) return byType;
-  // Use each registration's own match predicate for file/mime fallbacks.
-  const extra = [...extraRegistrations, ...builtinRegistrations].find((reg) =>
-    reg.match(node),
-  );
-  return extra ?? builtinRegistrations[builtinRegistrations.length - 1];
+  const all = [...extraRegistrations, ...builtinRegistrations];
+  const matched = all.find((reg) => reg.match(node));
+  if (matched) return matched;
+  return builtinRegistrations[builtinRegistrations.length - 1];
 }
 
 /** Lazily load a built-in Document Plugin by ID. */

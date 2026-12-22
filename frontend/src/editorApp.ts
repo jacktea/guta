@@ -309,8 +309,14 @@ export function App() {
       activePluginKeyRef.current = matchDocumentPlugin(descriptorFromPayload(latest)).id;
       mountedDocIdRef.current = latest.doc_id;
       await instance.load(latest);
+      if (latest.conflict_merge && instance.renderConflict) {
+        await instance.renderConflict({ conflict_merge: latest.conflict_merge });
+      }
     } else if (payload) {
       await instance.load(payload);
+      if (payload.conflict_merge && instance.renderConflict) {
+        await instance.renderConflict({ conflict_merge: payload.conflict_merge });
+      }
     }
     forceRender();
     return instance;
@@ -337,6 +343,9 @@ export function App() {
       } else {
         void existing.load(payload);
       }
+      if (payload.conflict_merge && existing.renderConflict) {
+        void existing.renderConflict({ conflict_merge: payload.conflict_merge });
+      }
       return existing;
     }
     if (mountingRef.current) {
@@ -348,6 +357,9 @@ export function App() {
           if (latestReg.id === activePluginKeyRef.current) {
             if (inst.applyHostDocument) inst.applyHostDocument(latest);
             else void inst.load(latest);
+            if (latest.conflict_merge && inst.renderConflict) {
+              void inst.renderConflict({ conflict_merge: latest.conflict_merge });
+            }
           }
         }
       });
@@ -528,7 +540,13 @@ export function App() {
         forceRender();
       },
       getConflictMergeResult() {
-        return activeInstanceRef.current?.getConflictMergeResult?.() ?? null;
+        const inst = activeInstanceRef.current;
+        if (!inst) return null;
+        const result = inst.getConflictMergeResult?.();
+        if (result) return result;
+        return (inst.getConflictResult?.() ?? null) as unknown as ReturnType<
+          EditorHostController["getConflictMergeResult"]
+        >;
       },
       getProposalMergePayload() {
         return activeInstanceRef.current?.getProposalMergePayload?.() ?? null;
