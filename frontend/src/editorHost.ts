@@ -33,6 +33,13 @@ export interface HostDocumentPayload {
   scroll_top: number;
   rev: number;
   content_hash: string;
+  /** Multi-format node metadata (ticket 04 generic file card / future plugins). */
+  doc_type?: string;
+  mime_type?: string;
+  filename?: string;
+  blob_asset_id?: string;
+  asset_ready?: boolean;
+  file_card?: FileCardPayload | null;
   kdoc?: Record<string, unknown> | null;
   /** Optional hot-refresh options overriding the default replaceDocument options. */
   replace?: ReplaceDocumentOptionsLike;
@@ -42,6 +49,25 @@ export interface HostDocumentPayload {
   conflict_merge?: ConflictMergePayload | null;
   /** Active proposal review merge payload (KdocDiffView merge mode). */
   proposal_merge?: ProposalMergePayload | null;
+}
+
+export interface FileCardPayload {
+  node_id: string;
+  title: string;
+  doc_type: string;
+  filename: string;
+  mime_type: string;
+  byte_size: number;
+  sha256: string;
+  asset_ready: boolean;
+  summary: string;
+  anchors?: string[];
+  can_convert_to_kdoc: boolean;
+  copy_path?: string;
+  copy_exists: boolean;
+  copy_sha256?: string;
+  external_edit_changed: boolean;
+  external_detected_at?: string;
 }
 
 export interface DirtyProbe {

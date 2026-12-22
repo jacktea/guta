@@ -35,13 +35,20 @@ func nodeInfoFromNode(n *vault.Node) NodeInfo {
 	info := NodeInfo{
 		ID:          n.ID,
 		Kind:        string(n.Kind),
+		DocType:     string(n.EffectiveDocType()),
 		Title:       n.Title,
 		ParentID:    parentID,
 		SortOrder:   n.SortOrder,
 		Tags:        append([]string(nil), n.Tags...),
 		Rev:         n.Rev,
 		ContentHash: n.ContentHash,
+		MimeType:    vault.NodeMimeType(n),
+		ByteSize:    vault.NodeByteSize(n),
+		AssetReady:  true,
 		Deleted:     n.DeletedAt != nil,
+	}
+	if n.Blob != nil {
+		info.Filename = n.Blob.Filename
 	}
 	if n.DeletedAt != nil {
 		info.DeletedAt = n.DeletedAt.UTC().Format(time.RFC3339Nano)

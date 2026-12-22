@@ -74,19 +74,21 @@ type ShellState struct {
 	StatusMessage     *ui.Signal[string]
 
 	// Offline import/export and Typst settings state.
-	ImportDialogOpen  *ui.Signal[bool]
-	ImportFilePath    *ui.Signal[string]
-	ExportDialogOpen  *ui.Signal[bool]
-	ExportOutPath     *ui.Signal[string]
-	TypstAvailable    *ui.Signal[bool]
-	TypstStatusText   *ui.Signal[string]
-	TypstGuidance     *ui.Signal[string]
-	TypstBinPathInput *ui.Signal[string]
-	TypstDownloadURL  *ui.Signal[string]
+	ImportDialogOpen    *ui.Signal[bool]
+	ImportFilePath      *ui.Signal[string]
+	ImportConvertToKDoc *ui.Signal[bool]
+	ExportDialogOpen    *ui.Signal[bool]
+	ExportOutPath       *ui.Signal[string]
+	TypstAvailable      *ui.Signal[bool]
+	TypstStatusText     *ui.Signal[string]
+	TypstGuidance       *ui.Signal[string]
+	TypstBinPathInput   *ui.Signal[string]
+	TypstDownloadURL    *ui.Signal[string]
 
 	// Multi-tab state and editor runtime.
 	Tabs        *ui.Signal[[]TabInfo]
 	ActiveTabID *ui.Signal[string]
+	FileCard    *ui.Signal[*FileCardInfo]
 
 	// Global command palette / vault search state.
 	PaletteQuery   *ui.Signal[string]
@@ -259,6 +261,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		StatusMessage:       ui.NewSignal(""),
 		ImportDialogOpen:    ui.NewSignal(false),
 		ImportFilePath:      ui.NewSignal(""),
+		ImportConvertToKDoc: ui.NewSignal(false),
 		ExportDialogOpen:    ui.NewSignal(false),
 		ExportOutPath:       ui.NewSignal(""),
 		TypstAvailable:      ui.NewSignal(false),
@@ -268,6 +271,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		TypstDownloadURL:    ui.NewSignal(export.TypstDownloadURL),
 		Tabs:                ui.NewSignalFunc([]TabInfo(nil), slices.Equal[[]TabInfo]),
 		ActiveTabID:         ui.NewSignal(""),
+		FileCard:            ui.NewSignal[*FileCardInfo](nil),
 		PaletteQuery:        ui.NewSignal(""),
 		PaletteResults:      ui.NewSignalFunc([]vault.SearchResult(nil), searchResultsEqual),
 		PaletteStatus:       ui.NewSignal(""),
@@ -353,6 +357,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 	st.app.SubscribeProposalChanges(func() {
 		_ = st.refreshProposals(context.Background())
 	})
+	st.app.SubscribeExternalEditChanges(st.handleExternalEditChanged)
 	st.app.SubscribeSyncEvents(func(ev websync.Event) {
 		if ev.Status.State != "" {
 			st.updateSyncSignals(ev.Status)

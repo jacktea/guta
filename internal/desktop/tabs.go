@@ -32,20 +32,58 @@ type TabInfo struct {
 	Dirty       bool        `json:"dirty"`
 	Rev         int64       `json:"rev"`
 	ContentHash string      `json:"content_hash"`
+	DocType     string      `json:"doc_type,omitempty"`
+	MimeType    string      `json:"mime_type,omitempty"`
+	Filename    string      `json:"filename,omitempty"`
+	BlobAssetID string      `json:"blob_asset_id,omitempty"`
+	AssetReady  bool        `json:"asset_ready"`
 	Active      bool        `json:"active"`
 }
 
 type tabRecord struct {
-	ID          string
-	DocID       string
-	Title       string
-	ViewMode    TabViewMode
-	ScrollTop   float64
-	Dirty       bool
+	ID                string
+	DocID             string
+	Title             string
+	ViewMode          TabViewMode
+	ScrollTop         float64
+	Dirty             bool
 	Rev               int64
 	ContentHash       string
+	DocType           string
+	MimeType          string
+	Filename          string
+	BlobAssetID       string
+	AssetReady        bool
 	notifyGen         uint64
 	pendingFocusTitle bool
+}
+
+func tabMetadataForNode(v *vault.Vault, node *vault.Node) (docType, mimeType, filename, blobAssetID string, assetReady bool) {
+	if node == nil || node.Kind != vault.NodeKindDocument {
+		return "", "", "", "", true
+	}
+	docType = string(node.EffectiveDocType())
+	mimeType = vault.NodeMimeType(node)
+	if node.Blob != nil {
+		filename = node.Blob.Filename
+		blobAssetID = node.Blob.AssetID
+	}
+	if v != nil {
+		assetReady = v.NodeAssetReady(node)
+	} else {
+		assetReady = true
+	}
+	return docType, mimeType, filename, blobAssetID, assetReady
+}
+
+func applyTabNodeMetadata(rec *tabRecord, v *vault.Vault, node *vault.Node) {
+	if rec == nil || node == nil {
+		return
+	}
+	rec.Title = node.Title
+	rec.Rev = node.Rev
+	rec.ContentHash = node.ContentHash
+	rec.DocType, rec.MimeType, rec.Filename, rec.BlobAssetID, rec.AssetReady = tabMetadataForNode(v, node)
 }
 
 func tabIDForDoc(docID string) string {
@@ -62,6 +100,11 @@ func (t *tabRecord) info(activeID string) TabInfo {
 		Dirty:       t.Dirty,
 		Rev:         t.Rev,
 		ContentHash: t.ContentHash,
+		DocType:     t.DocType,
+		MimeType:    t.MimeType,
+		Filename:    t.Filename,
+		BlobAssetID: t.BlobAssetID,
+		AssetReady:  t.AssetReady,
 		Active:      t.ID == activeID,
 	}
 }
@@ -350,17 +393,13 @@ func (st *ShellState) openTabInternal(ctx context.Context, docID string, focusTi
 		rec = &tabRecord{
 			ID:                tabIDForDoc(docID),
 			DocID:             docID,
-			Title:             node.Title,
 			ViewMode:          TabViewEditor,
-			Rev:               node.Rev,
-			ContentHash:       node.ContentHash,
 			pendingFocusTitle: focusTitle,
 		}
+		applyTabNodeMetadata(rec, v, node)
 		st.tabs = append(st.tabs, rec)
 	} else {
-		rec.Title = node.Title
-		rec.Rev = node.Rev
-		rec.ContentHash = node.ContentHash
+		applyTabNodeMetadata(rec, v, node)
 		rec.Dirty = false
 		if focusTitle {
 			rec.pendingFocusTitle = true
@@ -987,9 +1026,7 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	focusTitle := false
 	st.tabMu.Lock()
 	if rec := st.findTabByIDLocked(tab.ID); rec != nil {
-		rec.Title = node.Title
-		rec.Rev = node.Rev
-		rec.ContentHash = node.ContentHash
+		applyTabNodeMetadata(rec, v, node)
 		if rec.pendingFocusTitle {
 			focusTitle = true
 			rec.pendingFocusTitle = false
@@ -998,6 +1035,11 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		tab = &cp
 	}
 	st.tabMu.Unlock()
+	var fileCard *FileCardInfo
+	if node.EffectiveDocType() != vault.DocTypeKDoc {
+		fc := st.fileCardForNode(ctx, v, node)
+		fileCard = &fc
+	}
 	return ActiveDocument{
 		HasDocument: true,
 		TabID:       tab.ID,
@@ -1007,7 +1049,13 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		ScrollTop:   tab.ScrollTop,
 		Rev:         tab.Rev,
 		ContentHash: tab.ContentHash,
+		DocType:     tab.DocType,
+		MimeType:    tab.MimeType,
+		Filename:    tab.Filename,
+		BlobAssetID: tab.BlobAssetID,
+		AssetReady:  tab.AssetReady,
 		Kdoc:        node.Kdoc,
+		FileCard:    fileCard,
 		FocusTitle:  focusTitle,
 	}, nil
 }
@@ -1020,18 +1068,25 @@ func (st *ShellState) applyActiveRuntime(ctx context.Context) error {
 	rt := st.editorRuntime
 	tab := st.activeTabCopyLocked()
 	st.tabMu.Unlock()
-	if rt == nil {
-		return nil
-	}
 	if tab == nil {
-		return rt.Clear(ctx)
+		st.publishFileCard(nil)
+		if rt != nil {
+			return rt.Clear(ctx)
+		}
+		return nil
 	}
 	doc, err := st.buildActiveDocument(ctx, tab)
 	if err != nil {
 		return err
 	}
-	if err := rt.ApplyDocument(ctx, doc); err != nil {
-		return err
+	st.publishFileCard(doc.FileCard)
+	if rt != nil {
+		if err := rt.ApplyDocument(ctx, doc); err != nil {
+			return err
+		}
+	}
+	if doc.FileCard != nil {
+		st.scheduleFileCardIndexRefresh(tab.DocID)
 	}
 	st.publishTabs()
 	return nil
@@ -1048,6 +1103,7 @@ func (st *ShellState) resetTabs(ctx context.Context) {
 	rt := st.editorRuntime
 	st.tabMu.Unlock()
 	st.syncDocTitleForTab("", "")
+	st.publishFileCard(nil)
 	st.publishTabs()
 	if rt != nil {
 		_ = rt.Clear(ctx)

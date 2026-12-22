@@ -201,6 +201,12 @@ func mapAppError(err error) error {
 		return NewToolErrorWithDetails("invalid_arguments", err.Error(), nil, err)
 	case errors.Is(err, app.ErrUnsupportedImportFormat):
 		return NewToolErrorWithDetails("unsupported_import_format", err.Error(), nil, err)
+	case errors.Is(err, app.ErrInvalidDrawingFile):
+		return NewToolErrorWithDetails("invalid_drawing", err.Error(), nil, err)
+	case errors.Is(err, app.ErrUnsupportedConversion), errors.Is(err, app.ErrExternalEditUnsupported):
+		return NewToolErrorWithDetails("capability_unsupported", err.Error(), nil, err)
+	case errors.Is(err, app.ErrExternalEditSessionNotFound):
+		return NewToolErrorWithDetails("external_edit_session_not_found", err.Error(), nil, err)
 	case errors.Is(err, app.ErrUnsupportedExportFormat):
 		return NewToolErrorWithDetails("unsupported_export_format", err.Error(), nil, err)
 	case errors.Is(err, app.ErrInvalidExportRequest):

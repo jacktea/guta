@@ -28,7 +28,13 @@ type ActiveDocument struct {
 	ScrollTop     float64                 `json:"scroll_top"`
 	Rev           int64                   `json:"rev"`
 	ContentHash   string                  `json:"content_hash"`
+	DocType       string                  `json:"doc_type,omitempty"`
+	MimeType      string                  `json:"mime_type,omitempty"`
+	Filename      string                  `json:"filename,omitempty"`
+	BlobAssetID   string                  `json:"blob_asset_id,omitempty"`
+	AssetReady    bool                    `json:"asset_ready"`
 	Kdoc          map[string]any          `json:"kdoc,omitempty"`
+	FileCard      *FileCardInfo           `json:"file_card,omitempty"`
 	FocusTitle    bool                    `json:"focus_title,omitempty"`
 	Replace       *ReplaceDocumentOptions `json:"replace,omitempty"`
 	ConflictMerge *ConflictMergePayload   `json:"conflict_merge,omitempty"`
