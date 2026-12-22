@@ -1,4 +1,9 @@
 import type { KdocDiffMergeChoice } from "@docfabric/kdoc-editor-bundle/diff";
+import {
+  PDFJS_STATIC_BASE,
+  pdfJsResources,
+  type PdfJsResourceOptions,
+} from "./pdfResources.ts";
 import type { ConflictMergePayload } from "../conflictMerge.ts";
 import {
   applyAnnotationConflictChoices,
@@ -24,26 +29,13 @@ import type {
 } from "./types.ts";
 
 export const PDF_PLUGIN_ID = "pdf";
-export const PDFJS_STATIC_BASE = "mygo://localhost/pdfjs/";
 export const PDF_HOST_LOCALE = "zh-CN";
 
-export interface PdfJsResourceOptions {
-  workerSrc: string;
-  cMapUrl: string;
-  standardFontDataUrl: string;
-  cMapPacked?: boolean;
-}
-
-/** Offline PDF.js resource URLs served by Gota's mygo:// protocol. */
-export function pdfJsResources(baseUrl: string = PDFJS_STATIC_BASE): PdfJsResourceOptions {
-  const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-  return {
-    workerSrc: `${base}pdf.worker.min.mjs`,
-    cMapUrl: `${base}cmaps/`,
-    standardFontDataUrl: `${base}standard_fonts/`,
-    cMapPacked: true,
-  };
-}
+export {
+  PDFJS_STATIC_BASE,
+  pdfJsResources,
+  type PdfJsResourceOptions,
+} from "./pdfResources.ts";
 
 export function isPdfDescriptor(node: ActiveNodeDescriptor): boolean {
   const docType = String(node.doc_type ?? "").trim().toLowerCase();
@@ -280,13 +272,19 @@ async function mountPdfPlugin(
   conflictPanel.setAttribute("data-testid", "pdf-conflict-panel");
   conflictPanel.hidden = true;
 
+  const noticeEl = doc.createElement("div");
+  noticeEl.className = "gota-pdf-notice";
+  noticeEl.setAttribute("data-testid", "pdf-no-text-layer-notice");
+  noticeEl.setAttribute("role", "status");
+  noticeEl.hidden = true;
+
   const viewerHost = doc.createElement("div");
   viewerHost.className = "gota-pdf-viewer-host";
   viewerHost.style.flex = "1";
   viewerHost.style.minHeight = "320px";
   viewerHost.style.position = "relative";
 
-  root.append(toolbar, conflictPanel, viewerHost);
+  root.append(toolbar, conflictPanel, noticeEl, viewerHost);
   container.appendChild(root);
 
   let viewer: PdfViewerLike | null = null;
@@ -773,6 +771,17 @@ async function mountPdfPlugin(
       renderConflictPanel();
     }
     updateTitle(payload);
+    const showNoTextNotice = Boolean(payload.no_text_layer);
+    noticeEl.hidden = !showNoTextNotice;
+    if (showNoTextNotice) {
+      const noticeText =
+        typeof payload.extraction_notice === "string" && payload.extraction_notice.trim()
+          ? payload.extraction_notice.trim()
+          : "未检测到文本层：该 PDF 为扫描件/图片型，首期暂不支持 OCR，仅索引标题与标签。";
+      noticeEl.textContent = noticeText;
+    } else {
+      noticeEl.textContent = "";
+    }
     updateStatus("正在加载 PDF…");
     for (const stale of Array.from(viewerHost.querySelectorAll(".gota-pdf-lazy"))) {
       stale.remove();

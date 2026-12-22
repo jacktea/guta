@@ -384,6 +384,31 @@ test("pdf plugin loads Range asset URL, resources, sidecar, theme, view state an
   container.remove();
 });
 
+test("pdf plugin displays a clear no-text-layer notice for scanned PDFs", async () => {
+  const fake = createFakeViewer();
+  const plugin = createPdfPlugin({
+    loadModule: async () => ({}) as PdfViewerModuleLike,
+    createViewer: () => fake.el,
+  });
+  const { host } = createHost();
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const instance = await plugin.mount(container as unknown as HTMLElement, host);
+
+  await instance.load(basePayload({ no_text_layer: true }));
+  const notice = container.querySelector("[data-testid='pdf-no-text-layer-notice']") as HTMLElement | null;
+  assert.ok(notice, "expected no-text-layer notice element");
+  assert.equal(notice!.hidden, false);
+  assert.ok((notice!.textContent ?? "").includes("OCR"));
+  assert.ok((notice!.textContent ?? "").includes("扫描"));
+
+  await instance.load(basePayload({ no_text_layer: false }));
+  const hiddenNotice = container.querySelector("[data-testid='pdf-no-text-layer-notice']") as HTMLElement | null;
+  assert.equal(hiddenNotice!.hidden, true);
+  instance.unmount();
+  container.remove();
+});
+
 test("pdf plugin debounces exportData on annotation/comment changes and flushes/acks dirty state", async () => {
   const fake = createFakeViewer();
   const plugin = createPdfPlugin({

@@ -123,3 +123,30 @@ ALL 5 DESKTOP TECHNICAL SPIKES PASSED
 环境限制/说明：烟测的保存对话框由测试替换为固定临时路径（不弹真实系统对话框）；
 `-spike-verify` 是隐藏窗口自动化验证，不等同于人工交互式 UI 走查；纯扫描图片型
 PDF 的 OCR 不在本 ticket 范围。
+
+## 离屏中文逐页抽取与批注评论索引（Ticket 11）
+
+- **离屏 PDF 抽取服务**：`internal/desktop/pdf_extractor.go` 的
+  `OffscreenPDFTextExtractor` 通过共享的 `offscreenWebView` 隐藏窗口生命周期
+  （`internal/desktop/offscreen.go`，与 `OffscreenMermaidRenderer` 对称）加载
+  `/?mode=pdf-extract`，在页面内调用 `setPdfJsResources()`（同一套
+  `mygo://localhost/pdfjs/...` 离线 Worker / CMap / 标准字体）、
+  `createHeadlessViewer()` 与 `getDocumentModel()` 按页返回文本
+  （`frontend/src/pdfExtraction.ts`），并在结束时始终调用
+  `unloadDocument()` / `destroy()`；Go 侧超时/取消或关闭时销毁隐藏窗口释放内存。
+- **后台队列与降级**：PDF 页面抽取通过 `ContentExtractor` 接入后台索引队列
+  （去重、2 并发限制、取消、可配置超时 `WithExtractionTimeout`）。仅远端可用
+  （Lazy Asset Fetch 尚未落盘）的 PDF 不会触发下载/抽取，待
+  `NotifyAssetAvailable`（WebDAV 下载或 `FetchNodeAsset` 完成）后重新入队。
+  无文本层扫描件写入 `no_text_layer` / `page_count` 元数据，不生成 `page_<n>`
+  分片，仅保留标题/标签检索，并通过 UI 通知条与 MCP `doc_read.notice` 明确提示
+  首期不支持 OCR。
+- **批注评论索引**：Go 侧解析 `annotations_asset_id` 的 `PdfData` JSON，将批注
+  内容与评论线程文本写入 `pdf_comment_<id>` 分片并记录所属页码；批注更新时
+  仅增量刷新评论分片，保留既有 `page_<n>` 正文分片而不重跑页面抽取。搜索命中
+  批注评论时 `anchor` 指向 `page_<n>`，`OpenSearchResult` / `OpenDocumentAt`
+  通过既有插件锚点路由调用 `viewer.setPage(n)`；MCP `doc_read` 支持
+  `page_range` / `block_ids` 同时返回正文页与批注评论。
+- **验证**：`cmd/gota/pdf_spike.go` 新增 Spike 6，使用真实隐藏 WKWebView 抽取
+  多页中文 PDF（`中文第一页 cjkpage1` / `中文第二页 cjkpage2`）、索引批注评论并
+  验证扫描件降级；`-spike-verify` 输出 `ALL 6 DESKTOP TECHNICAL SPIKES PASSED`。

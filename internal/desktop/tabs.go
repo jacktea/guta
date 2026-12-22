@@ -1502,9 +1502,17 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	}
 	st.tabMu.Unlock()
 	var fileCard *FileCardInfo
+	noTextLayer := false
+	extractionNotice := ""
 	if node.EffectiveDocType() != vault.DocTypeKDoc {
 		fc := st.fileCardForNode(ctx, v, node)
 		fileCard = &fc
+	}
+	if vault.IsPDFNode(node) {
+		if meta, merr := v.DocumentExtractionMeta(ctx, node.ID); merr == nil && meta.NoTextLayer {
+			noTextLayer = true
+			extractionNotice = vault.PDFNoTextLayerNotice
+		}
 	}
 	viewState := cloneViewState(tab.ViewState)
 	if len(viewState) > 0 {
@@ -1541,6 +1549,8 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		Kdoc:               node.Kdoc,
 		Payload:            payload,
 		FileCard:           fileCard,
+		NoTextLayer:        noTextLayer,
+		ExtractionNotice:   extractionNotice,
 		FocusTitle:         focusTitle,
 	}, nil
 }

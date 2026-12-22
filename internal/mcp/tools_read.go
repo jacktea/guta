@@ -304,6 +304,17 @@ func (ct *coreTools) docRead(ctx context.Context, args map[string]any) (any, err
 		}
 		out := base("text", text)
 		out["blocks"] = blocks
+		if vault.IsPDFNode(node) {
+			if meta, merr := ct.app.DocumentExtractionMeta(ctx, docID); merr == nil {
+				out["no_text_layer"] = meta.NoTextLayer
+				if meta.PageCount > 0 {
+					out["page_count"] = meta.PageCount
+				}
+				if meta.NoTextLayer {
+					out["notice"] = vault.PDFNoTextLayerNotice
+				}
+			}
+		}
 		return out, nil
 	default:
 		return nil, mapAppError(fmt.Errorf("%w: %q", vault.ErrInvalidDocType, docType))

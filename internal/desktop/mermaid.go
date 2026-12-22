@@ -9,9 +9,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
-
-	"github.com/egoist/mygo"
 )
 
 type mermaidPngResult struct {
@@ -28,94 +25,29 @@ var pngMagicHeader = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 // (WindowOptions{Hidden: true}) to render Mermaid diagrams to PNG without
 // disturbing the main editor window.
 type OffscreenMermaidRenderer struct {
-	mu  sync.Mutex
-	win *mygo.Window
+	mu        sync.Mutex
+	offscreen offscreenWebView
 }
 
 // NewOffscreenMermaidRenderer creates a reusable offscreen Mermaid renderer.
 func NewOffscreenMermaidRenderer() *OffscreenMermaidRenderer {
-	return &OffscreenMermaidRenderer{}
+	return &OffscreenMermaidRenderer{
+		offscreen: offscreenWebView{
+			route:       "/?mode=mermaid",
+			readyGlobal: "__gotaRenderMermaidPng",
+			title:       "Gota Offscreen Mermaid Renderer",
+		},
+	}
 }
 
 // Close destroys the underlying hidden offscreen window, if created.
 func (r *OffscreenMermaidRenderer) Close() {
+	if r == nil {
+		return
+	}
 	r.mu.Lock()
-	win := r.win
-	r.win = nil
+	r.offscreen.destroy()
 	r.mu.Unlock()
-	if win != nil {
-		win.Destroy()
-	}
-}
-
-func (r *OffscreenMermaidRenderer) ensureReady(ctx context.Context) (*mygo.Page, error) {
-	if r.win != nil {
-		if page := r.win.Page(); page != nil {
-			if ready, err := mygo.EvalAs[bool](page, `return typeof window.__gotaRenderMermaidPng === "function";`); err == nil && ready {
-				return page, nil
-			}
-		}
-		r.win.Destroy()
-		r.win = nil
-	}
-
-	// Create the hidden window without a URL first so OnDidFinishLoad is armed
-	// before LoadURL triggers navigation (avoids missed-event races).
-	win := mygo.NewWindow(mygo.WindowOptions{
-		Title:  "Gota Offscreen Mermaid Renderer",
-		Width:  960,
-		Height: 720,
-		Hidden: true,
-	})
-	page := win.Page()
-	if page == nil {
-		win.Destroy()
-		return nil, errors.New("desktop: hidden mermaid window has no web page")
-	}
-
-	loaded := make(chan struct{}, 1)
-	off := page.OnDidFinishLoad(func() {
-		select {
-		case loaded <- struct{}{}:
-		default:
-		}
-	})
-	defer off()
-
-	if err := page.LoadURL("/?mode=mermaid"); err != nil {
-		win.Destroy()
-		return nil, fmt.Errorf("desktop: load offscreen mermaid worker: %w", err)
-	}
-
-	waitTimer := time.NewTimer(15 * time.Second)
-	defer waitTimer.Stop()
-	select {
-	case <-loaded:
-	case <-waitTimer.C:
-		win.Destroy()
-		return nil, errors.New("desktop: timed out waiting for hidden mermaid webview load")
-	case <-ctx.Done():
-		win.Destroy()
-		return nil, ctx.Err()
-	}
-
-	readyDeadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(readyDeadline) {
-		ready, err := mygo.EvalAs[bool](page, `return typeof window.__gotaRenderMermaidPng === "function";`)
-		if err == nil && ready {
-			r.win = win
-			return page, nil
-		}
-		select {
-		case <-time.After(25 * time.Millisecond):
-		case <-ctx.Done():
-			win.Destroy()
-			return nil, ctx.Err()
-		}
-	}
-
-	win.Destroy()
-	return nil, errors.New("desktop: mermaid offscreen worker did not initialize in time")
 }
 
 // RenderPNG renders Mermaid diagram source into PNG bytes inside the hidden WebView.
@@ -127,7 +59,7 @@ func (r *OffscreenMermaidRenderer) RenderPNG(ctx context.Context, code string) (
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	page, err := r.ensureReady(ctx)
+	page, err := r.offscreen.ensureReady(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -60,6 +60,8 @@ type ActiveNodePayload struct {
 	ContentHash        string                  `json:"content_hash"`
 	Kdoc               map[string]any          `json:"kdoc,omitempty"`
 	FileCard           *FileCardInfo           `json:"file_card,omitempty"`
+	NoTextLayer        bool                    `json:"no_text_layer,omitempty"`
+	ExtractionNotice   string                  `json:"extraction_notice,omitempty"`
 	Payload            map[string]any          `json:"payload,omitempty"`
 	FocusTitle         bool                    `json:"focus_title,omitempty"`
 	Replace            *ReplaceDocumentOptions `json:"replace,omitempty"`

@@ -27,6 +27,7 @@ import {
 } from "./editorHost.ts";
 import {
   MermaidOffscreenWorker,
+  PdfExtractionWorker,
 } from "./editorAppShared.ts";
 import type { LinkSearchResult } from "./documentLinkPicker.ts";
 import {
@@ -102,6 +103,8 @@ export function App() {
     [],
   );
   const isMermaidWorker = params.get("mode") === "mermaid";
+  const isPdfExtractionWorker = params.get("mode") === "pdf-extract";
+  const isWorkerMode = isMermaidWorker || isPdfExtractionWorker;
   const isSpikeMode = params.get("spike") === "1";
   const paramAsset = params.get("asset");
   const initialAssetId = isValidSha256AssetId(paramAsset ?? undefined)
@@ -569,7 +572,7 @@ export function App() {
   }
 
   useEffect(() => {
-    if (isMermaidWorker) return;
+    if (isWorkerMode) return;
     const api = hostApiRef.current;
     if (api) {
       (window as unknown as { __gotaHost?: EditorHostController }).__gotaHost = api;
@@ -631,10 +634,10 @@ export function App() {
       unmountActivePlugin();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMermaidWorker, paramAsset, bridgeCall]);
+  }, [isWorkerMode, paramAsset, bridgeCall]);
 
   useEffect(() => {
-    if (isMermaidWorker) return;
+    if (isWorkerMode) return;
     const host = hostRef.current;
     if (!host) return;
     const onScroll = () => {
@@ -651,11 +654,11 @@ export function App() {
     };
     host.addEventListener("scroll", onScroll, { passive: true });
     return () => host.removeEventListener("scroll", onScroll);
-  }, [isMermaidWorker]);
+  }, [isWorkerMode]);
 
   // Global file drop routing owned by the Document Plugin host.
   useEffect(() => {
-    if (isMermaidWorker) return;
+    if (isWorkerMode) return;
     const onDragOver = (ev: Event) => {
       const dragEv = ev as DragEvent;
       if (hasFilePayload(dragEv)) {
@@ -706,10 +709,13 @@ export function App() {
       window.removeEventListener("dragover", onDragOver, true);
       window.removeEventListener("drop", onDrop, true);
     };
-  }, [isMermaidWorker]);
+  }, [isWorkerMode]);
 
   if (isMermaidWorker) {
     return createElement(MermaidOffscreenWorker);
+  }
+  if (isPdfExtractionWorker) {
+    return createElement(PdfExtractionWorker);
   }
 
   const payload = activePayloadRef.current;

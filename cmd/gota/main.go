@@ -53,6 +53,8 @@ func main() {
 		}
 		return platform.SaveActiveVaultPath(root)
 	})
+	offscreenPDF := desktop.NewOffscreenPDFTextExtractor()
+	shellState.App().SetPDFPageExtractor(offscreenPDF)
 	defer shellState.StopSync()
 	if !*spikeVerify && !*spikeDrawingBoard {
 		if root, err := platform.LoadActiveVaultPath(); err == nil && root != "" {
@@ -208,7 +210,7 @@ func main() {
 
 		if *spikeDrawingBoard {
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 				defer cancel()
 				report, err := desktop.RunDrawingBoardSpike(ctx, wv.Page())
 				if report != nil {
@@ -237,7 +239,7 @@ func main() {
 					log.Printf("SPIKE VERIFICATION FAILED: %v", err)
 					exitCode = 1
 				} else {
-					fmt.Println("ALL 5 DESKTOP TECHNICAL SPIKES PASSED")
+					fmt.Println("ALL 6 DESKTOP TECHNICAL SPIKES PASSED")
 				}
 				app.Quit()
 			}()
@@ -251,6 +253,7 @@ func main() {
 		}
 	}
 	offscreenMermaid.Close()
+	offscreenPDF.Close()
 	shellState.StopSync()
 	if runErr != nil {
 		log.Printf("desktop app exited with error: %v", runErr)
@@ -262,7 +265,7 @@ func main() {
 }
 
 func runLiveSpikes(wv *mygo.WebView, st *desktop.ShellState, sampleSHA string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 
 	page := wv.Page()
@@ -273,6 +276,9 @@ func runLiveSpikes(wv *mygo.WebView, st *desktop.ShellState, sampleSHA string) e
 		return err
 	}
 	if err := verifyPDFPluginSpike(ctx, page, st); err != nil {
+		return err
+	}
+	if err := verifyPDFExtractionSpike(ctx, st); err != nil {
 		return err
 	}
 

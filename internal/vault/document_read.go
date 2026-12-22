@@ -43,7 +43,7 @@ func (s *IndexDB) queryDocumentBlocks(ctx context.Context, docID string) ([]Docu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.db.QueryContext(ctx, `
-SELECT block_id, top_level_block_id, block_type, heading_level, ordinal, text
+SELECT block_id, top_level_block_id, block_type, heading_level, ordinal, text, page
 FROM doc_blocks
 WHERE doc_id = ?
 ORDER BY ordinal ASC, block_id ASC`, docID)
@@ -54,17 +54,50 @@ ORDER BY ordinal ASC, block_id ASC`, docID)
 	out := []DocumentBlock{}
 	for rows.Next() {
 		var b DocumentBlock
-		if err := rows.Scan(&b.BlockID, &b.TopLevelBlockID, &b.BlockType, &b.HeadingLevel, &b.Ordinal, &b.Text); err != nil {
+		if err := rows.Scan(&b.BlockID, &b.TopLevelBlockID, &b.BlockType, &b.HeadingLevel, &b.Ordinal, &b.Text, &b.Page); err != nil {
 			return nil, fmt.Errorf("vault: scan document block: %w", err)
 		}
 		b.Anchor = b.BlockID
-		b.Page = shardPage(b.BlockID)
+		if b.Page <= 0 {
+			b.Page = shardPage(b.BlockID)
+		}
 		out = append(out, b)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("vault: iterate document blocks: %w", err)
 	}
 	return out, nil
+}
+
+// DocumentExtractionMeta returns persisted extraction metadata for one
+// document without waiting for pending asynchronous jobs.
+type DocumentExtractionMeta struct {
+	NoTextLayer        bool `json:"no_text_layer"`
+	PageCount          int  `json:"page_count,omitempty"`
+	ExtractionComplete bool `json:"extraction_complete,omitempty"`
+}
+
+// DocumentExtractionMeta returns persisted extraction metadata for docID.
+func (v *Vault) DocumentExtractionMeta(ctx context.Context, docID string) (DocumentExtractionMeta, error) {
+	if v == nil || v.index == nil {
+		return DocumentExtractionMeta{}, fmt.Errorf("vault: index is unavailable")
+	}
+	docID = strings.TrimSpace(docID)
+	if !IsValidNodeID(docID) {
+		return DocumentExtractionMeta{}, ErrInvalidID
+	}
+	state, found, err := v.index.documentExtractionState(ctx, docID)
+	if err != nil {
+		return DocumentExtractionMeta{}, err
+	}
+	if !found {
+		return DocumentExtractionMeta{}, nil
+	}
+	return DocumentExtractionMeta{
+		NoTextLayer:        state.NoTextLayer,
+		PageCount:          state.PageCount,
+		ExtractionComplete: state.complete(),
+	}, nil
 }
 
 // DocumentBlocks returns every indexed shard for a document after pending

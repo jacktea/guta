@@ -107,7 +107,10 @@ CREATE TABLE IF NOT EXISTS indexed_docs (
 	doc_type TEXT NOT NULL DEFAULT '',
 	mime_type TEXT NOT NULL DEFAULT '',
 	asset_ready INTEGER NOT NULL DEFAULT 1,
-	byte_size INTEGER NOT NULL DEFAULT 0
+	byte_size INTEGER NOT NULL DEFAULT 0,
+	no_text_layer INTEGER NOT NULL DEFAULT 0,
+	page_count INTEGER NOT NULL DEFAULT 0,
+	extraction_asset_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS doc_blocks (
 	doc_id TEXT NOT NULL,
@@ -117,6 +120,7 @@ CREATE TABLE IF NOT EXISTS doc_blocks (
 	heading_level INTEGER NOT NULL DEFAULT 0,
 	ordinal INTEGER NOT NULL DEFAULT 0,
 	text TEXT NOT NULL,
+	page INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (doc_id, block_id)
 );
 CREATE INDEX IF NOT EXISTS idx_doc_blocks_doc ON doc_blocks(doc_id, ordinal);
@@ -179,6 +183,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_blocks USING fts5(
 	if err := s.ensureIndexedDocsColumns(ctx); err != nil {
 		return err
 	}
+	if err := s.ensureDocBlocksColumns(ctx); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -217,6 +224,9 @@ func (s *IndexDB) ensureIndexedDocsColumns(ctx context.Context) error {
 		{"mime_type", `ALTER TABLE indexed_docs ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''`},
 		{"asset_ready", `ALTER TABLE indexed_docs ADD COLUMN asset_ready INTEGER NOT NULL DEFAULT 1`},
 		{"byte_size", `ALTER TABLE indexed_docs ADD COLUMN byte_size INTEGER NOT NULL DEFAULT 0`},
+		{"no_text_layer", `ALTER TABLE indexed_docs ADD COLUMN no_text_layer INTEGER NOT NULL DEFAULT 0`},
+		{"page_count", `ALTER TABLE indexed_docs ADD COLUMN page_count INTEGER NOT NULL DEFAULT 0`},
+		{"extraction_asset_id", `ALTER TABLE indexed_docs ADD COLUMN extraction_asset_id TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, col := range columns {
 		if existing[col.name] {
@@ -225,6 +235,44 @@ func (s *IndexDB) ensureIndexedDocsColumns(ctx context.Context) error {
 		if _, err := s.db.ExecContext(ctx, col.ddl); err != nil {
 			return fmt.Errorf("vault: migrate indexed_docs add %s: %w", col.name, err)
 		}
+	}
+	return nil
+}
+
+// ensureDocBlocksColumns adds the page column to pre-existing doc_blocks tables.
+func (s *IndexDB) ensureDocBlocksColumns(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(doc_blocks)`)
+	if err != nil {
+		return fmt.Errorf("vault: inspect doc_blocks columns: %w", err)
+	}
+	hasPage := false
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			colType   string
+			notNull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("vault: scan doc_blocks column: %w", err)
+		}
+		if name == "page" {
+			hasPage = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("vault: iterate doc_blocks columns: %w", err)
+	}
+	_ = rows.Close()
+	if hasPage {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE doc_blocks ADD COLUMN page INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return fmt.Errorf("vault: migrate doc_blocks add page: %w", err)
 	}
 	return nil
 }

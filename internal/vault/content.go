@@ -24,14 +24,27 @@ type ExtractedContent struct {
 	DrawingRefs []kdoc.DrawingRef
 	PlainText   string
 	Warnings    []string
+	// BlockPages records explicit 1-based page numbers for shards whose page
+	// cannot be inferred from the block ID (e.g. pdf_comment_<id>).
+	BlockPages map[string]int
+	// PageCount and NoTextLayer are PDF extraction metadata.
+	PageCount   int
+	NoTextLayer bool
+	// ExtractionComplete reports whether the primary payload was fully
+	// extracted (so its result may be incrementally refreshed later).
+	ExtractionComplete bool
 }
 
 // ContentExtractionInput supplies one node snapshot and lock-free asset readers
 // to a ContentExtractor. Extractors must honor ctx cancellation.
 type ContentExtractionInput struct {
-	Node      *Node
-	ReadAsset func(ctx context.Context, assetID string) ([]byte, error)
-	ReadBlob  func(ctx context.Context) ([]byte, error)
+	Node             *Node
+	ReadAsset        func(ctx context.Context, assetID string) ([]byte, error)
+	ReadBlob         func(ctx context.Context) ([]byte, error)
+	PDFPageExtractor PDFPageExtractor
+	// AssetAvailable is false when the node's primary blob is remote-only
+	// (Lazy Asset Fetch deferred) and must not trigger implicit downloads.
+	AssetAvailable bool
 }
 
 // Convenience aliases so extractor implementations outside package vault can
@@ -78,6 +91,7 @@ func DefaultContentExtractorRegistry() *ContentExtractorRegistry {
 	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPlainFileContent))
 	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractDOCXContent))
 	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPPTXContent))
+	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractPDFContent))
 	return r
 }
 

@@ -3,6 +3,12 @@ import {
   renderMermaidToPng,
   type MermaidPngResult,
 } from "@docfabric/kdoc-editor-bundle/renderer";
+import {
+  extractPdfPagesWithModule,
+  type PdfExtractionModuleLike,
+  type PdfExtractionResult,
+} from "./pdfExtraction.ts";
+import { pdfJsResources } from "./plugins/pdfResources.ts";
 import type { createEditorHostController } from "./editorHost.ts";
 import type {
   DocumentLinkAnchor,
@@ -49,6 +55,7 @@ declare global {
   interface Window {
     mygo?: MygoBridge;
     __gotaRenderMermaidPng?: (code: string) => Promise<MermaidPngResult>;
+    __gotaExtractPdfPages?: (source: string) => Promise<PdfExtractionResult>;
     __gotaLastHostShortcut?: string;
     __gotaEditorReady?: boolean;
     __gotaHost?: ReturnType<typeof createEditorHostController>;
@@ -98,6 +105,32 @@ export function MermaidOffscreenWorker() {
   }, []);
 
   return createElement("div", { "data-testid": "mermaid-worker-ready" }, "mermaid-worker-ready");
+}
+
+export function PdfExtractionWorker() {
+  useEffect(() => {
+    window.__gotaExtractPdfPages = async (source: string) => {
+      const container = document.createElement("div");
+      container.style.display = "none";
+      document.body?.appendChild(container);
+      try {
+        const module = (await import("@jacktea/pdf-viewer-component")) as unknown as PdfExtractionModuleLike;
+        return await extractPdfPagesWithModule(
+          module,
+          source,
+          pdfJsResources(),
+          () => container,
+        );
+      } finally {
+        container.remove();
+      }
+    };
+    return () => {
+      delete window.__gotaExtractPdfPages;
+    };
+  }, []);
+
+  return createElement("div", { "data-testid": "pdf-extraction-worker-ready" }, "pdf-extraction-worker-ready");
 }
 
 export function selectionAnchor(rootEl: HTMLElement | null): DocumentLinkAnchor {

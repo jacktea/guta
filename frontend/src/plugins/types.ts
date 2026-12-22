@@ -55,6 +55,8 @@ export interface ActiveNodePayload extends HostDocumentPayload {
   content_hash: string;
   kdoc?: Record<string, unknown> | null;
   payload?: Record<string, unknown> | null;
+  no_text_layer?: boolean;
+  extraction_notice?: string;
 }
 
 /** Structured dirty payload kinds shared with Go PluginFlushPayload. */
