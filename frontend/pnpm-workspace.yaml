@@ -1,0 +1,5 @@
+packages:
+  - "."
+
+overrides:
+  "@jacktea/pdf-viewer-core": "file:./vendor/jacktea-pdf-viewer-core-0.1.29.tgz"
