@@ -18,6 +18,7 @@ import {
   insertMarkdownDocumentLink,
   isImageFileLike,
   markdownImageMarkdown,
+  preserveMarkdownLineEndings,
 } from "../src/markdownEditing.ts";
 import {
   isSafeMarkdownExternalLink,
@@ -298,6 +299,20 @@ test("markdown editing helpers handle [[ triggers, kdoc links, shortcuts and ima
     markdownImageMarkdown("pic.png", SHA_A),
     `![pic.png](kdoc://asset/${SHA_A})`,
   );
+  assert.equal(
+    preserveMarkdownLineEndings(
+      "# A\r\nline\nend\r\n",
+      "# A\nline\nend\n",
+    ),
+    "# A\r\nline\nend\r\n",
+  );
+  assert.equal(
+    preserveMarkdownLineEndings(
+      "# A\r\nline\nend\r\n",
+      "# A\nline changed\nend\nnew\n",
+    ),
+    "# A\r\nline changed\r\nend\r\nnew\r\n",
+  );
 });
 
 test("markdown plugin mounts CodeMirror, switches modes, restores view state and handles shortcuts", async () => {
@@ -384,7 +399,7 @@ test("markdown plugin pastes/drops images through host upload without base64 fal
   const { host, state } = makeHost();
   const instance = await mountMarkdownPlugin(container, host);
   try {
-    const content = "# Notes\r\n\r\nindent\r\n  keep\r\n\r\n";
+    const content = "# Notes\r\n\nindent\r\n  keep\n\r\n";
     await instance.load(
       markdownPayload({ payload: { markdown_text: content } }),
     );
@@ -411,7 +426,7 @@ test("markdown plugin pastes/drops images through host upload without base64 fal
     assert.equal(probe.dirty_payload?.kind, "markdown_text");
     const text = probe.dirty_payload?.markdown_text ?? "";
     assert.ok(text.includes(`![paste.png](kdoc://asset/${SHA_A})`));
-    assert.ok(text.includes("\r\n"), "CRLF line endings must be preserved");
+    assert.ok(text.includes("# Notes\r\n\nindent\r\n  keep\n\r\n"), "mixed line endings must be preserved");
     assert.ok(text.includes("  keep"), "indentation must be preserved");
     assert.ok(!text.includes("base64"));
     assert.deepEqual(state.notified, ["doc_md"]);

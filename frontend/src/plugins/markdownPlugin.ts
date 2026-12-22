@@ -32,6 +32,7 @@ import {
   formatMarkdownDocumentLink,
   isImageFileLike,
   markdownImageMarkdown,
+  preserveMarkdownLineEndings,
 } from "../markdownEditing.ts";
 import {
   parseMarkdownSections,
@@ -138,6 +139,7 @@ export async function mountMarkdownPlugin(
   let docType = "markdown";
   let rev = 0;
   let currentText = "";
+  let originalText = "";
   let dirty = false;
   let editSeq = 0;
   let mode: MarkdownViewMode = "split";
@@ -186,7 +188,12 @@ export async function mountMarkdownPlugin(
   }
 
   function getEditorText(): string {
-    if (editorView) return editorView.state.sliceDoc();
+    if (editorView) {
+      return preserveMarkdownLineEndings(
+        originalText,
+        editorView.state.sliceDoc(),
+      );
+    }
     return currentText;
   }
 
@@ -840,6 +847,7 @@ export async function mountMarkdownPlugin(
       text = await resolveDocumentText(next);
       if (seq !== loadSeq) return;
     }
+    originalText = text;
     currentText = text;
     dirty = false;
     editSeq = 0;
@@ -1081,6 +1089,7 @@ export async function mountMarkdownPlugin(
       title = "";
       filename = "";
       currentText = "";
+      originalText = "";
       dirty = false;
       editSeq = 0;
       conflictPayload = null;
