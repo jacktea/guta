@@ -13,8 +13,8 @@ import (
 )
 
 // WritebackExternalEdit writes the modified external copy back to the vault as
-// a new Asset, updates blob.asset_id, increments Rev, reindexes, and triggers
-// sync. It is a no-op when the copy still matches the original Asset.
+// a new Object, updates payload.object_id, increments Rev, reindexes, and triggers
+// sync. It is a no-op when the copy still matches the original Object.
 func (a *App) WritebackExternalEdit(ctx context.Context, nodeID string) (*vault.Node, error) {
 	v, err := a.requireVault()
 	if err != nil {
@@ -34,7 +34,7 @@ func (a *App) WritebackExternalEdit(ctx context.Context, nodeID string) (*vault.
 	if err != nil {
 		return nil, err
 	}
-	if !sess.Changed || (current.Blob != nil && current.Blob.AssetID == sess.CopySHA256) {
+	if !sess.Changed || (current.Payload != nil && current.Payload.ObjectID == sess.CopySHA256) {
 		return current, nil
 	}
 	f, err := os.Open(sess.CopyPath)
@@ -45,7 +45,7 @@ func (a *App) WritebackExternalEdit(ctx context.Context, nodeID string) (*vault.
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	updated, err := v.ReplaceBlobAssetFromReader(ctx, nodeID, sess.Filename, sess.MimeType, f)
+	updated, err := v.ReplaceObjectFromReader(ctx, nodeID, sess.Filename, sess.MimeType, f)
 	if err != nil {
 		return nil, err
 	}
@@ -55,12 +55,12 @@ func (a *App) WritebackExternalEdit(ctx context.Context, nodeID string) (*vault.
 	if m != nil {
 		m.mu.Lock()
 		if current := m.sessions[nodeID]; current != nil {
-			current.AssetID = updated.Blob.AssetID
+			current.ObjectID = updated.Payload.ObjectID
 			current.OriginalSHA256 = sess.CopySHA256
 			current.CopySHA256 = sess.CopySHA256
 			current.Changed = false
 			current.DetectedAt = ""
-			current.ByteSize = updated.Blob.ByteSize
+			current.ByteSize = updated.Payload.ByteSize
 			snapshot := *current
 			m.mu.Unlock()
 			a.notifyExternalEditChanged(snapshot)
@@ -72,8 +72,8 @@ func (a *App) WritebackExternalEdit(ctx context.Context, nodeID string) (*vault.
 	return updated, nil
 }
 
-// ReplaceNodeOriginalFile manually replaces a node's original blob from a
-// local file (streamed into a new Asset), invalidating any external copy.
+// ReplaceNodeOriginalFile manually replaces a node's original payload from a
+// local file (streamed into a new Object), invalidating any external copy.
 func (a *App) ReplaceNodeOriginalFile(ctx context.Context, nodeID, sourcePath string) (*vault.Node, error) {
 	v, err := a.requireVault()
 	if err != nil {
@@ -96,7 +96,7 @@ func (a *App) ReplaceNodeOriginalFile(ctx context.Context, nodeID, sourcePath st
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	updated, err := v.ReplaceBlobAssetFromReader(ctx, strings.TrimSpace(nodeID), filepath.Base(clean), "", f)
+	updated, err := v.ReplaceObjectFromReader(ctx, strings.TrimSpace(nodeID), filepath.Base(clean), "", f)
 	if err != nil {
 		return nil, err
 	}

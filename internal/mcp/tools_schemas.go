@@ -33,7 +33,7 @@ func stringArrayProp(desc string) map[string]any {
 func toolVaultListTreeDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolVaultListTree,
-		Description: "List lightweight vault node metadata (id, kind, doc_type, mime_type, byte_size, asset_ready, title, parent_id, tags, rev, deleted, anchors) without document bodies. Optionally filter by parent_id, tag, or include_deleted.",
+		Description: "List lightweight vault node metadata (id, kind, doc_type, mime_type, byte_size, object_ready, payload, sidecars, meta, title, parent_id, tags, rev, deleted, anchors) without document bodies. Optionally filter by parent_id, tag, or include_deleted.",
 		InputSchema: objSchema(map[string]any{
 			"parent_id":       map[string]any{"type": []string{"string", "null"}, "description": "Parent node id; empty/null lists root nodes; omit to list all nodes."},
 			"tag":             stringProp("Only return nodes with this tag."),
@@ -45,7 +45,7 @@ func toolVaultListTreeDef() ToolDefinition {
 func toolVaultSearchDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolVaultSearch,
-		Description: "Search the vault's unified sharded Chinese/English FTS5 index across all document types. Returns document hits with doc_type/mime_type/byte_size/asset_ready plus highlighted snippet, block_id, anchor/anchors (sec_N, page_N, slide_N, drawing_text, pdf_comment_<id>).",
+		Description: "Search the vault's unified sharded Chinese/English FTS5 index across all document types. Returns document hits with doc_type/mime_type/byte_size/object_ready plus highlighted snippet, block_id, anchor/anchors (sec_N, page_N, slide_N, drawing_text, pdf_comment_<id>).",
 		InputSchema: objSchema(map[string]any{
 			"query": stringProp("Search query (Chinese or English)."),
 			"tags":  stringArrayProp("Optional tag filters (all must match)."),
@@ -85,13 +85,13 @@ func toolDocReadDef() ToolDefinition {
 func toolDocCreateDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolDocCreate,
-		Description: "Create a new document or folder directly without stealing UI focus. doc_type defaults to kdoc: markdown is parsed and KDoc-validated or kdoc JSON is stored inline. doc_type=markdown stores the raw markdown source bytes as a native Markdown blob asset. Folders cannot have content.",
+		Description: "Create a new document or folder directly without stealing UI focus. doc_type defaults to kdoc: markdown is parsed and KDoc-validated or kdoc JSON is stored as a canonical JSON object in objects/. doc_type=markdown stores the raw markdown source bytes as a content-addressed object. Folders cannot have content.",
 		InputSchema: objSchema(map[string]any{
 			"title":     stringProp("Node title (non-empty)."),
 			"kind":      map[string]any{"type": "string", "enum": []string{"document", "folder"}, "description": "Node kind (default document)."},
 			"doc_type":  map[string]any{"type": "string", "enum": []string{"kdoc", "markdown"}, "description": "Document type (default kdoc)."},
 			"parent_id": map[string]any{"type": []string{"string", "null"}, "description": "Optional parent node id (null/empty for root)."},
-			"markdown":  stringProp("Markdown source: parsed into KDoc when doc_type=kdoc, stored verbatim as text blob when doc_type=markdown."),
+			"markdown":  stringProp("Markdown source: parsed into KDoc when doc_type=kdoc, stored verbatim as a content-addressed object when doc_type=markdown."),
 			"kdoc":      map[string]any{"type": "object", "description": "Optional KDoc V1 JSON object (kdoc only)."},
 			"tags":      stringArrayProp("Optional tags."),
 		}, "title"),
@@ -147,7 +147,7 @@ func toolDocPatchBlocksDef() ToolDefinition {
 func toolDocUpdateTextDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolDocUpdateText,
-		Description: "Replace the raw Markdown text of a markdown document with optimistic base_rev locking. Default mode=propose stages a reviewable text proposal (stale base_rev requires merged_text resolution); mode=apply writes the new text asset directly and bumps rev. Non-markdown document types return capability_unsupported.",
+		Description: "Replace the raw Markdown text of a markdown document with optimistic base_rev locking. Default mode=propose stages a reviewable text proposal (stale base_rev requires merged_text resolution); mode=apply writes the new text object directly and bumps rev. Non-markdown document types return capability_unsupported.",
 		InputSchema: objSchema(map[string]any{
 			"doc_id":   stringProp("Markdown document node id."),
 			"base_rev": intProp("Expected current document rev for optimistic locking."),

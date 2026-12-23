@@ -12,13 +12,13 @@ import (
 	"github.com/jacktea/gota/internal/websync"
 )
 
-// AssetGCOptions overrides the vault's default safety window for one GC run.
-type AssetGCOptions struct {
+// ObjectGCOptions overrides the vault's default safety window for one GC run.
+type ObjectGCOptions struct {
 	SafetyWindow *time.Duration `json:"-"`
 }
 
-// AssetGCResult reports a manual unreferenced asset cleanup pass.
-type AssetGCResult struct {
+// ObjectGCResult reports a manual unreferenced object cleanup pass.
+type ObjectGCResult struct {
 	Removed       int      `json:"removed"`
 	Kept          int      `json:"kept"`
 	Skipped       int      `json:"skipped"`
@@ -123,72 +123,72 @@ func (a *App) remoteSyncConfigured() (bool, error) {
 	return ok && strings.TrimSpace(cfg.RemoteURL) != "" && cfg.Bound, nil
 }
 
-// AssetGCSafetyWindow returns the active vault's configured asset GC safety window.
-func (a *App) AssetGCSafetyWindow() time.Duration {
+// ObjectGCSafetyWindow returns the active vault's configured object GC safety window.
+func (a *App) ObjectGCSafetyWindow() time.Duration {
 	v := a.ActiveVault()
 	if v == nil {
-		return vault.DefaultAssetGCSafetyWindow
+		return vault.DefaultObjectGCSafetyWindow
 	}
-	return v.AssetGCSafetyWindow()
+	return v.ObjectGCSafetyWindow()
 }
 
-// SetAssetGCSafetyWindow updates the active vault's asset GC safety window.
-func (a *App) SetAssetGCSafetyWindow(window time.Duration) error {
+// SetObjectGCSafetyWindow updates the active vault's object GC safety window.
+func (a *App) SetObjectGCSafetyWindow(window time.Duration) error {
 	v, err := a.requireVault()
 	if err != nil {
 		return err
 	}
-	v.SetAssetGCSafetyWindow(window)
+	v.SetObjectGCSafetyWindow(window)
 	return nil
 }
 
-// CleanupUnreferencedAssets performs manual conservative asset GC. It scans all
-// active and soft-deleted docs, pending proposals, staged conflicts and the
-// remote asset listing; only assets verified unreferenced everywhere and older
+// CleanupUnreferencedObjects performs manual conservative object GC. It scans all
+// active and soft-deleted nodes, pending proposals, staged conflicts and the
+// remote object listing; only objects verified unreferenced everywhere and older
 // than the safety window are deleted locally and remotely.
-func (a *App) CleanupUnreferencedAssets(ctx context.Context, opts ...AssetGCOptions) (AssetGCResult, error) {
+func (a *App) CleanupUnreferencedObjects(ctx context.Context, opts ...ObjectGCOptions) (ObjectGCResult, error) {
 	a.gcMu.Lock()
 	defer a.gcMu.Unlock()
 
 	v, err := a.requireVault()
 	if err != nil {
-		return AssetGCResult{}, err
+		return ObjectGCResult{}, err
 	}
-	scan, err := v.ScanAssetReferences(ctx)
+	scan, err := v.ScanObjectReferences(ctx)
 	if err != nil {
-		return AssetGCResult{}, err
+		return ObjectGCResult{}, err
 	}
-	window := v.AssetGCSafetyWindow()
+	window := v.ObjectGCSafetyWindow()
 	if len(opts) > 0 && opts[0].SafetyWindow != nil {
 		window = *opts[0].SafetyWindow
 		if window < 0 {
 			window = 0
 		}
 	}
-	res := AssetGCResult{Warnings: append([]string(nil), scan.Warnings...)}
+	res := ObjectGCResult{Warnings: append([]string(nil), scan.Warnings...)}
 
 	var (
 		eng              *websync.Engine
-		remoteAssets     []websync.RemoteAssetFile
+		remoteObjects    []websync.RemoteObjectFile
 		remoteConfigured bool
 	)
 	if configured, cerr := a.remoteSyncConfigured(); cerr == nil && configured {
 		remoteConfigured = true
 		eng, _ = a.ensureEngine()
-		remoteAssets, err = eng.ListRemoteAssets(ctx)
+		remoteObjects, err = eng.ListRemoteObjects(ctx)
 		if err != nil {
-			res.Warnings = append(res.Warnings, "remote asset listing failed: "+err.Error())
+			res.Warnings = append(res.Warnings, "remote object listing failed: "+err.Error())
 			scan.Unsafe = true
 		}
 	}
 
-	localBySHA := make(map[string]vault.LocalAssetSnapshot, len(scan.Local))
+	localBySHA := make(map[string]vault.LocalObjectSnapshot, len(scan.Local))
 	for _, snap := range scan.Local {
 		localBySHA[snap.SHA256] = snap
 	}
-	remoteBySHA := make(map[string][]websync.RemoteAssetFile)
-	for _, ra := range remoteAssets {
-		remoteBySHA[ra.SHA256] = append(remoteBySHA[ra.SHA256], ra)
+	remoteBySHA := make(map[string][]websync.RemoteObjectFile)
+	for _, ro := range remoteObjects {
+		remoteBySHA[ro.SHA256] = append(remoteBySHA[ro.SHA256], ro)
 	}
 	allIDs := make(map[string]bool)
 	for sha := range localBySHA {
@@ -227,7 +227,7 @@ func (a *App) CleanupUnreferencedAssets(ctx context.Context, opts ...AssetGCOpti
 		if newest.IsZero() {
 			res.Skipped++
 			res.SkippedIDs = append(res.SkippedIDs, sha)
-			res.Warnings = append(res.Warnings, fmt.Sprintf("asset %s has no reliable timestamp; skipped", sha))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("object %s has no reliable timestamp; skipped", sha))
 			continue
 		}
 		age := now.Sub(newest)
@@ -239,11 +239,11 @@ func (a *App) CleanupUnreferencedAssets(ctx context.Context, opts ...AssetGCOpti
 
 		removedRemoteFiles := 0
 		remotePaths := make([]string, 0, len(remoteBySHA[sha]))
-		for _, ra := range remoteBySHA[sha] {
-			remotePaths = append(remotePaths, ra.Path)
+		for _, ro := range remoteBySHA[sha] {
+			remotePaths = append(remotePaths, ro.Path)
 		}
 		if remoteConfigured && len(remotePaths) > 0 {
-			if derr := eng.DeleteRemoteAssetPaths(ctx, remotePaths); derr != nil {
+			if derr := eng.DeleteRemoteObjectPaths(ctx, remotePaths); derr != nil {
 				res.RemoteErrors = append(res.RemoteErrors, derr.Error())
 				res.Skipped++
 				res.SkippedIDs = append(res.SkippedIDs, sha)
@@ -253,9 +253,9 @@ func (a *App) CleanupUnreferencedAssets(ctx context.Context, opts ...AssetGCOpti
 		}
 		removedLocal := false
 		if _, ok := localBySHA[sha]; ok {
-			existed, rerr := v.RemoveAsset(ctx, sha)
+			existed, rerr := v.RemoveObject(ctx, sha)
 			if rerr != nil {
-				res.Warnings = append(res.Warnings, fmt.Sprintf("remove local asset %s: %v", sha, rerr))
+				res.Warnings = append(res.Warnings, fmt.Sprintf("remove local object %s: %v", sha, rerr))
 				res.Skipped++
 				res.SkippedIDs = append(res.SkippedIDs, sha)
 				continue

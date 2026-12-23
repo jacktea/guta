@@ -29,7 +29,7 @@ func TestAppMarkdownTextUpdateProposalsAndCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMarkdownDocument(source): %v", err)
 	}
-	if source.Rev != 1 || source.Blob == nil || source.Blob.MimeType != "text/markdown" {
+	if source.Rev != 1 || source.Payload == nil || source.Payload.MimeType != "text/markdown" {
 		t.Fatalf("markdown node = %+v", source)
 	}
 	if err := a.WaitIndexing(ctx); err != nil {
@@ -77,7 +77,7 @@ func TestAppMarkdownTextUpdateProposalsAndCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveProposal(text fresh): %v", err)
 	}
-	if resolved.Status != "accepted" || resolved.Rev != 2 || resolved.Node == nil || resolved.Node.Blob == nil {
+	if resolved.Status != "accepted" || resolved.Rev != 2 || resolved.Node == nil || resolved.Node.Payload == nil {
 		t.Fatalf("fresh text resolve = %+v", resolved)
 	}
 	_, raw, _, _ = a.ReadMarkdownDocument(ctx, source.ID)

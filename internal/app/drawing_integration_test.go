@@ -24,10 +24,10 @@ func TestAppDrawingConflictKeepLocalAndSaveAsCopy(t *testing.T) {
 	a, srv, _, _ := newAppWithServer(t, clock)
 	v := a.ActiveVault()
 
-	storeAsset := func(name, mime string, data []byte) *vault.AssetRecord {
-		rec, err := v.StoreBlobAsset(ctx, name, mime, data)
+	storeObject := func(name, mime string, data []byte) *vault.ObjectRecord {
+		rec, err := v.StoreBlobObject(ctx, name, mime, data)
 		if err != nil {
-			t.Fatalf("StoreBlobAsset(%s): %v", name, err)
+			t.Fatalf("StoreBlobObject(%s): %v", name, err)
 		}
 		return rec
 	}
@@ -47,13 +47,13 @@ func TestAppDrawingConflictKeepLocalAndSaveAsCopy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SaveDrawingDocument(local): %v", err)
 		}
-		remoteSchema := storeAsset("remote.drawing.json", vault.DrawingMimeType, []byte(`{"schemaVersion":1,"elements":[{"id":"r1","text":"Remote Drawing Label"}],"edges":[]}`))
-		remoteSVG := storeAsset("remote.svg", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"></svg>`))
-		remotePNG := storeAsset("remote.png", "image/png", []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0})
+		remoteSchema := storeObject("remote.drawing.json", vault.DrawingMimeType, []byte(`{"schemaVersion":1,"elements":[{"id":"r1","text":"Remote Drawing Label"}],"edges":[]}`))
+		remoteSVG := storeObject("remote.svg", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"></svg>`))
+		remotePNG := storeObject("remote.png", "image/png", []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0})
 		remote := fetchRemoteAppNode(t, srv, node.ID)
-		remote.Blob = &vault.NodeBlob{AssetID: remoteSchema.SHA256, Filename: "remote.drawing.json", MimeType: vault.DrawingMimeType, ByteSize: remoteSchema.ByteSize}
-		remote.PreviewSVGAssetID = remoteSVG.SHA256
-		remote.PreviewPNGAssetID = remotePNG.SHA256
+		remote.Payload = &vault.ObjectRef{ObjectID: remoteSchema.SHA256, Filename: "remote.drawing.json", MimeType: vault.DrawingMimeType, ByteSize: remoteSchema.ByteSize}
+		remote.SetSidecar(vault.SidecarPreviewSVG, vault.ObjectRef{ObjectID: remoteSVG.SHA256, MimeType: remoteSVG.MediaType, ByteSize: remoteSVG.ByteSize})
+		remote.SetSidecar(vault.SidecarPreviewPNG, vault.ObjectRef{ObjectID: remotePNG.SHA256, MimeType: remotePNG.MediaType, ByteSize: remotePNG.ByteSize})
 		remote.Rev++
 		remote.UpdatedAt = remote.UpdatedAt.Add(time.Minute)
 		putRemoteAppNodeAny(t, srv, remote)
@@ -65,7 +65,7 @@ func TestAppDrawingConflictKeepLocalAndSaveAsCopy(t *testing.T) {
 		if len(conflicts) != 1 || conflicts[0].Tier != websync.ConflictTierDrawing {
 			t.Fatalf("conflicts = %+v", conflicts)
 		}
-		return conflicts[0].ID, local.Blob.AssetID, remoteSchema.SHA256, remoteSVG.SHA256
+		return conflicts[0].ID, local.Payload.ObjectID, remoteSchema.SHA256, remoteSVG.SHA256
 	}
 
 	// 1. keep_local preserves the local drawing and pushes it on the next sync.
@@ -73,21 +73,21 @@ func TestAppDrawingConflictKeepLocalAndSaveAsCopy(t *testing.T) {
 	if _, err := a.SyncNow(ctx); err != nil {
 		t.Fatalf("initial sync A: %v", err)
 	}
-	conflictA, localBlobA, _, _ := makeConflict(nodeA)
+	conflictA, localPayloadA, _, _ := makeConflict(nodeA)
 	kept, err := a.ResolveConflict(ctx, app.ConflictResolveRequest{
 		ConflictID: conflictA, Action: app.ConflictActionKeepLocal,
 	})
 	if err != nil {
 		t.Fatalf("ResolveConflict(keep_local): %v", err)
 	}
-	if kept.Blob == nil || kept.Blob.AssetID != localBlobA {
+	if kept.Payload == nil || kept.Payload.ObjectID != localPayloadA {
 		t.Fatalf("keep_local changed local drawing: %+v", kept)
 	}
 	if res, err := a.SyncNow(ctx); err != nil || res.Pushed != 1 || res.Conflicts != 0 {
 		t.Fatalf("post keep_local sync = %+v err=%v", res, err)
 	}
-	if remoteAfter := fetchRemoteAppNode(t, srv, nodeA.ID); remoteAfter.Blob == nil || remoteAfter.Blob.AssetID != localBlobA {
-		t.Fatalf("keep_local did not push local blob: %+v", remoteAfter)
+	if remoteAfter := fetchRemoteAppNode(t, srv, nodeA.ID); remoteAfter.Payload == nil || remoteAfter.Payload.ObjectID != localPayloadA {
+		t.Fatalf("keep_local did not push local payload: %+v", remoteAfter)
 	}
 
 	// 2. save_as_copy keeps local node untouched and creates a new drawing from remote.
@@ -95,14 +95,14 @@ func TestAppDrawingConflictKeepLocalAndSaveAsCopy(t *testing.T) {
 	if _, err := a.SyncNow(ctx); err != nil {
 		t.Fatalf("initial sync B: %v", err)
 	}
-	conflictB, localBlobB, remoteBlobB, remoteSVGB := makeConflict(nodeB)
+	conflictB, localPayloadB, remotePayloadB, remoteSVGB := makeConflict(nodeB)
 	keptB, err := a.ResolveConflict(ctx, app.ConflictResolveRequest{
 		ConflictID: conflictB, Action: app.ConflictActionSaveAsCopy,
 	})
 	if err != nil {
 		t.Fatalf("ResolveConflict(save_as_copy): %v", err)
 	}
-	if keptB.Blob == nil || keptB.Blob.AssetID != localBlobB {
+	if keptB.Payload == nil || keptB.Payload.ObjectID != localPayloadB {
 		t.Fatalf("save_as_copy mutated local drawing: %+v", keptB)
 	}
 	list, _ := v.ListNodes(ctx, vault.ListFilter{})
@@ -115,8 +115,8 @@ func TestAppDrawingConflictKeepLocalAndSaveAsCopy(t *testing.T) {
 	if copyNode == nil {
 		t.Fatalf("save_as_copy did not create conflict copy node: %+v", list)
 	}
-	if copyNode.EffectiveDocType() != vault.DocTypeDrawing || copyNode.Blob == nil ||
-		copyNode.Blob.AssetID != remoteBlobB || copyNode.PreviewSVGAssetID != remoteSVGB {
+	if copyNode.EffectiveDocType() != vault.DocTypeDrawing || copyNode.Payload == nil ||
+		copyNode.Payload.ObjectID != remotePayloadB || copyNode.SidecarObjectID(vault.SidecarPreviewSVG) != remoteSVGB {
 		t.Fatalf("conflict copy node = %+v", copyNode)
 	}
 }
@@ -171,11 +171,15 @@ func TestAppEmbeddedDrawingSavedEnvelopeExportsAndImportsDFPKG(t *testing.T) {
 	if err := vault.ValidateNodeInvariants(imported); err != nil {
 		t.Fatalf("imported KDoc invariants: %v", err)
 	}
-	if _, ok := imported.EmbeddedDrawings["drw_embed_rt#1"]; !ok {
-		t.Fatalf("imported KDoc missing embedded_drawings entry: %+v", imported.EmbeddedDrawings)
+	if _, ok := vault.ExtractEmbeddedDrawingRefs(imported.Sidecars)["drw_embed_rt#1"]; !ok {
+		t.Fatalf("imported KDoc missing embedded drawing sidecars: %+v", imported.Sidecars)
 	}
-	if verdict := findDrawingBlock(t, imported.Kdoc); verdict == nil {
-		t.Fatalf("imported KDoc missing drawingBlock: %+v", imported.Kdoc)
+	importedBody, err := dstApp.ReadNodeKDoc(imported)
+	if err != nil {
+		t.Fatalf("ReadNodeKDoc(imported): %v", err)
+	}
+	if verdict := findDrawingBlock(t, importedBody); verdict == nil {
+		t.Fatalf("imported KDoc missing drawingBlock: %+v", importedBody)
 	}
 	data, err := dstApp.ActiveVault().GetDrawing(ctx, "drw_embed_rt", 1)
 	if err != nil {

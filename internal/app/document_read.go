@@ -6,7 +6,7 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
-// CreateMarkdownDocument stores raw Markdown source as an Asset and creates a
+// CreateMarkdownDocument stores raw Markdown source as an Object and creates a
 // native markdown Node in the active vault.
 func (a *App) CreateMarkdownDocument(ctx context.Context, parentID *string, title, filename string, content []byte, tags []string) (*vault.Node, error) {
 	v, err := a.requireVault()
@@ -31,13 +31,13 @@ func (a *App) WaitIndexing(ctx context.Context) error {
 	return v.WaitIndexing(ctx)
 }
 
-// NodeAssetReady reports whether the node's blob asset is locally present.
-func (a *App) NodeAssetReady(node *vault.Node) bool {
+// NodeObjectReady reports whether the node's payload object is locally present.
+func (a *App) NodeObjectReady(node *vault.Node) bool {
 	v := a.ActiveVault()
 	if v == nil {
-		return node == nil || node.Blob == nil
+		return node == nil || node.Payload == nil
 	}
-	return v.NodeAssetReady(node)
+	return v.NodeObjectReady(node)
 }
 
 // DocumentAnchors returns indexed shard anchors for one node.

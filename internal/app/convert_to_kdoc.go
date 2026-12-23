@@ -21,44 +21,44 @@ func (a *App) ConvertNodeToKDoc(ctx context.Context, nodeID string) (*vault.Node
 	if err != nil {
 		return nil, err
 	}
-	if node.Kind != vault.NodeKindDocument || node.Blob == nil {
+	if node.Kind != vault.NodeKindDocument || node.Payload == nil {
 		return nil, ErrUnsupportedConversion
 	}
 	var conv *convertedKDoc
 	switch node.EffectiveDocType() {
 	case vault.DocTypeMarkdown:
-		_, raw, err := v.ReadAssetBytes(ctx, node.Blob.AssetID)
+		_, raw, err := v.ReadObjectBytes(ctx, node.Payload.ObjectID)
 		if err != nil {
 			return nil, err
 		}
-		conv, err = buildMarkdownKDoc(ctx, v, "", node.Blob.Filename, raw, node.Title)
+		conv, err = buildMarkdownKDoc(ctx, v, "", node.Payload.Filename, raw, node.Title)
 		if err != nil {
 			return nil, err
 		}
 	case vault.DocTypeFile:
-		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Blob.Filename), "."))
-		_, raw, err := v.ReadAssetBytes(ctx, node.Blob.AssetID)
+		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Payload.Filename), "."))
+		_, raw, err := v.ReadObjectBytes(ctx, node.Payload.ObjectID)
 		if err != nil {
 			return nil, err
 		}
 		switch ext {
 		case "docx":
-			conv, err = buildDocxKDoc(ctx, v, node.Blob.Filename, raw, node.Title)
+			conv, err = buildDocxKDoc(ctx, v, node.Payload.Filename, raw, node.Title)
 			if err != nil {
 				return nil, err
 			}
 		case "md", "markdown":
-			conv, err = buildMarkdownKDoc(ctx, v, "", node.Blob.Filename, raw, node.Title)
+			conv, err = buildMarkdownKDoc(ctx, v, "", node.Payload.Filename, raw, node.Title)
 			if err != nil {
 				return nil, err
 			}
 		default:
-			return nil, fmt.Errorf("%w: %s", ErrUnsupportedConversion, node.Blob.Filename)
+			return nil, fmt.Errorf("%w: %s", ErrUnsupportedConversion, node.Payload.Filename)
 		}
 	default:
 		return nil, fmt.Errorf("%w: doc_type %s", ErrUnsupportedConversion, node.EffectiveDocType())
 	}
-	updated, err := v.ConvertBlobNodeToKDoc(ctx, nodeID, conv.Body)
+	updated, err := v.ConvertNodeToKDoc(ctx, nodeID, conv.Body)
 	if err != nil {
 		return nil, err
 	}

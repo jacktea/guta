@@ -125,7 +125,7 @@ func (ct *coreTools) docExport(ctx context.Context, args map[string]any) (any, e
 func toolDocImportDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolDocImport,
-		Description: "Import an offline file into the active vault. By default (preserve_format=true) .md creates a markdown node, valid .drawing.json creates a drawing node, and .pdf/.docx/.pptx/other safe files create blob-backed file nodes. With preserve_format=false, .md/.docx are converted to KDoc. .dfpkg packages always remap documents, assets, links, and preserve drawingBlock AST nodes with cached snapshots.",
+		Description: "Import an offline file into the active vault. By default (preserve_format=true) .md creates a markdown node, valid .drawing.json creates a drawing node, and .pdf/.docx/.pptx/other safe files create object-backed file nodes. With preserve_format=false, .md/.docx are converted to KDoc. .dfpkg packages always remap documents, objects, links, and preserve drawingBlock AST nodes with cached snapshots.",
 		InputSchema: objSchema(map[string]any{
 			"file_path":       stringProp("Absolute or relative path to the file to import."),
 			"parent_id":       map[string]any{"type": []string{"string", "null"}, "description": "Optional parent folder/node id (null/empty for vault root)."},

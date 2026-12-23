@@ -112,23 +112,21 @@ func TestSearchMixedTokenizerRecallAndBlockLevelHits(t *testing.T) {
 	}
 	defer a.Close()
 
-	doc1, err := a.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:  vault.NodeKindDocument,
+	doc1, err := a.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title: "架构设计笔记",
 		Tags:  []string{"architecture", "go"},
 		Kdoc:  richSearchDoc(),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(doc1): %v", err)
+		t.Fatalf("CreateKDocNode(doc1): %v", err)
 	}
-	doc2, err := a.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:  vault.NodeKindDocument,
+	doc2, err := a.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title: "Gota Desktop Knowledge Base",
 		Tags:  []string{"notes"},
 		Kdoc:  englishSearchDoc(),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(doc2): %v", err)
+		t.Fatalf("CreateKDocNode(doc2): %v", err)
 	}
 
 	// Chinese phrase recall hits the exact nested block and reports both IDs.
@@ -397,23 +395,21 @@ func TestIndexRebuildDeterministicAndRecoversAfterDeletingIndexDB(t *testing.T) 
 		t.Fatalf("CreateVault: %v", err)
 	}
 
-	doc1, err := a.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:  vault.NodeKindDocument,
+	doc1, err := a.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title: "架构设计笔记",
 		Tags:  []string{"architecture", "go"},
 		Kdoc:  richSearchDoc(),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(doc1): %v", err)
+		t.Fatalf("CreateKDocNode(doc1): %v", err)
 	}
-	doc2, err := a.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:  vault.NodeKindDocument,
+	doc2, err := a.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title: "Gota Desktop Knowledge Base",
 		Tags:  []string{"notes"},
 		Kdoc:  englishSearchDoc(),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(doc2): %v", err)
+		t.Fatalf("CreateKDocNode(doc2): %v", err)
 	}
 	source, err := a.CreateDocument(ctx, nil, "源文档", linkedSourceDoc(doc1.ID, "h-arch"))
 	if err != nil {
@@ -553,7 +549,7 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 	}
 
 	// External atomic replace with a valid node envelope recalculates hashes and rev.
-	nodePathA := filepath.Join(root, "docs", docA.ID+".kdoc.json")
+	nodePathA := filepath.Join(root, "nodes", docA.ID+".json")
 	rawA, err := os.ReadFile(nodePathA)
 	if err != nil {
 		t.Fatalf("read node A: %v", err)
@@ -565,7 +561,7 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 	oldRev := int64(extNodeA["rev"].(float64))
 	extNodeA["title"] = "外部更新标题"
 	extNodeA["content_hash"] = ""
-	extNodeA["kdoc"] = map[string]any{
+	extRefA, err := v.StoreKDocPayload(ctx, map[string]any{
 		"schema":  "kdoc",
 		"version": float64(1),
 		"type":    "document",
@@ -578,8 +574,12 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 				},
 			},
 		},
+	})
+	if err != nil {
+		t.Fatalf("StoreKDocPayload ext A: %v", err)
 	}
-	tmpPath := filepath.Join(root, "docs", "external-swap.tmp")
+	extNodeA["payload"] = extRefA
+	tmpPath := filepath.Join(root, "nodes", "external-swap.tmp")
 	if err := writeNodeFile(tmpPath, extNodeA); err != nil {
 		t.Fatalf("write external tmp: %v", err)
 	}
@@ -600,9 +600,9 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 	if diskNode.Rev != wantRev || diskNode.Title != "外部更新标题" {
 		t.Fatalf("normalized node = rev=%d title=%q, want rev=%d", diskNode.Rev, diskNode.Title, wantRev)
 	}
-	wantHash, err := vault.ContentHash(diskNode.Kdoc)
-	if err != nil || diskNode.ContentHash != wantHash {
-		t.Fatalf("normalized content_hash = %q, want %q err=%v", diskNode.ContentHash, wantHash, err)
+	wantHash := vault.ObjectContentHash(extRefA.ObjectID)
+	if diskNode.ContentHash != wantHash {
+		t.Fatalf("normalized content_hash = %q, want %q", diskNode.ContentHash, wantHash)
 	}
 	rec, found, err := v.SyncState().Get(ctx, docA.ID)
 	if err != nil || !found {
@@ -625,12 +625,16 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 	}
 
 	// Respect a higher incoming rev.
-	nodePathB := filepath.Join(root, "docs", docB.ID+".kdoc.json")
+	nodePathB := filepath.Join(root, "nodes", docB.ID+".json")
 	rawB, _ := os.ReadFile(nodePathB)
 	var extNodeB map[string]any
 	_ = json.Unmarshal(rawB, &extNodeB)
 	extNodeB["rev"] = float64(9)
-	extNodeB["kdoc"] = sampleKDoc("高版本外部写入 highrevterm")
+	extRefB, err := v.StoreKDocPayload(ctx, sampleKDoc("高版本外部写入 highrevterm"))
+	if err != nil {
+		t.Fatalf("StoreKDocPayload ext B: %v", err)
+	}
+	extNodeB["payload"] = extRefB
 	if err := writeNodeFile(nodePathB, extNodeB); err != nil {
 		t.Fatalf("write node B: %v", err)
 	}
@@ -644,9 +648,14 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 	}
 
 	// New valid external file appears in the index.
+	extRefNew, err := v.StoreKDocPayload(ctx, sampleKDoc("外部新文档 newfileterm"))
+	if err != nil {
+		t.Fatalf("StoreKDocPayload ext new: %v", err)
+	}
 	newNode := map[string]any{
 		"id":           "extnewdoc",
 		"kind":         "document",
+		"doc_type":     "kdoc",
 		"title":        "外部新增文档",
 		"parent_id":    nil,
 		"sort_order":   float64(1000),
@@ -656,9 +665,9 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 		"updated_at":   time.Now().UTC(),
 		"deleted_at":   nil,
 		"content_hash": "",
-		"kdoc":         sampleKDoc("外部新文档 newfileterm"),
+		"payload":      extRefNew,
 	}
-	if err := writeNodeFile(filepath.Join(root, "docs", "extnewdoc.kdoc.json"), newNode); err != nil {
+	if err := writeNodeFile(filepath.Join(root, "nodes", "extnewdoc.json"), newNode); err != nil {
 		t.Fatalf("write new external node: %v", err)
 	}
 	changeNew := waitForExternalChange(t, changes, "extnewdoc", vault.ExternalChangeUpdate)
@@ -670,13 +679,14 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 		t.Fatalf("new external file not indexed: %+v", resp.Results)
 	}
 
-	// Invalid JSON and invalid schema files are ignored safely with warnings.
-	if err := os.WriteFile(filepath.Join(root, "docs", "badjson.kdoc.json"), []byte(`{"id":`), 0o644); err != nil {
+	// Invalid JSON and invalid payload files are ignored safely with warnings.
+	if err := os.WriteFile(filepath.Join(root, "nodes", "badjson.json"), []byte(`{"id":`), 0o644); err != nil {
 		t.Fatalf("write bad JSON: %v", err)
 	}
 	badSchema := map[string]any{
 		"id":           "badschema",
 		"kind":         "document",
+		"doc_type":     "kdoc",
 		"title":        "Bad Schema",
 		"parent_id":    nil,
 		"sort_order":   float64(1000),
@@ -686,16 +696,8 @@ func TestExternalFileWatcherValidInvalidOwnWritesAndDelete(t *testing.T) {
 		"updated_at":   time.Now().UTC(),
 		"deleted_at":   nil,
 		"content_hash": "",
-		"kdoc": map[string]any{
-			"schema":  "kdoc",
-			"version": float64(1),
-			"type":    "document",
-			"content": []any{
-				map[string]any{"type": "paragraph", "id": "missing-content"},
-			},
-		},
 	}
-	if err := writeNodeFile(filepath.Join(root, "docs", "badschema.kdoc.json"), badSchema); err != nil {
+	if err := writeNodeFile(filepath.Join(root, "nodes", "badschema.json"), badSchema); err != nil {
 		t.Fatalf("write bad schema: %v", err)
 	}
 	gotWarnings := map[string]bool{}

@@ -78,11 +78,11 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mdNode.DocType != vault.DocTypeMarkdown || mdNode.Kdoc != nil || mdNode.Blob == nil {
+	if mdNode.DocType != vault.DocTypeMarkdown || mdNode.Payload == nil {
 		t.Fatalf("markdown node = %+v", mdNode)
 	}
-	if mdNode.Title != "Native Title" || mdNode.Blob.Filename != "notes.md" || mdNode.Blob.MimeType != "text/markdown" {
-		t.Fatalf("markdown node metadata = %+v blob=%+v", mdNode, mdNode.Blob)
+	if mdNode.Title != "Native Title" || mdNode.Payload.Filename != "notes.md" || mdNode.Payload.MimeType != "text/markdown" {
+		t.Fatalf("markdown node metadata = %+v payload=%+v", mdNode, mdNode.Payload)
 	}
 	if _, raw, _, err := v.ReadMarkdownDocument(ctx, mdNode.ID); err != nil || string(raw) != string(mdRaw) {
 		t.Fatalf("markdown raw = %q err=%v", raw, err)
@@ -97,7 +97,7 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacyNode.EffectiveDocType() != vault.DocTypeKDoc || legacyNode.Kdoc == nil || legacyNode.Blob != nil {
+	if legacyNode.EffectiveDocType() != vault.DocTypeKDoc || legacyNode.Payload == nil {
 		t.Fatalf("legacy markdown node = %+v", legacyNode)
 	}
 
@@ -115,11 +115,11 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if drawNode.DocType != vault.DocTypeDrawing || drawNode.Blob == nil || drawNode.Blob.MimeType != "application/vnd.drawing-board.view+json" {
+	if drawNode.DocType != vault.DocTypeDrawing || drawNode.Payload == nil || drawNode.Payload.MimeType != "application/vnd.drawing-board.view+json" {
 		t.Fatalf("drawing node = %+v", drawNode)
 	}
-	if drawNode.Title != "architecture" || drawNode.Blob.Filename != "architecture.drawing.json" {
-		t.Fatalf("drawing title/filename = %q / %q", drawNode.Title, drawNode.Blob.Filename)
+	if drawNode.Title != "architecture" || drawNode.Payload.Filename != "architecture.drawing.json" {
+		t.Fatalf("drawing title/filename = %q / %q", drawNode.Title, drawNode.Payload.Filename)
 	}
 	if err := v.WaitIndexing(ctx); err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 		t.Fatalf("invalid drawing created nodes: before=%d after=%d", len(before), len(after))
 	}
 
-	// .pdf / .docx / .pptx / other safe files -> file nodes streamed to assets/.
+	// .pdf / .docx / .pptx / other safe files -> file nodes streamed to objects/.
 	pdfPath := filepath.Join(tmp, "paper.pdf")
 	pdfRaw := []byte("%PDF-1.4\nuniquePdfTitle\n")
 	if err := os.WriteFile(pdfPath, pdfRaw, 0o644); err != nil {
@@ -157,11 +157,11 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pdfNode.DocType != vault.DocTypeFile || pdfNode.Blob == nil || pdfNode.Blob.MimeType != "application/pdf" || pdfNode.Blob.ByteSize != int64(len(pdfRaw)) {
+	if pdfNode.DocType != vault.DocTypeFile || pdfNode.Payload == nil || pdfNode.Payload.MimeType != "application/pdf" || pdfNode.Payload.ByteSize != int64(len(pdfRaw)) {
 		t.Fatalf("pdf node = %+v", pdfNode)
 	}
-	if _, err := os.Stat(filepath.Join(v.Root(), "assets", pdfNode.Blob.AssetID[:2], pdfNode.Blob.AssetID+".pdf")); err != nil {
-		t.Fatalf("pdf asset file missing: %v", err)
+	if _, err := os.Stat(filepath.Join(v.Root(), "objects", pdfNode.Payload.ObjectID[:2], pdfNode.Payload.ObjectID+".pdf")); err != nil {
+		t.Fatalf("pdf object file missing: %v", err)
 	}
 
 	docxPath := filepath.Join(tmp, "report.docx")
@@ -177,7 +177,7 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if docxNode.DocType != vault.DocTypeFile || docxNode.Blob == nil || docxNode.Kdoc != nil {
+	if docxNode.DocType != vault.DocTypeFile || docxNode.Payload == nil {
 		t.Fatalf("docx file node = %+v", docxNode)
 	}
 	if err := v.WaitIndexing(ctx); err != nil {
@@ -209,7 +209,7 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pptxNode.DocType != vault.DocTypeFile || pptxNode.Blob == nil {
+	if pptxNode.DocType != vault.DocTypeFile || pptxNode.Payload == nil {
 		t.Fatalf("pptx node = %+v", pptxNode)
 	}
 	if err := v.WaitIndexing(ctx); err != nil {
@@ -239,7 +239,7 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 		t.Fatalf("ImportFile(txt): %v", err)
 	}
 	txtNode, err := a.GetNode(ctx, txtRes.RootNodeID)
-	if err != nil || txtNode.DocType != vault.DocTypeFile || txtNode.Blob == nil || txtNode.Blob.Filename != "readme.txt" {
+	if err != nil || txtNode.DocType != vault.DocTypeFile || txtNode.Payload == nil || txtNode.Payload.Filename != "readme.txt" {
 		t.Fatalf("txt file node = %+v err=%v", txtNode, err)
 	}
 
@@ -252,7 +252,7 @@ func TestTicket04PreserveFormatIntakeAndLegacyConversion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if docxLegacyNode.EffectiveDocType() != vault.DocTypeKDoc || docxLegacyNode.Kdoc == nil {
+	if docxLegacyNode.EffectiveDocType() != vault.DocTypeKDoc || docxLegacyNode.Payload == nil {
 		t.Fatalf("legacy docx node = %+v", docxLegacyNode)
 	}
 
@@ -354,14 +354,14 @@ func TestTicket04ExternalEditCopyWatcherWritebackReplaceExportConvert(t *testing
 		t.Fatalf("writeback rev = %d, want %d", updated.Rev, beforeNode.Rev+1)
 	}
 	newSHA := vault.SumSHA256Hex(newData)
-	if updated.Blob == nil || updated.Blob.AssetID != newSHA || updated.ContentHash != vault.BlobContentHash(newSHA) {
-		t.Fatalf("writeback blob = %+v content_hash=%s", updated.Blob, updated.ContentHash)
+	if updated.Payload == nil || updated.Payload.ObjectID != newSHA || updated.ContentHash != vault.ObjectContentHash(newSHA) {
+		t.Fatalf("writeback payload = %+v content_hash=%s", updated.Payload, updated.ContentHash)
 	}
-	if updated.Blob.AssetID == beforeNode.Blob.AssetID {
-		t.Fatalf("writeback did not create a new asset")
+	if updated.Payload.ObjectID == beforeNode.Payload.ObjectID {
+		t.Fatalf("writeback did not create a new object")
 	}
-	if _, err := v.GetAssetRecord(ctx, newSHA); err != nil {
-		t.Fatalf("writeback asset not recorded: %v", err)
+	if _, err := v.GetObjectRecord(ctx, newSHA); err != nil {
+		t.Fatalf("writeback object not recorded: %v", err)
 	}
 	if rec, found, err := v.SyncState().Get(ctx, nodeID); err != nil || !found || !rec.LocalDirty || rec.Rev != updated.Rev {
 		t.Fatalf("writeback sync state = %+v found=%v err=%v", rec, found, err)
@@ -410,7 +410,7 @@ func TestTicket04ExternalEditCopyWatcherWritebackReplaceExportConvert(t *testing
 	if err != nil {
 		t.Fatalf("ReplaceNodeOriginalFile: %v", err)
 	}
-	if replaced.Rev != updated.Rev+1 || replaced.Blob.AssetID != vault.SumSHA256Hex(replacementData) {
+	if replaced.Rev != updated.Rev+1 || replaced.Payload.ObjectID != vault.SumSHA256Hex(replacementData) {
 		t.Fatalf("replace result = %+v", replaced)
 	}
 	if _, ok := a.GetExternalEditSession(nodeID); ok {
@@ -451,8 +451,8 @@ func TestTicket04ExternalEditCopyWatcherWritebackReplaceExportConvert(t *testing
 	if err != nil {
 		t.Fatalf("ExportNodeOriginalFile(dir): %v", err)
 	}
-	if dirRes.OutPath != filepath.Join(exportDir, replaced.Blob.Filename) {
-		t.Fatalf("dir export out = %q, want filename %q", dirRes.OutPath, replaced.Blob.Filename)
+	if dirRes.OutPath != filepath.Join(exportDir, replaced.Payload.Filename) {
+		t.Fatalf("dir export out = %q, want filename %q", dirRes.OutPath, replaced.Payload.Filename)
 	}
 
 	// Convert markdown node -> KDoc in place.
@@ -468,7 +468,7 @@ func TestTicket04ExternalEditCopyWatcherWritebackReplaceExportConvert(t *testing
 	if err != nil {
 		t.Fatalf("ConvertNodeToKDoc(md): %v", err)
 	}
-	if converted.DocType != vault.DocTypeKDoc || converted.Kdoc == nil || converted.Blob != nil {
+	if converted.DocType != vault.DocTypeKDoc || converted.Payload == nil || converted.Payload.MimeType != vault.KDocMimeType {
 		t.Fatalf("converted md node = %+v", converted)
 	}
 
@@ -485,7 +485,7 @@ func TestTicket04ExternalEditCopyWatcherWritebackReplaceExportConvert(t *testing
 	if err != nil {
 		t.Fatalf("ConvertNodeToKDoc(docx): %v", err)
 	}
-	if convertedDocx.DocType != vault.DocTypeKDoc || convertedDocx.Kdoc == nil || convertedDocx.Blob != nil {
+	if convertedDocx.DocType != vault.DocTypeKDoc || convertedDocx.Payload == nil || convertedDocx.Payload.MimeType != vault.KDocMimeType {
 		t.Fatalf("converted docx node = %+v", convertedDocx)
 	}
 	// Unsupported conversion rejected with capability error.

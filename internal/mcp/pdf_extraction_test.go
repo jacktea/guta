@@ -24,7 +24,7 @@ func TestMCPPDFReadPageRangeBlockIDsAndNoTextLayerNotice(t *testing.T) {
 		}}, nil
 	}))
 
-	annRec, err := f.vault.StoreBlobAsset(f.ctx, "annotations.json", "application/json", []byte(`{
+	annRec, err := f.vault.StoreBlobObject(f.ctx, "annotations.json", "application/json", []byte(`{
   "version": "1.0",
   "annotations": [
     {
@@ -41,22 +41,29 @@ func TestMCPPDFReadPageRangeBlockIDsAndNoTextLayerNotice(t *testing.T) {
   ]
 }`))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(annotations): %v", err)
+		t.Fatalf("StoreBlobObject(annotations): %v", err)
 	}
-	pdfRec, err := f.vault.StoreBlobAsset(f.ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nbody\n"))
+	pdfRec, err := f.vault.StoreBlobObject(f.ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nbody\n"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(pdf): %v", err)
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
 	}
 	pdfNode, err := f.app.CreateNode(f.ctx, vault.CreateNodeInput{
-		Kind:               vault.NodeKindDocument,
-		DocType:            vault.DocTypeFile,
-		Title:              "MCP PDF",
-		AnnotationsAssetID: annRec.SHA256,
-		Blob: &vault.NodeBlob{
-			AssetID:  pdfRec.SHA256,
+		Kind:    vault.NodeKindDocument,
+		DocType: vault.DocTypeFile,
+		Title:   "MCP PDF",
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256,
 			Filename: "paper.pdf",
 			MimeType: "application/pdf",
 			ByteSize: pdfRec.ByteSize,
+		},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {
+				ObjectID: annRec.SHA256,
+				Filename: "annotations.json",
+				MimeType: annRec.MediaType,
+				ByteSize: annRec.ByteSize,
+			},
 		},
 	})
 	if err != nil {
@@ -107,17 +114,17 @@ func TestMCPPDFReadPageRangeBlockIDsAndNoTextLayerNotice(t *testing.T) {
 	}
 
 	// Scanned/image-only PDF: no page blocks, notice included in doc_read/tree.
-	scanRec, err := f.vault.StoreBlobAsset(f.ctx, "scan.pdf", "application/pdf", []byte("%PDF-1.4\nscan body\n"))
+	scanRec, err := f.vault.StoreBlobObject(f.ctx, "scan.pdf", "application/pdf", []byte("%PDF-1.4\nscan body\n"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(scan): %v", err)
+		t.Fatalf("StoreBlobObject(scan): %v", err)
 	}
 	scanNode, err := f.app.CreateNode(f.ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Scanned PDF uniqueScanPDFTitle",
 		Tags:    []string{"scan-tag"},
-		Blob: &vault.NodeBlob{
-			AssetID:  scanRec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: scanRec.SHA256,
 			Filename: "scan.pdf",
 			MimeType: "application/pdf",
 			ByteSize: scanRec.ByteSize,
