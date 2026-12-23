@@ -96,7 +96,7 @@ func (c *PublishConfig) Normalize() {
 	c.RootNodeID = strings.TrimSpace(c.RootNodeID)
 	c.HomeNodeID = strings.TrimSpace(c.HomeNodeID)
 	c.OutputDir = strings.TrimSpace(c.OutputDir)
-	c.ExcludeTags = normalizeTagList(c.ExcludeTags)
+	c.ExcludeTags = NormalizeTags(c.ExcludeTags)
 }
 
 // Validate checks that enum fields and optional node IDs are valid.
@@ -260,7 +260,9 @@ func SavePublishConfigTo(path string, cfg PublishConfig) error {
 	return writeFileAtomic(path, ".publish-config-*.tmp", raw, 0o700, 0o600)
 }
 
-func normalizeTagList(tags []string) []string {
+// NormalizeTags trims, lower-cases, drops empty entries, and deduplicates tags
+// while preserving first-seen order.
+func NormalizeTags(tags []string) []string {
 	out := make([]string, 0, len(tags))
 	seen := make(map[string]struct{}, len(tags))
 	for _, t := range tags {
@@ -283,43 +285,6 @@ func validateOptionalNodeID(field, id string) error {
 	}
 	if id == "." || id == ".." || strings.Contains(id, "..") || strings.ContainsAny(id, `/\`) || strings.ContainsAny(id, " \t\r\n") {
 		return fmt.Errorf("sitepublish: invalid %s %q", field, id)
-	}
-	return nil
-}
-
-func writeFileAtomic(path, tmpPattern string, data []byte, dirPerm, filePerm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
-		return fmt.Errorf("sitepublish: create dir %q: %w", dir, err)
-	}
-	tmp, err := os.CreateTemp(dir, tmpPattern)
-	if err != nil {
-		return fmt.Errorf("sitepublish: create temp file: %w", err)
-	}
-	tmpName := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpName) }
-	if err := tmp.Chmod(filePerm); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return fmt.Errorf("sitepublish: chmod temp file: %w", err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return fmt.Errorf("sitepublish: write temp file: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return fmt.Errorf("sitepublish: sync temp file: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return fmt.Errorf("sitepublish: close temp file: %w", err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		cleanup()
-		return fmt.Errorf("sitepublish: replace file %q: %w", path, err)
 	}
 	return nil
 }

@@ -161,9 +161,6 @@ func alignMarkdownSectionAnchors(sections []vault.MarkdownSection, blocks []any,
 				break
 			}
 		}
-		if matched < 0 && cursor < len(headings) {
-			matched = cursor
-		}
 		if matched >= 0 {
 			anchors[sec.Anchor] = headings[matched].id
 			cursor = matched + 1

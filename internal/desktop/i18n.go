@@ -367,6 +367,7 @@ type UITexts struct {
 	PublishIncludePDFAnnLabel   string
 	PublishOutputDirLabel       string
 	PublishOutputDirPlaceholder string
+	PublishOutputDirMissingFmt  string
 	PublishSaveConfigBtn        string
 	PublishBuildBtn             string
 	PublishPreviewBtn           string
@@ -713,7 +714,7 @@ var zhCNTexts = UITexts{
 	PublishDialogTitle:          "发布静态站点",
 	PublishDialogDesc:           "导出包含目录树、双链、离线搜索与全内置文档类型的自包含只读静态网站（支持任意子路径托管）。",
 	PublishTitleLabel:           "站点标题",
-	PublishTitlePlaceholder:     "留空默认使用知识库目录名",
+	PublishTitlePlaceholder:     "留空默认使用 Vault 目录名",
 	PublishSubtitleLabel:        "站点副标题",
 	PublishSubtitlePlaceholder:  "可选简介",
 	PublishLocaleLabel:          "站点语言",
@@ -731,6 +732,7 @@ var zhCNTexts = UITexts{
 	PublishIncludePDFAnnLabel:   "包含 PDF 批注与评论",
 	PublishOutputDirLabel:       "输出目录",
 	PublishOutputDirPlaceholder: "留空时点「本机预览」将自动使用临时缓存目录",
+	PublishOutputDirMissingFmt:  "输出目录不存在：%s",
 	PublishSaveConfigBtn:        "保存配置",
 	PublishBuildBtn:             "发布静态站点",
 	PublishPreviewBtn:           "本机预览",
@@ -743,7 +745,7 @@ var zhCNTexts = UITexts{
 	PublishConfigSavedMsg:       "发布配置已保存",
 	PublishResultTitle:          "发布结果",
 	PublishStatsDocsFmt:         "文档数：%d",
-	PublishStatsObjectsFmt:      "资源对象：%d",
+	PublishStatsObjectsFmt:      "对象：%d",
 	PublishStatsSizeFmt:         "总体积：%s",
 	PublishStatsPDFJSYes:        "PDF.js：已包含",
 	PublishStatsPDFJSNo:         "PDF.js：已跳过（无 PDF）",
@@ -1095,6 +1097,7 @@ var enUSTexts = UITexts{
 	PublishIncludePDFAnnLabel:   "Include PDF annotations and comments",
 	PublishOutputDirLabel:       "Output directory",
 	PublishOutputDirPlaceholder: "Leave blank to preview from temporary cache directory",
+	PublishOutputDirMissingFmt:  "Output directory does not exist: %s",
 	PublishSaveConfigBtn:        "Save Config",
 	PublishBuildBtn:             "Publish Static Site",
 	PublishPreviewBtn:           "Local Preview",

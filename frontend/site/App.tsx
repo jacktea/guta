@@ -161,6 +161,8 @@ export function App() {
   }, [route, site]);
 
   const activeBlockId = route.kind === "doc" ? route.blockId : undefined;
+  const activeBlockIdRef = useRef(activeBlockId);
+  activeBlockIdRef.current = activeBlockId;
 
   useEffect(() => {
     if (!activeDocId) {
@@ -177,7 +179,7 @@ export function App() {
         if (!cancelled) {
           setDoc(payload);
           setDocLoading(false);
-          if (!activeBlockId && mainRef.current) {
+          if (!activeBlockIdRef.current && mainRef.current) {
             mainRef.current.scrollTop = 0;
           }
         }
@@ -192,7 +194,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeDocId, activeBlockId]);
+  }, [activeDocId]);
 
   const tocItems = useMemo(() => {
     if (!doc || (doc.doc_type !== "kdoc" && doc.doc_type !== "markdown")) return [];

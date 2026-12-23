@@ -144,20 +144,7 @@ func parseExcludeTagsInput(raw string) []string {
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ',' || r == '，' || r == '\n' || r == ';'
 	})
-	out := make([]string, 0, len(parts))
-	seen := make(map[string]struct{}, len(parts))
-	for _, p := range parts {
-		n := strings.ToLower(strings.TrimSpace(p))
-		if n == "" {
-			continue
-		}
-		if _, dup := seen[n]; dup {
-			continue
-		}
-		seen[n] = struct{}{}
-		out = append(out, n)
-	}
-	return out
+	return sitepublish.NormalizeTags(parts)
 }
 
 func (st *ShellState) applyPublishConfigToSignals(cfg sitepublish.PublishConfig) {
@@ -264,10 +251,58 @@ func (st *ShellState) syncPreviewSignals() {
 	})
 }
 
-// PublishStaticSite validates and persists the current dialog config, then
-// publishes the active vault to the configured output directory. When the
-// target directory is non-empty without a Gota manifest and force is false, it
-// opens the secondary confirmation dialog and returns ErrNonEmptyTargetDir.
+func (st *ShellState) buildSiteForDir(ctx context.Context, cfg sitepublish.PublishConfig, outDir string, force, saveConfig bool, confirmAction string) (*sitepublish.PublishReport, error) {
+	st.publish(func() {
+		st.PublishRunning.Set(true)
+		st.PublishError.Set("")
+		st.PublishProgressText.Set("prepare")
+	})
+	defer func() {
+		st.publish(func() { st.PublishRunning.Set(false) })
+	}()
+
+	report, err := st.app.PublishStaticSite(ctx, app.PublishStaticSiteOptions{
+		Config:    cfg,
+		OutputDir: outDir,
+		Force:     force,
+	}, func(p app.PublishProgress) {
+		st.publish(func() { st.PublishProgressText.Set(p.Message) })
+	})
+	if err != nil {
+		if errors.Is(err, sitepublish.ErrNonEmptyTargetDir) && !force && confirmAction != "" {
+			st.publish(func() {
+				st.PublishConfirmForceDir.Set(outDir)
+				st.PublishConfirmForceAction.Set(confirmAction)
+				st.PublishConfirmForceOpen.Set(true)
+			})
+			return nil, err
+		}
+		st.publish(func() { st.PublishError.Set(err.Error()) })
+		st.setStatusError(err)
+		return nil, err
+	}
+	if saveConfig {
+		if err := st.app.SavePublishConfig(ctx, cfg); err != nil {
+			st.publish(func() { st.PublishError.Set(err.Error()) })
+			st.setStatusError(err)
+			return nil, err
+		}
+		st.applyPublishConfigToSignals(cfg)
+	}
+	st.publish(func() {
+		st.PublishConfirmForceOpen.Set(false)
+		st.PublishReport.Set(report)
+		st.PublishError.Set("")
+		st.PublishProgressText.Set("")
+	})
+	return report, nil
+}
+
+// PublishStaticSite publishes the active vault to the configured output directory
+// and persists the dialog config only after the build succeeds. When the target
+// directory is non-empty without a Gota manifest and force is false, it opens
+// the secondary confirmation dialog without modifying publish_config.json and
+// returns ErrNonEmptyTargetDir.
 func (st *ShellState) PublishStaticSite(ctx context.Context, force bool) (*sitepublish.PublishReport, error) {
 	if st == nil || st.app == nil {
 		return nil, app.ErrNoActiveVault
@@ -282,48 +317,7 @@ func (st *ShellState) PublishStaticSite(ctx context.Context, force bool) (*sitep
 		st.publish(func() { st.PublishError.Set(err.Error()) })
 		return nil, err
 	}
-	st.publish(func() {
-		st.PublishRunning.Set(true)
-		st.PublishError.Set("")
-		st.PublishProgressText.Set("prepare")
-	})
-	defer func() {
-		st.publish(func() { st.PublishRunning.Set(false) })
-	}()
-
-	if err := st.app.SavePublishConfig(ctx, cfg); err != nil {
-		st.publish(func() { st.PublishError.Set(err.Error()) })
-		st.setStatusError(err)
-		return nil, err
-	}
-	report, err := st.app.PublishStaticSite(ctx, app.PublishStaticSiteOptions{
-		Config:    cfg,
-		OutputDir: outDir,
-		Force:     force,
-	}, func(p app.PublishProgress) {
-		st.publish(func() { st.PublishProgressText.Set(p.Message) })
-	})
-	if err != nil {
-		if errors.Is(err, sitepublish.ErrNonEmptyTargetDir) && !force {
-			st.publish(func() {
-				st.PublishConfirmForceDir.Set(outDir)
-				st.PublishConfirmForceAction.Set("publish")
-				st.PublishConfirmForceOpen.Set(true)
-			})
-			return nil, err
-		}
-		st.publish(func() { st.PublishError.Set(err.Error()) })
-		st.setStatusError(err)
-		return nil, err
-	}
-	st.applyPublishConfigToSignals(cfg)
-	st.publish(func() {
-		st.PublishConfirmForceOpen.Set(false)
-		st.PublishReport.Set(report)
-		st.PublishError.Set("")
-		st.PublishProgressText.Set("")
-	})
-	return report, nil
+	return st.buildSiteForDir(ctx, cfg, outDir, force, true, "publish")
 }
 
 // ConfirmForcePublish executes the pending publish or preview action with
@@ -450,71 +444,17 @@ func (st *ShellState) StartSitePreview(ctx context.Context, openBrowser bool) (s
 			return st.startPreviewForDir(outDir, openBrowser)
 		}
 		// Not yet published (or invalid manifest): build into outDir first.
-		st.publish(func() {
-			st.PublishRunning.Set(true)
-			st.PublishError.Set("")
-			st.PublishProgressText.Set("prepare")
-		})
-		defer func() {
-			st.publish(func() { st.PublishRunning.Set(false) })
-		}()
-		if err := st.app.SavePublishConfig(ctx, cfg); err != nil {
-			st.publish(func() { st.PublishError.Set(err.Error()) })
+		if _, err := st.buildSiteForDir(ctx, cfg, outDir, false, true, "preview"); err != nil {
 			return "", err
 		}
-		report, err := st.app.PublishStaticSite(ctx, app.PublishStaticSiteOptions{
-			Config:    cfg,
-			OutputDir: outDir,
-			Force:     false,
-		}, func(p app.PublishProgress) {
-			st.publish(func() { st.PublishProgressText.Set(p.Message) })
-		})
-		if err != nil {
-			if errors.Is(err, sitepublish.ErrNonEmptyTargetDir) {
-				st.publish(func() {
-					st.PublishConfirmForceDir.Set(outDir)
-					st.PublishConfirmForceAction.Set("preview")
-					st.PublishConfirmForceOpen.Set(true)
-				})
-				return "", err
-			}
-			st.publish(func() { st.PublishError.Set(err.Error()) })
-			return "", err
-		}
-		st.publish(func() {
-			st.PublishReport.Set(report)
-			st.PublishProgressText.Set("")
-		})
 		return st.startPreviewForDir(outDir, openBrowser)
 	}
 
 	// Zero-config preview: build into <VaultRoot>/.vault/cache/site-preview/.
 	cacheDir := PreviewCacheDir(v.Root())
-	st.publish(func() {
-		st.PublishRunning.Set(true)
-		st.PublishError.Set("")
-		st.PublishProgressText.Set("prepare")
-	})
-	defer func() {
-		st.publish(func() { st.PublishRunning.Set(false) })
-	}()
-
-	report, err := st.app.PublishStaticSite(ctx, app.PublishStaticSiteOptions{
-		Config:    cfg,
-		OutputDir: cacheDir,
-		Force:     true,
-	}, func(p app.PublishProgress) {
-		st.publish(func() { st.PublishProgressText.Set(p.Message) })
-	})
-	if err != nil {
-		st.publish(func() { st.PublishError.Set(err.Error()) })
-		st.setStatusError(err)
+	if _, err := st.buildSiteForDir(ctx, cfg, cacheDir, true, false, ""); err != nil {
 		return "", err
 	}
-	st.publish(func() {
-		st.PublishReport.Set(report)
-		st.PublishProgressText.Set("")
-	})
 	return st.startPreviewForDir(cacheDir, openBrowser)
 }
 
@@ -553,7 +493,21 @@ func (st *ShellState) OpenPublishOutputDir() error {
 	if dir == "" {
 		return errors.New("desktop: publish output directory is empty")
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	info, err := os.Stat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			msg := fmt.Sprintf(textsForLocale(st.Locale.Peek()).PublishOutputDirMissingFmt, dir)
+			err = fmt.Errorf("desktop: publish output directory %q does not exist", dir)
+			st.publish(func() { st.PublishError.Set(msg) })
+			st.setStatus(msg)
+			return err
+		}
+		st.publish(func() { st.PublishError.Set(err.Error()) })
+		st.setStatusError(err)
+		return err
+	}
+	if !info.IsDir() {
+		err = fmt.Errorf("desktop: publish output path %q is not a directory", dir)
 		st.publish(func() { st.PublishError.Set(err.Error()) })
 		st.setStatusError(err)
 		return err
