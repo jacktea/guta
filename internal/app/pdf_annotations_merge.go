@@ -468,7 +468,7 @@ func mapGet(m map[string]any, key string) any {
 	return m[key]
 }
 
-func resolvePDFAnnotationsMerge(ctx context.Context, v *vault.Vault, detail *ConflictDetail, req ConflictResolveRequest) (string, error) {
+func resolvePDFAnnotationsMerge(ctx context.Context, v *vault.Vault, detail *ConflictDetail, req ConflictResolveRequest) (vault.ObjectRef, error) {
 	var merged map[string]any
 	var err error
 	if len(req.PDFAnnotations) > 0 {
@@ -483,16 +483,21 @@ func resolvePDFAnnotationsMerge(ctx context.Context, v *vault.Vault, detail *Con
 		}
 		merged, _, err = MergePDFAnnotationsJSON(localRaw, remoteRaw, req.AnnotationChoices)
 		if err != nil {
-			return "", err
+			return vault.ObjectRef{}, err
 		}
 	}
 	raw, err := json.Marshal(merged)
 	if err != nil {
-		return "", fmt.Errorf("app: encode merged pdf annotations: %w", err)
+		return vault.ObjectRef{}, fmt.Errorf("app: encode merged pdf annotations: %w", err)
 	}
-	rec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", raw)
+	rec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", raw)
 	if err != nil {
-		return "", err
+		return vault.ObjectRef{}, err
 	}
-	return rec.SHA256, nil
+	return vault.ObjectRef{
+		ObjectID: rec.SHA256,
+		Filename: "annotations.json",
+		MimeType: rec.MediaType,
+		ByteSize: rec.ByteSize,
+	}, nil
 }

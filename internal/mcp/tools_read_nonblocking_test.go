@@ -16,7 +16,7 @@ func TestVaultListTreeDoesNotBlockOnPendingExtraction(t *testing.T) {
 	defer close(release)
 
 	if err := f.vault.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(ctx context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
-		if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.Filename != "slow-dropped.pdf" {
+		if in.Node == nil || in.Node.Payload == nil || in.Node.Payload.Filename != "slow-dropped.pdf" {
 			return vault.ExtractedContent{}, nil
 		}
 		select {
@@ -35,16 +35,16 @@ func TestVaultListTreeDoesNotBlockOnPendingExtraction(t *testing.T) {
 		t.Fatalf("RegisterContentExtractor: %v", err)
 	}
 
-	rec, err := f.vault.StoreBlobAsset(f.ctx, "slow-dropped.pdf", "application/pdf", []byte("%PDF-1.4 slow"))
+	rec, err := f.vault.StoreBlobObject(f.ctx, "slow-dropped.pdf", "application/pdf", []byte("%PDF-1.4 slow"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	node, err := f.app.CreateNode(f.ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Slow Dropped PDF",
-		Blob: &vault.NodeBlob{
-			AssetID: rec.SHA256, Filename: "slow-dropped.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256, Filename: "slow-dropped.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize,
 		},
 	})
 	if err != nil {

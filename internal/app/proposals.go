@@ -61,7 +61,7 @@ func (e *StaleRevisionError) Error() string {
 
 // Proposal is a persisted local-only pending revision stored under
 // .vault/proposals/<id>.json. Target holds the complete target KDoc for patch
-// proposals so asset GC conservatively retains any referenced attachments.
+// proposals so object GC conservatively retains any referenced attachments.
 type Proposal struct {
 	ID               string              `json:"id"`
 	Kind             string              `json:"kind"`
@@ -356,7 +356,11 @@ func (a *App) PatchDocument(ctx context.Context, req PatchDocumentRequest) (Patc
 			return PatchDocumentResult{}, false, &StaleRevisionError{DocID: node.ID, BaseRev: req.BaseRev, CurrentRev: node.Rev}
 		}
 
-		result, err := kdoc.ApplyBlockOps(node.Kdoc, req.Ops, markdown.ParseBlocks)
+		kdocBody, err := v.ReadNodeKDoc(node)
+		if err != nil {
+			return PatchDocumentResult{}, false, err
+		}
+		result, err := kdoc.ApplyBlockOps(kdocBody, req.Ops, markdown.ParseBlocks)
 		if err != nil {
 			return PatchDocumentResult{}, false, err
 		}

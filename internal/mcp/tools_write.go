@@ -134,18 +134,22 @@ func (ct *coreTools) docCreate(ctx context.Context, args map[string]any) (any, e
 			body = vault.EmptyDocument()
 		}
 	}
-	createDocType := vault.DocType(docTypeStr)
+	var node *vault.Node
 	if kind == vault.NodeKindFolder {
-		createDocType = ""
+		node, err = ct.app.CreateNode(ctx, vault.CreateNodeInput{
+			Kind:     vault.NodeKindFolder,
+			Title:    title,
+			ParentID: parentID,
+			Tags:     tags,
+		})
+	} else {
+		node, err = ct.app.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
+			Title:    title,
+			ParentID: parentID,
+			Tags:     tags,
+			Kdoc:     body,
+		})
 	}
-	node, err := ct.app.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     kind,
-		DocType:  createDocType,
-		Title:    title,
-		ParentID: parentID,
-		Tags:     tags,
-		Kdoc:     body,
-	})
 	if err != nil {
 		return nil, mapAppError(err)
 	}

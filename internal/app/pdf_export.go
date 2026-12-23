@@ -16,7 +16,7 @@ import (
 var ErrInvalidAnnotatedPDF = fmt.Errorf("%w: invalid annotated PDF bytes", ErrInvalidExportRequest)
 
 // ExportAnnotatedPDF writes an on-demand annotated PDF copy to outPath without
-// mutating the original PDF blob asset or the node envelope.
+// mutating the original PDF payload object or the node envelope.
 func (a *App) ExportAnnotatedPDF(ctx context.Context, nodeID, outPath string, data []byte) (*ExportResult, error) {
 	v, err := a.requireVault()
 	if err != nil {

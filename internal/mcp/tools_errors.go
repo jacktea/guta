@@ -33,11 +33,11 @@ func (ct *coreTools) nodeMetadata(ctx context.Context, n *vault.Node) map[string
 	if tags == nil {
 		tags = []string{}
 	}
-	assetReady := true
+	objectReady := true
 	if ct != nil && ct.app != nil {
-		assetReady = ct.app.NodeAssetReady(n)
-	} else if n.Blob != nil {
-		assetReady = false
+		objectReady = ct.app.NodeObjectReady(n)
+	} else if n.Payload != nil {
+		objectReady = false
 	}
 	out := map[string]any{
 		"id":               n.ID,
@@ -45,7 +45,7 @@ func (ct *coreTools) nodeMetadata(ctx context.Context, n *vault.Node) map[string
 		"doc_type":         string(n.EffectiveDocType()),
 		"mime_type":        vault.NodeMimeType(n),
 		"byte_size":        vault.NodeByteSize(n),
-		"asset_ready":      assetReady,
+		"object_ready":     objectReady,
 		"title":            n.Title,
 		"parent_id":        parent,
 		"sort_order":       n.SortOrder,
@@ -57,6 +57,15 @@ func (ct *coreTools) nodeMetadata(ctx context.Context, n *vault.Node) map[string
 		"deleted":          n.IsDeleted(),
 		"deleted_at":       deletedAt,
 		"deleted_batch_id": deletedBatchID,
+	}
+	if n.Payload != nil {
+		out["payload"] = n.Payload
+	}
+	if len(n.Sidecars) > 0 {
+		out["sidecars"] = n.Sidecars
+	}
+	if len(n.Meta) > 0 {
+		out["meta"] = n.Meta
 	}
 	if ct != nil && ct.app != nil && vault.IsPDFNode(n) {
 		if meta, err := ct.app.DocumentExtractionMeta(ctx, n.ID); err == nil {
@@ -182,7 +191,7 @@ func mapAppError(err error) error {
 	if errors.As(err, &verr) {
 		issues := verr.Issues
 		if issues == nil {
-			issues = []kdoc.Issue{}
+			issues = []vault.ValidationIssue{}
 		}
 		return NewToolErrorWithDetails("invalid_document", verr.Error(), map[string]any{"issues": issues}, err)
 	}
@@ -236,8 +245,8 @@ func mapAppError(err error) error {
 		return NewToolErrorWithDetails("not_a_document", err.Error(), nil, err)
 	case errors.Is(err, vault.ErrCapabilityUnsupported):
 		return NewToolErrorWithDetails("capability_unsupported", err.Error(), nil, err)
-	case errors.Is(err, vault.ErrAssetNotReady):
-		return NewToolErrorWithDetails("asset_not_ready", err.Error(), nil, err)
+	case errors.Is(err, vault.ErrObjectNotReady):
+		return NewToolErrorWithDetails("object_not_ready", err.Error(), nil, err)
 	case errors.Is(err, vault.ErrInvalidKind):
 		return NewToolErrorWithDetails("invalid_kind", err.Error(), nil, err)
 	case errors.Is(err, vault.ErrInvalidTitle):

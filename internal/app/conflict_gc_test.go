@@ -57,13 +57,55 @@ func textFromKDoc(doc map[string]any) string {
 	return text
 }
 
+func nodeKDocText(t *testing.T, a *app.App, node *vault.Node) string {
+	t.Helper()
+	if node == nil {
+		return ""
+	}
+	doc, err := a.ReadNodeKDoc(node)
+	if err != nil {
+		t.Fatalf("ReadNodeKDoc(%s): %v", node.ID, err)
+	}
+	return textFromKDoc(doc)
+}
+
+func remoteNodeKDocText(t *testing.T, srv *webtest.Server, node *vault.Node) string {
+	t.Helper()
+	if node == nil || node.Payload == nil {
+		return ""
+	}
+	id := node.Payload.ObjectID
+	raw, ok := srv.Data("objects/" + id[:2] + "/" + id + ".json")
+	if !ok {
+		t.Fatalf("remote object %s missing", id)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("decode remote kdoc object: %v", err)
+	}
+	return textFromKDoc(doc)
+}
+
+func setRemoteNodeKDoc(t *testing.T, a *app.App, srv *webtest.Server, node *vault.Node, body map[string]any) {
+	t.Helper()
+	ref, err := a.ActiveVault().StoreKDocPayload(context.Background(), body)
+	if err != nil {
+		t.Fatalf("StoreKDocPayload: %v", err)
+	}
+	_, raw, err := a.ActiveVault().ReadObjectBytes(context.Background(), ref.ObjectID)
+	if err != nil {
+		t.Fatalf("ReadObjectBytes: %v", err)
+	}
+	srv.SetFile("objects/"+ref.ObjectID[:2]+"/"+ref.ObjectID+".json", raw)
+	node.Payload = ref
+	node.ContentHash = vault.ObjectContentHash(ref.ObjectID)
+}
+
 func putRemoteAppNode(t *testing.T, srv *webtest.Server, node *vault.Node) {
 	t.Helper()
-	h, err := vault.ContentHash(node.Kdoc)
-	if err != nil {
-		t.Fatalf("ContentHash: %v", err)
+	if node.Payload != nil {
+		node.ContentHash = vault.ObjectContentHash(node.Payload.ObjectID)
 	}
-	node.ContentHash = h
 	if node.Tags == nil {
 		node.Tags = []string{}
 	}
@@ -71,12 +113,12 @@ func putRemoteAppNode(t *testing.T, srv *webtest.Server, node *vault.Node) {
 	if err != nil {
 		t.Fatalf("CanonicalEnvelopeJSON: %v", err)
 	}
-	srv.SetFile("docs/"+node.ID+vault.NodeFileSuffix, raw)
+	srv.SetFile("nodes/"+node.ID+vault.NodeFileSuffix, raw)
 }
 
 func fetchRemoteAppNode(t *testing.T, srv *webtest.Server, id string) *vault.Node {
 	t.Helper()
-	raw, ok := srv.Data("docs/" + id + vault.NodeFileSuffix)
+	raw, ok := srv.Data("nodes/" + id + vault.NodeFileSuffix)
 	if !ok {
 		t.Fatalf("remote doc %s missing", id)
 	}
@@ -128,7 +170,7 @@ func TestAppResolveContentConflictPersistsMergedAndNextSyncOverwritesRemote(t *t
 	remote := fetchRemoteAppNode(t, srv, doc.ID)
 	remote.Title = "Remote Title"
 	remote.Tags = []string{"remote-tag"}
-	remote.Kdoc = sampleKDoc("remote version")
+	setRemoteNodeKDoc(t, a, srv, remote, sampleKDoc("remote version"))
 	remote.Rev++
 	putRemoteAppNode(t, srv, remote)
 
@@ -138,7 +180,7 @@ func TestAppResolveContentConflictPersistsMergedAndNextSyncOverwritesRemote(t *t
 	}
 	// Local working copy stays untouched.
 	gotLocal, _ := a.GetNode(ctx, doc.ID)
-	if textFromKDoc(gotLocal.Kdoc) != "local version" || gotLocal.Rev != local.Rev {
+	if nodeKDocText(t, a, gotLocal) != "local version" || gotLocal.Rev != local.Rev {
 		t.Fatalf("local overwritten during conflict: %+v", gotLocal)
 	}
 	conflicts, err := a.ListConflicts(ctx)
@@ -171,7 +213,7 @@ func TestAppResolveContentConflictPersistsMergedAndNextSyncOverwritesRemote(t *t
 		t.Fatalf("invalid ResolveConflict error = %v, want ErrInvalidDocument", err)
 	}
 	stillLocal, _ := a.GetNode(ctx, doc.ID)
-	if stillLocal.Rev != beforeRev || textFromKDoc(stillLocal.Kdoc) != "local version" {
+	if stillLocal.Rev != beforeRev || nodeKDocText(t, a, stillLocal) != "local version" {
 		t.Fatalf("invalid resolution persisted: %+v", stillLocal)
 	}
 	if cs, _ := a.ListConflicts(ctx); len(cs) != 1 || cs[0].ID != conflicts[0].ID {
@@ -197,10 +239,14 @@ func TestAppResolveContentConflictPersistsMergedAndNextSyncOverwritesRemote(t *t
 	if resolved.Rev != beforeRev+1 || resolved.Title != "Remote Title" || !slices.Equal(resolved.Tags, []string{"remote-tag"}) {
 		t.Fatalf("resolved node = %+v", resolved)
 	}
-	if textFromKDoc(resolved.Kdoc) != "merged body" {
-		t.Fatalf("resolved kdoc text = %q", textFromKDoc(resolved.Kdoc))
+	if nodeKDocText(t, a, resolved) != "merged body" {
+		t.Fatalf("resolved kdoc text = %q", nodeKDocText(t, a, resolved))
 	}
-	wantHash, _ := vault.ContentHash(mergedKdoc)
+	wantRef, err := a.ActiveVault().StoreKDocPayload(ctx, mergedKdoc)
+	if err != nil {
+		t.Fatalf("StoreKDocPayload(merged): %v", err)
+	}
+	wantHash := vault.ObjectContentHash(wantRef.ObjectID)
 	if resolved.ContentHash != wantHash {
 		t.Fatalf("content_hash = %q, want %q", resolved.ContentHash, wantHash)
 	}
@@ -227,7 +273,7 @@ func TestAppResolveContentConflictPersistsMergedAndNextSyncOverwritesRemote(t *t
 		t.Fatalf("post-resolve SyncNow = %+v err=%v", res2, err)
 	}
 	rn := fetchRemoteAppNode(t, srv, doc.ID)
-	if rn.Title != "Remote Title" || textFromKDoc(rn.Kdoc) != "merged body" || rn.Rev != resolved.Rev {
+	if rn.Title != "Remote Title" || remoteNodeKDocText(t, srv, rn) != "merged body" || rn.Rev != resolved.Rev {
 		t.Fatalf("remote after resolution = %+v", rn)
 	}
 	if cs, _ := a.ListConflicts(ctx); len(cs) != 0 {
@@ -318,8 +364,8 @@ func TestAppResolveMetadataOnlyConflictDefaultsDeletedAtToNonDeletedSide(t *test
 	if resolved.Rev != detail.Local.Rev+1 {
 		t.Fatalf("rev = %d, want %d", resolved.Rev, detail.Local.Rev+1)
 	}
-	if textFromKDoc(resolved.Kdoc) != "same body" {
-		t.Fatalf("metadata-only resolution changed body: %q", textFromKDoc(resolved.Kdoc))
+	if nodeKDocText(t, a, resolved) != "same body" {
+		t.Fatalf("metadata-only resolution changed body: %q", nodeKDocText(t, a, resolved))
 	}
 	if cs, _ := a.ListConflicts(ctx); len(cs) != 0 {
 		t.Fatalf("conflict not cleared: %+v", cs)
@@ -345,7 +391,7 @@ func TestAppTrashPurgeSendsRemoteDeleteAndAutoPurgesExpired(t *testing.T) {
 	if _, err := a.SyncNow(ctx); err != nil {
 		t.Fatalf("initial SyncNow: %v", err)
 	}
-	remotePath := "docs/" + doc.ID + vault.NodeFileSuffix
+	remotePath := "nodes/" + doc.ID + vault.NodeFileSuffix
 	if !srv.Exists(remotePath) {
 		t.Fatalf("remote doc missing after sync")
 	}
@@ -387,7 +433,7 @@ func TestAppTrashPurgeSendsRemoteDeleteAndAutoPurgesExpired(t *testing.T) {
 	if _, err := a.SyncNow(ctx); err != nil {
 		t.Fatalf("sync delete doc2: %v", err)
 	}
-	remotePath2 := "docs/" + doc2.ID + vault.NodeFileSuffix
+	remotePath2 := "nodes/" + doc2.ID + vault.NodeFileSuffix
 	if !srv.Exists(remotePath2) {
 		t.Fatalf("remote doc2 missing before empty trash")
 	}
@@ -424,9 +470,9 @@ func samplePNGData(t *testing.T, c color.RGBA) []byte {
 func storeTestAsset(t *testing.T, a *app.App, c color.RGBA) (string, []byte) {
 	t.Helper()
 	data := samplePNGData(t, c)
-	rec, err := a.ActiveVault().StoreAsset(context.Background(), "a.png", "image/png", data)
+	rec, err := a.ActiveVault().StoreObject(context.Background(), "a.png", "image/png", data)
 	if err != nil {
-		t.Fatalf("StoreAsset: %v", err)
+		t.Fatalf("StoreObject: %v", err)
 	}
 	return rec.SHA256, data
 }
@@ -435,7 +481,7 @@ func TestAppAssetGCSafeScanKeepsReferencesAndRemovesOnlyOldOrphans(t *testing.T)
 	ctx := context.Background()
 	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	clock := websync.NewFakeClock(start)
-	a, srv, _, _ := newAppWithServer(t, clock, vault.WithAssetGCSafetyWindow(24*time.Hour))
+	a, srv, _, _ := newAppWithServer(t, clock, vault.WithObjectGCSafetyWindow(24*time.Hour))
 
 	activeSHA, _ := storeTestAsset(t, a, color.RGBA{R: 1, A: 255})
 	trashSHA, _ := storeTestAsset(t, a, color.RGBA{R: 2, A: 255})
@@ -445,7 +491,8 @@ func TestAppAssetGCSafeScanKeepsReferencesAndRemovesOnlyOldOrphans(t *testing.T)
 	remoteOnlySHA := vault.SumSHA256Hex(samplePNGData(t, color.RGBA{R: 6, A: 255}))
 
 	// Referenced by active doc.
-	if _, err := a.CreateDocument(ctx, nil, "Active", kdocWithImage(activeSHA)); err != nil {
+	activeCreated, err := a.CreateDocument(ctx, nil, "Active", kdocWithImage(activeSHA))
+	if err != nil {
 		t.Fatalf("create active: %v", err)
 	}
 	// Referenced only by soft-deleted doc.
@@ -476,7 +523,7 @@ func TestAppAssetGCSafeScanKeepsReferencesAndRemovesOnlyOldOrphans(t *testing.T)
 		t.Fatalf("local update: %v", err)
 	}
 	remote := fetchRemoteAppNode(t, srv, conflictDoc.ID)
-	remote.Kdoc = kdocWithImage(conflictSHA)
+	setRemoteNodeKDoc(t, a, srv, remote, kdocWithImage(conflictSHA))
 	remote.Rev++
 	putRemoteAppNode(t, srv, remote)
 	if res, err := a.SyncNow(ctx); err != nil || res.Conflicts != 1 {
@@ -484,49 +531,51 @@ func TestAppAssetGCSafeScanKeepsReferencesAndRemovesOnlyOldOrphans(t *testing.T)
 	}
 
 	// Put the old orphan on the remote as well, plus a remote-only old orphan.
-	orphanRel := "assets/" + orphanSHA[:2] + "/" + orphanSHA + ".png"
-	remoteOnlyRel := "assets/" + remoteOnlySHA[:2] + "/" + remoteOnlySHA + ".png"
+	orphanRel := "objects/" + orphanSHA[:2] + "/" + orphanSHA + ".png"
+	remoteOnlyRel := "objects/" + remoteOnlySHA[:2] + "/" + remoteOnlySHA + ".png"
 	srv.SetFile(orphanRel, orphanData)
 	srv.SetFile(remoteOnlyRel, samplePNGData(t, color.RGBA{R: 6, A: 255}))
 
-	// Advance past the safety window, then store a recent unreferenced asset.
+	// Advance past the safety window, then store a recent unreferenced object.
 	clock.Advance(48 * time.Hour)
 	recentSHA, _ := storeTestAsset(t, a, color.RGBA{R: 7, A: 255})
 
-	report, err := a.CleanupUnreferencedAssets(ctx)
+	report, err := a.CleanupUnreferencedObjects(ctx)
 	if err != nil {
-		t.Fatalf("CleanupUnreferencedAssets: %v", err)
+		t.Fatalf("CleanupUnreferencedObjects: %v", err)
 	}
-	for _, kept := range []string{activeSHA, trashSHA, proposalSHA, conflictSHA} {
+	for _, kept := range []string{activeSHA, trashSHA, proposalSHA, conflictSHA, activeCreated.Payload.ObjectID, trashDoc.Payload.ObjectID, remote.Payload.ObjectID} {
 		if !slices.Contains(report.KeptIDs, kept) {
-			t.Fatalf("referenced asset %s not kept: %+v", kept, report)
+			t.Fatalf("referenced object %s not kept: %+v", kept, report)
 		}
 	}
 	if !slices.Contains(report.SkippedIDs, recentSHA) {
-		t.Fatalf("recent asset %s should be skipped: %+v", recentSHA, report)
+		t.Fatalf("recent object %s should be skipped: %+v", recentSHA, report)
 	}
 	if !slices.Contains(report.RemovedIDs, orphanSHA) || !slices.Contains(report.RemovedIDs, remoteOnlySHA) {
-		t.Fatalf("orphan assets not removed: %+v", report)
+		t.Fatalf("orphan objects not removed: %+v", report)
 	}
-	if report.Kept != 4 || report.Removed != 2 || report.Skipped != 1 ||
-		report.RemovedLocal != 1 || report.RemovedRemote != 2 {
+	// The replaced base KDoc payload object of conflictDoc is also an old
+	// unreferenced object (local + remote) now that KDoc payloads live in objects/.
+	if report.Kept != 8 || report.Removed != 3 || report.Skipped != 1 ||
+		report.RemovedLocal != 2 || report.RemovedRemote != 3 {
 		t.Fatalf("report counts = %+v", report)
 	}
 	if srv.Exists(orphanRel) || srv.Exists(remoteOnlyRel) {
-		t.Fatalf("remote orphan assets still exist")
+		t.Fatalf("remote orphan objects still exist")
 	}
-	if _, err := a.ActiveVault().GetAssetRecord(ctx, orphanSHA); !errors.Is(err, vault.ErrNotFound) {
+	if _, err := a.ActiveVault().GetObjectRecord(ctx, orphanSHA); !errors.Is(err, vault.ErrNotFound) {
 		t.Fatalf("local orphan still indexed: %v", err)
 	}
-	if _, err := a.ActiveVault().GetAssetRecord(ctx, recentSHA); err != nil {
-		t.Fatalf("recent asset removed: %v", err)
+	if _, err := a.ActiveVault().GetObjectRecord(ctx, recentSHA); err != nil {
+		t.Fatalf("recent object removed: %v", err)
 	}
 	for _, kept := range []string{activeSHA, trashSHA, proposalSHA, conflictSHA} {
-		if _, err := a.ActiveVault().GetAssetRecord(ctx, kept); err != nil {
-			t.Fatalf("kept asset %s missing: %v", kept, err)
+		if _, err := a.ActiveVault().GetObjectRecord(ctx, kept); err != nil {
+			t.Fatalf("kept object %s missing: %v", kept, err)
 		}
 	}
-	// Never auto-GC assets on document delete.
+	// Never auto-GC objects on document delete.
 	activeDoc, _ := a.ListNodes(ctx, vault.ListFilter{})
 	var someID string
 	for _, n := range activeDoc {
@@ -540,8 +589,8 @@ func TestAppAssetGCSafeScanKeepsReferencesAndRemovesOnlyOldOrphans(t *testing.T)
 	if _, err := a.DeleteNode(ctx, someID); err != nil {
 		t.Fatalf("delete active doc: %v", err)
 	}
-	if _, err := a.ActiveVault().GetAssetRecord(ctx, activeSHA); err != nil {
-		t.Fatalf("asset auto-GC'd on doc delete: %v", err)
+	if _, err := a.ActiveVault().GetObjectRecord(ctx, activeSHA); err != nil {
+		t.Fatalf("object auto-GC'd on doc delete: %v", err)
 	}
 
 	// Unsafe unparseable proposal blocks all deletions.
@@ -552,7 +601,7 @@ func TestAppAssetGCSafeScanKeepsReferencesAndRemovesOnlyOldOrphans(t *testing.T)
 	if err := os.WriteFile(filepath.Join(a.ActiveVault().RuntimeDir(), "proposals", "broken.json"), []byte("{not-json"), 0o644); err != nil {
 		t.Fatalf("write broken proposal: %v", err)
 	}
-	report2, err := a.CleanupUnreferencedAssets(ctx)
+	report2, err := a.CleanupUnreferencedObjects(ctx)
 	if err != nil {
 		t.Fatalf("unsafe GC error: %v", err)
 	}
@@ -564,17 +613,17 @@ func TestAppAssetGCSafeScanKeepsReferencesAndRemovesOnlyOldOrphans(t *testing.T)
 func TestAppAssetGCConcurrentCallsAreSerializedAndConfigurableWindow(t *testing.T) {
 	ctx := context.Background()
 	clock := websync.NewFakeClock(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
-	a, _, _, _ := newAppWithServer(t, clock, vault.WithAssetGCSafetyWindow(24*time.Hour))
+	a, _, _, _ := newAppWithServer(t, clock, vault.WithObjectGCSafetyWindow(24*time.Hour))
 	sha, _ := storeTestAsset(t, a, color.RGBA{R: 9, A: 255})
 	clock.Advance(48 * time.Hour)
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
-	reports := make([]app.AssetGCResult, 2)
+	reports := make([]app.ObjectGCResult, 2)
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			reports[idx], errs[idx] = a.CleanupUnreferencedAssets(ctx)
+			reports[idx], errs[idx] = a.CleanupUnreferencedObjects(ctx)
 		}(i)
 	}
 	wg.Wait()
@@ -586,19 +635,19 @@ func TestAppAssetGCConcurrentCallsAreSerializedAndConfigurableWindow(t *testing.
 	if reports[0].Removed+reports[1].Removed != 1 {
 		t.Fatalf("concurrent GC removed total = %d, want 1", reports[0].Removed+reports[1].Removed)
 	}
-	if _, err := a.ActiveVault().GetAssetRecord(ctx, sha); !errors.Is(err, vault.ErrNotFound) {
-		t.Fatalf("asset not removed: %v", err)
+	if _, err := a.ActiveVault().GetObjectRecord(ctx, sha); !errors.Is(err, vault.ErrNotFound) {
+		t.Fatalf("object not removed: %v", err)
 	}
 
 	// Configurable safety window override keeps a recent orphan.
 	recent, _ := storeTestAsset(t, a, color.RGBA{R: 10, A: 255})
 	big := 365 * 24 * time.Hour
-	report, err := a.CleanupUnreferencedAssets(ctx, app.AssetGCOptions{SafetyWindow: &big})
+	report, err := a.CleanupUnreferencedObjects(ctx, app.ObjectGCOptions{SafetyWindow: &big})
 	if err != nil || !slices.Contains(report.SkippedIDs, recent) {
 		t.Fatalf("safety window override failed: %+v err=%v", report, err)
 	}
-	if _, err := a.ActiveVault().GetAssetRecord(ctx, recent); err != nil {
-		t.Fatalf("recent asset removed despite override: %v", err)
+	if _, err := a.ActiveVault().GetObjectRecord(ctx, recent); err != nil {
+		t.Fatalf("recent object removed despite override: %v", err)
 	}
 }
 
@@ -618,7 +667,7 @@ func TestAppRemoteDeletedConflictKeepLocalOrAcceptRemoteDeletion(t *testing.T) {
 	if _, err := a.UpdateDocument(ctx, doc.ID, sampleKDoc("local change")); err != nil {
 		t.Fatalf("local update: %v", err)
 	}
-	srv.DeleteFile("docs/" + doc.ID + vault.NodeFileSuffix)
+	srv.DeleteFile("nodes/" + doc.ID + vault.NodeFileSuffix)
 	if res, err := a.SyncNow(ctx); err != nil || res.Conflicts != 1 {
 		t.Fatalf("remote deleted sync = %+v err=%v", res, err)
 	}
@@ -631,14 +680,14 @@ func TestAppRemoteDeletedConflictKeepLocalOrAcceptRemoteDeletion(t *testing.T) {
 		t.Fatalf("remote_deleted detail = %+v err=%v", detail, err)
 	}
 	kept, err := a.ResolveConflict(ctx, app.ConflictResolveRequest{ConflictID: conflicts[0].ID})
-	if err != nil || kept == nil || textFromKDoc(kept.Kdoc) != "local change" {
+	if err != nil || kept == nil || nodeKDocText(t, a, kept) != "local change" {
 		t.Fatalf("keep local resolve = %+v err=%v", kept, err)
 	}
 	if res, err := a.SyncNow(ctx); err != nil || res.Pushed != 1 || res.Conflicts != 0 {
 		t.Fatalf("re-publish sync = %+v err=%v", res, err)
 	}
 	rn := fetchRemoteAppNode(t, srv, doc.ID)
-	if textFromKDoc(rn.Kdoc) != "local change" {
+	if remoteNodeKDocText(t, srv, rn) != "local change" {
 		t.Fatalf("re-published remote = %+v", rn)
 	}
 
@@ -653,7 +702,7 @@ func TestAppRemoteDeletedConflictKeepLocalOrAcceptRemoteDeletion(t *testing.T) {
 	if _, err := a.UpdateDocument(ctx, doc2.ID, sampleKDoc("local change 2")); err != nil {
 		t.Fatalf("local update doc2: %v", err)
 	}
-	srv.DeleteFile("docs/" + doc2.ID + vault.NodeFileSuffix)
+	srv.DeleteFile("nodes/" + doc2.ID + vault.NodeFileSuffix)
 	if res, err := a.SyncNow(ctx); err != nil || res.Conflicts != 1 {
 		t.Fatalf("remote deleted sync doc2 = %+v err=%v", res, err)
 	}
@@ -680,7 +729,7 @@ func TestAppRemoteDeletedConflictKeepLocalOrAcceptRemoteDeletion(t *testing.T) {
 	if res, err := a.SyncNow(ctx); err != nil || res.Conflicts != 0 {
 		t.Fatalf("post accept sync = %+v err=%v", res, err)
 	}
-	if srv.Exists("docs/" + doc2.ID + vault.NodeFileSuffix) {
+	if srv.Exists("nodes/" + doc2.ID + vault.NodeFileSuffix) {
 		t.Fatalf("accepted remote deletion recreated remote doc2")
 	}
 }

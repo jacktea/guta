@@ -27,7 +27,7 @@ func TestMCPDocImportPreserveFormatDefaultAndDrawings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mdNode.DocType != vault.DocTypeMarkdown || mdNode.Kdoc != nil || mdNode.Blob == nil {
+	if mdNode.DocType != vault.DocTypeMarkdown || mdNode.Payload == nil {
 		t.Fatalf("mcp preserved markdown node = %+v", mdNode)
 	}
 	if _, raw, _, err := f.vault.ReadMarkdownDocument(f.ctx, mdNode.ID); err != nil || raw != mdRaw {
@@ -40,11 +40,11 @@ func TestMCPDocImportPreserveFormatDefaultAndDrawings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacyNode.EffectiveDocType() != vault.DocTypeKDoc || legacyNode.Kdoc == nil {
+	if legacyNode.EffectiveDocType() != vault.DocTypeKDoc || legacyNode.Payload == nil {
 		t.Fatalf("mcp legacy markdown node = %+v", legacyNode)
 	}
 
-	// Generic safe file defaults to a blob-backed file node.
+	// Generic safe file defaults to an object-backed file node.
 	pdfPath := filepath.Join(tmp, "paper.pdf")
 	if err := os.WriteFile(pdfPath, []byte("%PDF-1.4\nmcp pdf\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestMCPDocImportPreserveFormatDefaultAndDrawings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pdfNode.DocType != vault.DocTypeFile || pdfNode.Blob == nil || pdfNode.Blob.MimeType != "application/pdf" {
+	if pdfNode.DocType != vault.DocTypeFile || pdfNode.Payload == nil || pdfNode.Payload.MimeType != "application/pdf" {
 		t.Fatalf("mcp preserved pdf node = %+v", pdfNode)
 	}
 
@@ -68,7 +68,7 @@ func TestMCPDocImportPreserveFormatDefaultAndDrawings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if drawNode.DocType != vault.DocTypeDrawing || drawNode.Blob == nil {
+	if drawNode.DocType != vault.DocTypeDrawing || drawNode.Payload == nil {
 		t.Fatalf("mcp drawing node = %+v", drawNode)
 	}
 	if err := f.app.WaitIndexing(f.ctx); err != nil {

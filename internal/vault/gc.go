@@ -67,42 +67,7 @@ func (v *Vault) ScanObjectReferences(ctx context.Context) (ObjectReferenceScan, 
 		// Conservative GC safety rule: if any active or trashed document node's
 		// adapter declares HasInlineObjectRefs == true and its payload object is
 		// missing locally or unreadable, mark Unsafe so nothing is deleted.
-		if n.Kind == NodeKindDocument && v.docTypeHasInlineObjectRefs(n.EffectiveDocType()) {
-			if n.Payload == nil {
-				scan.Unsafe = true
-				scan.Warnings = append(scan.Warnings, fmt.Sprintf("missing payload reference for %s node %s", n.EffectiveDocType(), n.ID))
-				continue
-			}
-			sha, nerr := NormalizeObjectSHA256(n.Payload.ObjectID)
-			if nerr != nil {
-				scan.Unsafe = true
-				scan.Warnings = append(scan.Warnings, fmt.Sprintf("invalid payload object id for %s node %s: %v", n.EffectiveDocType(), n.ID, nerr))
-				continue
-			}
-			raw, rerr := readObjectBytesDirect(v.ObjectsDir(), v.Cipher(), v.MaxObjectBytes(), sha)
-			if rerr != nil {
-				scan.Unsafe = true
-				scan.Warnings = append(scan.Warnings, fmt.Sprintf("unreadable payload %s for %s node %s: %v", sha, n.EffectiveDocType(), n.ID, rerr))
-				continue
-			}
-			scannedIDs, hasScanner, serr := v.scanInlineObjectIDs(n.EffectiveDocType(), raw)
-			if !hasScanner {
-				scan.Unsafe = true
-				scan.Warnings = append(scan.Warnings, fmt.Sprintf("missing inline object scanner for %s node %s", n.EffectiveDocType(), n.ID))
-				continue
-			}
-			if serr != nil {
-				scan.Unsafe = true
-				scan.Warnings = append(scan.Warnings, fmt.Sprintf("corrupt payload %s for %s node %s: %v", sha, n.EffectiveDocType(), n.ID, serr))
-				collectObjectTokensFromText(string(raw), scan.Referenced)
-				continue
-			}
-			for _, refID := range scannedIDs {
-				if refSHA, herr := NormalizeObjectSHA256(refID); herr == nil {
-					scan.Referenced[refSHA] = true
-				}
-			}
-		}
+		v.scanNodeInlineRefsLocked(n, "", &scan)
 	}
 
 	// 2. Staged remote conflict copies.
@@ -261,7 +226,58 @@ func (v *Vault) scanReferenceFileLocked(full, label, name string, scan *ObjectRe
 		return nil
 	}
 	v.collectObjectIDsFromJSON(parsed, scan.Referenced)
+	if label == "conflict" {
+		var staged Node
+		if uerr := json.Unmarshal(plain, &staged); uerr == nil && staged.ID != "" && staged.Kind == NodeKindDocument {
+			for _, objectID := range staged.ReferencedObjectIDs() {
+				if sha, nerr := NormalizeObjectSHA256(objectID); nerr == nil {
+					scan.Referenced[sha] = true
+				}
+			}
+			v.scanNodeInlineRefsLocked(&staged, fmt.Sprintf("conflict %s ", name), scan)
+		}
+	}
 	return nil
+}
+
+func (v *Vault) scanNodeInlineRefsLocked(n *Node, prefix string, scan *ObjectReferenceScan) {
+	if n == nil || n.Kind != NodeKindDocument || !v.docTypeHasInlineObjectRefs(n.EffectiveDocType()) {
+		return
+	}
+	if n.Payload == nil {
+		scan.Unsafe = true
+		scan.Warnings = append(scan.Warnings, fmt.Sprintf("%smissing payload reference for %s node %s", prefix, n.EffectiveDocType(), n.ID))
+		return
+	}
+	sha, nerr := NormalizeObjectSHA256(n.Payload.ObjectID)
+	if nerr != nil {
+		scan.Unsafe = true
+		scan.Warnings = append(scan.Warnings, fmt.Sprintf("%sinvalid payload object id for %s node %s: %v", prefix, n.EffectiveDocType(), n.ID, nerr))
+		return
+	}
+	raw, rerr := readObjectBytesDirect(v.ObjectsDir(), v.Cipher(), v.MaxObjectBytes(), sha)
+	if rerr != nil {
+		scan.Unsafe = true
+		scan.Warnings = append(scan.Warnings, fmt.Sprintf("%sunreadable payload %s for %s node %s: %v", prefix, sha, n.EffectiveDocType(), n.ID, rerr))
+		return
+	}
+	scannedIDs, hasScanner, serr := v.scanInlineObjectIDs(n.EffectiveDocType(), raw)
+	if !hasScanner {
+		scan.Unsafe = true
+		scan.Warnings = append(scan.Warnings, fmt.Sprintf("%smissing inline object scanner for %s node %s", prefix, n.EffectiveDocType(), n.ID))
+		return
+	}
+	if serr != nil {
+		scan.Unsafe = true
+		scan.Warnings = append(scan.Warnings, fmt.Sprintf("%scorrupt payload %s for %s node %s: %v", prefix, sha, n.EffectiveDocType(), n.ID, serr))
+		collectObjectTokensFromText(string(raw), scan.Referenced)
+		return
+	}
+	for _, refID := range scannedIDs {
+		if refSHA, herr := NormalizeObjectSHA256(refID); herr == nil {
+			scan.Referenced[refSHA] = true
+		}
+	}
 }
 
 func (v *Vault) collectObjectIDsFromJSON(value any, out map[string]bool) {

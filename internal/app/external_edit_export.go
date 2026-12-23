@@ -74,20 +74,20 @@ func copyAssetToFileAtomic(ctx context.Context, src io.Reader, target string) (s
 	return sha, size, nil
 }
 
-func exportAssetToFile(ctx context.Context, v *vault.Vault, assetID, target string) error {
-	af, err := v.OpenAsset(ctx, assetID)
+func exportObjectToFile(ctx context.Context, v *vault.Vault, objectID, target string) error {
+	of, err := v.OpenObject(ctx, objectID)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = af.Close() }()
-	if _, _, err := copyAssetToFileAtomic(ctx, af, target); err != nil {
-		return fmt.Errorf("app: copy external edit asset: %w", err)
+	defer func() { _ = of.Close() }()
+	if _, _, err := copyAssetToFileAtomic(ctx, of, target); err != nil {
+		return fmt.Errorf("app: copy external edit object: %w", err)
 	}
 	return nil
 }
 
-// ExportNodeOriginalFile copies a node's original blob Asset out to outPath. If
-// outPath is a directory or ends with a path separator, the blob filename is
+// ExportNodeOriginalFile copies a node's original payload Object out to outPath. If
+// outPath is a directory or ends with a path separator, the payload filename is
 // appended.
 func (a *App) ExportNodeOriginalFile(ctx context.Context, nodeID, outPath string) (*OriginalFileExportResult, error) {
 	v, err := a.requireVault()
@@ -98,10 +98,10 @@ func (a *App) ExportNodeOriginalFile(ctx context.Context, nodeID, outPath string
 	if err != nil {
 		return nil, err
 	}
-	if node.Kind != vault.NodeKindDocument || node.Blob == nil {
+	if node.Kind != vault.NodeKindDocument || node.Payload == nil {
 		return nil, ErrExternalEditUnsupported
 	}
-	filename, err := sanitizeExternalEditFilename(node.Blob.Filename)
+	filename, err := sanitizeExternalEditFilename(node.Payload.Filename)
 	if err != nil {
 		return nil, err
 	}
@@ -121,12 +121,12 @@ func (a *App) ExportNodeOriginalFile(ctx context.Context, nodeID, outPath string
 	if err := os.MkdirAll(filepath.Dir(absDest), 0o755); err != nil {
 		return nil, err
 	}
-	af, err := v.OpenAsset(ctx, node.Blob.AssetID)
+	of, err := v.OpenObject(ctx, node.Payload.ObjectID)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = af.Close() }()
-	sha, size, err := copyAssetToFileAtomic(ctx, af, absDest)
+	defer func() { _ = of.Close() }()
+	sha, size, err := copyAssetToFileAtomic(ctx, of, absDest)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func (a *App) ExportNodeOriginalFile(ctx context.Context, nodeID, outPath string
 		NodeID:    node.ID,
 		Filename:  filename,
 		OutPath:   absDest,
-		MediaType: node.Blob.MimeType,
+		MediaType: node.Payload.MimeType,
 		ByteSize:  size,
 		SHA256:    sha,
 	}, nil

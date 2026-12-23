@@ -11,6 +11,7 @@ import (
 	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
+	_ "github.com/jacktea/gota/internal/vault/adapters/kdoc"
 	"github.com/jacktea/gota/internal/websync"
 )
 
@@ -253,14 +254,41 @@ func (a *App) CreateFolder(ctx context.Context, parentID *string, title string) 
 	})
 }
 
-// CreateDocument creates a document node under parentID (nil means root).
+// CreateKDocNode delegates KDoc node creation (validating, canonicalizing, and
+// externalizing the body to objects/) to the active vault.
+func (a *App) CreateKDocNode(ctx context.Context, in vault.CreateKDocNodeInput) (*vault.Node, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.CreateKDocNode(ctx, in)
+}
+
+// CreateDocument creates a KDoc document node under parentID (nil means root).
 func (a *App) CreateDocument(ctx context.Context, parentID *string, title string, kdoc map[string]any) (*vault.Node, error) {
-	return a.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
+	return a.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title:    title,
 		ParentID: parentID,
 		Kdoc:     kdoc,
 	})
+}
+
+// ReadNodeKDoc reads and decodes the externalized KDoc JSON payload for node.
+func (a *App) ReadNodeKDoc(node *vault.Node) (map[string]any, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, err
+	}
+	return v.ReadNodeKDoc(node)
+}
+
+// ReadKDocBody loads a KDoc node and its externalized canonical JSON body.
+func (a *App) ReadKDocBody(ctx context.Context, docID string) (*vault.Node, map[string]any, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return nil, nil, err
+	}
+	return v.ReadKDocBody(ctx, docID)
 }
 
 // GetNode reads a node from the active vault.
@@ -390,7 +418,7 @@ func (a *App) RebuildIndex(ctx context.Context) error {
 	return v.RebuildIndex(ctx)
 }
 
-// StartWatcher starts the docs/ fsnotify watcher on the active vault.
+// StartWatcher starts the nodes/ fsnotify watcher on the active vault.
 func (a *App) StartWatcher(ctx context.Context, opts ...vault.WatcherOption) (*vault.Watcher, error) {
 	v, err := a.requireVault()
 	if err != nil {

@@ -93,7 +93,7 @@ func TestAppFacadeEndToEndVaultTreeHashesTrashAndRestore(t *testing.T) {
 	}
 
 	// Invalid document is rejected without creating files.
-	before, _ := os.ReadDir(filepath.Join(rootA, "docs"))
+	before, _ := os.ReadDir(filepath.Join(rootA, "nodes"))
 	_, err = a.CreateDocument(ctx, nil, "Broken", map[string]any{
 		"schema": "kdoc", "version": 1, "type": "document",
 		"content": []any{map[string]any{"type": "paragraph", "id": "missing-content"}},
@@ -101,13 +101,13 @@ func TestAppFacadeEndToEndVaultTreeHashesTrashAndRestore(t *testing.T) {
 	if !errors.Is(err, vault.ErrInvalidDocument) {
 		t.Fatalf("invalid CreateDocument error = %v, want ErrInvalidDocument", err)
 	}
-	after, _ := os.ReadDir(filepath.Join(rootA, "docs"))
+	after, _ := os.ReadDir(filepath.Join(rootA, "nodes"))
 	if len(before) != len(after) {
 		t.Fatalf("invalid document created files: before=%d after=%d", len(before), len(after))
 	}
 
 	// Move leaf to rootFolder: metadata-only, stable filename, content_hash stable, file hash changes.
-	leafPath := filepath.Join(rootA, "docs", leafDoc.ID+".kdoc.json")
+	leafPath := filepath.Join(rootA, "nodes", leafDoc.ID+".json")
 	recBefore, found, err := a.ActiveVault().SyncState().Get(ctx, leafDoc.ID)
 	if err != nil || !found {
 		t.Fatalf("sync state before move found=%v err=%v", found, err)
@@ -211,7 +211,7 @@ func TestAppFacadeEndToEndVaultTreeHashesTrashAndRestore(t *testing.T) {
 	}
 	// Files still exist while soft-deleted.
 	for _, id := range wantDeleted {
-		if _, err := os.Stat(filepath.Join(rootA, "docs", id+".kdoc.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(rootA, "nodes", id+".json")); err != nil {
 			t.Fatalf("soft-deleted file %s missing: %v", id, err)
 		}
 	}
@@ -270,14 +270,14 @@ func TestAppFacadeEndToEndVaultTreeHashesTrashAndRestore(t *testing.T) {
 		t.Fatalf("EmptyTrash result = %+v, want %v", purged, wantTrash)
 	}
 	for _, id := range wantTrash {
-		if _, err := os.Stat(filepath.Join(rootA, "docs", id+".kdoc.json")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(rootA, "nodes", id+".json")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("purged file %s still exists (err=%v)", id, err)
 		}
 		if _, found, err := a.ActiveVault().SyncState().Get(ctx, id); err != nil || found {
 			t.Fatalf("purged sync state %s found=%v err=%v", id, found, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(rootA, "docs", leafDoc.ID+".kdoc.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(rootA, "nodes", leafDoc.ID+".json")); err != nil {
 		t.Fatalf("restored leaf file missing after EmptyTrash: %v", err)
 	}
 
@@ -302,7 +302,7 @@ func TestAppFacadeEndToEndVaultTreeHashesTrashAndRestore(t *testing.T) {
 	if expired.Count != 1 || expired.PurgedIDs[0] != oldFolder.ID {
 		t.Fatalf("PurgeExpiredTrash = %+v, want old folder", expired)
 	}
-	if _, err := os.Stat(filepath.Join(va2.Root(), "docs", oldFolder.ID+".kdoc.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(va2.Root(), "nodes", oldFolder.ID+".json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expired file still exists (err=%v)", err)
 	}
 
@@ -331,7 +331,7 @@ func TestAppFacadeEndToEndVaultTreeHashesTrashAndRestore(t *testing.T) {
 	}
 
 	// Vault A's data remains on disk and visible after switching back.
-	if _, err := os.Stat(filepath.Join(rootA, "docs", leafDoc.ID+".kdoc.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(rootA, "nodes", leafDoc.ID+".json")); err != nil {
 		t.Fatalf("vault A file missing while B active: %v", err)
 	}
 	switched, err := a.SwitchVault(ctx, rootA)
