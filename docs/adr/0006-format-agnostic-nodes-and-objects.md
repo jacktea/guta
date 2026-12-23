@@ -13,7 +13,7 @@
 
 ## Consequences
 
-- **替代关系**：本决策取代 [ADR-0001](./0001-envelope-v2-and-content-addressed-blobs.md)（待代码完成切换后删除 `0001`）。[ADR-0003](./0003-sidecar-pdf-annotations-and-offscreen-extraction.md) 与 [ADR-0004](./0004-dual-track-kdoc-and-native-markdown.md) 方向保持不变，其中 `0003` 的 `annotations_asset_id` 映射到 `sidecars["annotations"]`。
+- **替代关系**：本决策取代已删除的旧 ADR-0001（节点信封 v2 与内容寻址 Blob）。[ADR-0003](./0003-sidecar-pdf-annotations-and-offscreen-extraction.md) 与 [ADR-0004](./0004-dual-track-kdoc-and-native-markdown.md) 方向保持不变，其中 `0003` 的批注数据存储在 `sidecars["annotations"]` **Sidecar Object** 中。
 - **新设备零状态还原**：全新安装的客户端打开同步过来的 `{vault.json, nodes/, objects/}` 目录（若启用加密则提供同一密钥）即可完整重建文档树、内容、批注、预览与 `.vault/index.db`，本机 `.vault/` 目录不参与同步。
 - **统一 `content_hash` 与同步触发**：所有文档类型的 `content_hash` 统一为 `"sha256:" + payload.object_id`（`kdoc` 写入前做 canonical JSON 序列化）；`sidecars` 变更不改变 `content_hash`（例如新增 PDF 批注不会误判为原 PDF 内容冲突），但仍会因信封整文件 `file_sha256` 变化而正常同步。
 - **内嵌画板与副产物约定**：1 对多的内嵌画板以 `"embedded_drawing/<id>#<ver>/schema|svg|png"` 键存入 `sidecars`，`title`/`width_px`/`height_px` 存于对应 `/schema` 条目的 `meta`（若仅存在预览则存于首个条目）；未来新增类型的专属字段一律放入 `sidecars` 或 `meta`。
