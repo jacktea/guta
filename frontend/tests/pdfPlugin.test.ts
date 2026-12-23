@@ -223,7 +223,7 @@ function basePayload(overrides: Record<string, unknown> = {}) {
     mime_type: "application/pdf",
     filename: "paper.pdf",
     object_id: PDF_SHA,
-    blob_url: `mygo://asset/${PDF_SHA}`,
+    object_url: `mygo://asset/${PDF_SHA}`,
     object_ready: true,
     view_mode: "view",
     scroll_top: 0,

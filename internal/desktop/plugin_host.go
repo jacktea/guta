@@ -21,7 +21,7 @@ var ErrAssetFetchUnavailable = errors.New("desktop: lazy asset fetch unavailable
 // AssetFetchStatus reports the progress and outcome of a Lazy Asset Fetch.
 type AssetFetchStatus struct {
 	NodeID          string  `json:"node_id"`
-	AssetID         string  `json:"asset_id,omitempty"`
+	ObjectID        string  `json:"object_id,omitempty"`
 	State           string  `json:"state"` // ready|fetching|cancelled|error|unavailable
 	AssetReady      bool    `json:"object_ready"`
 	BytesDownloaded int64   `json:"bytes_downloaded"`
@@ -90,7 +90,7 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 			objectID = node.Payload.ObjectID
 		}
 		if nodeObjectReady(v, node) {
-			return AssetFetchStatus{NodeID: node.ID, AssetID: objectID, State: "ready", AssetReady: true, Progress: 1}, nil
+			return AssetFetchStatus{NodeID: node.ID, ObjectID: objectID, State: "ready", AssetReady: true, Progress: 1}, nil
 		}
 	}
 	objectID := ""
@@ -102,7 +102,7 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 	ready := nodeObjectReady(v, node)
 	if ready {
 		st.markTabObjectReady(node.ID, true)
-		return AssetFetchStatus{NodeID: node.ID, AssetID: objectID, State: "ready", AssetReady: true, Progress: 1}, nil
+		return AssetFetchStatus{NodeID: node.ID, ObjectID: objectID, State: "ready", AssetReady: true, Progress: 1}, nil
 	}
 
 	ph := st.pluginHostState()
@@ -138,7 +138,7 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 	}
 	if fetcher == nil {
 		status := AssetFetchStatus{
-			NodeID: node.ID, AssetID: objectID, State: "unavailable",
+			NodeID: node.ID, ObjectID: objectID, State: "unavailable",
 			Error: ErrAssetFetchUnavailable.Error(),
 		}
 		ph.fetchStatus[node.ID] = &status
@@ -155,7 +155,7 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 	}
 	fetchCtx, cancel := context.WithCancel(context.Background())
 	status := AssetFetchStatus{
-		NodeID: node.ID, AssetID: objectID, State: "fetching",
+		NodeID: node.ID, ObjectID: objectID, State: "fetching",
 		TotalBytes: totalBytes,
 	}
 	ph.fetchStatus[node.ID] = &status
@@ -245,12 +245,12 @@ func (st *ShellState) GetAssetFetchStatus(ctx context.Context, nodeID string) (A
 	}
 	if nodeObjectReady(v, node) {
 		return AssetFetchStatus{
-			NodeID: node.ID, AssetID: objectID, State: "ready",
+			NodeID: node.ID, ObjectID: objectID, State: "ready",
 			AssetReady: true, Progress: 1,
 		}, nil
 	}
 	return AssetFetchStatus{
-		NodeID: node.ID, AssetID: objectID, State: "idle",
+		NodeID: node.ID, ObjectID: objectID, State: "idle",
 		TotalBytes: func() int64 {
 			if node.Payload != nil {
 				return node.Payload.ByteSize

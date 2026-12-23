@@ -88,10 +88,10 @@ async function mountPlaceholder(
         meta.appendChild(dd);
       }
       root.appendChild(meta);
-      if (payload.blob_url) {
+      if (payload.object_url) {
         const link = doc.createElement("a");
         link.className = "gota-plugin-placeholder-asset-link";
-        link.href = payload.blob_url;
+        link.href = payload.object_url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         link.textContent = payload.filename ?? "打开原始资产";

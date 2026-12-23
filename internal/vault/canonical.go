@@ -6,8 +6,28 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 )
+
+// DecodeJSONObjectUseNumber decodes raw as a single JSON object while
+// preserving numeric literals via json.Number and rejecting trailing tokens.
+func DecodeJSONObjectUseNumber(raw []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("unexpected trailing JSON token %v", trailing)
+		}
+		return nil, fmt.Errorf("unexpected trailing JSON content: %w", err)
+	}
+	return doc, nil
+}
 
 // CanonicalJSON renders v as deterministic compact JSON:
 //   - all object keys are sorted lexicographically (including envelope and kdoc)

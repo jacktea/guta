@@ -227,7 +227,7 @@ test("drawing plugin lazy-loads designer, probes dirty canvas and flushes bundle
       mime_type: "application/vnd.drawing-board.view+json",
       filename: "board.drawing.json",
       object_id: "a".repeat(64),
-      blob_url: `mygo://asset/${"a".repeat(64)}`,
+      object_url: `mygo://asset/${"a".repeat(64)}`,
       object_ready: true,
       view_mode: "view",
       scroll_top: 0,

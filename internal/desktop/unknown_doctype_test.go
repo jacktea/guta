@@ -90,11 +90,11 @@ func TestDesktopUnknownDocTypeTreeOpenAndPreservePayloadSidecarsMeta(t *testing.
 		t.Fatalf("NodeInfo lost unknown slots:\npayload=%+v\nsidecars=%+v\nmeta=%+v", treeNode.Payload, treeNode.Sidecars, treeNode.Meta)
 	}
 
-	// ActiveDocument sent to WebView carries open doc_type/payload/sidecars/meta
+	// ActiveNodePayload sent to WebView carries open doc_type/payload/sidecars/meta
 	// so the frontend falls back to placeholderPlugin.
 	active := rt.current
 	if active.DocType != "mindmap.v2" || active.ObjectID != payloadRec.SHA256 || !active.ObjectReady ||
-		active.BlobURL != "mygo://asset/"+payloadRec.SHA256 ||
+		active.ObjectURL != "mygo://asset/"+payloadRec.SHA256 ||
 		!reflect.DeepEqual(active.Payload, wantPayload) ||
 		!reflect.DeepEqual(active.Sidecars, wantSidecars) ||
 		!reflect.DeepEqual(active.Meta, wantMeta) {

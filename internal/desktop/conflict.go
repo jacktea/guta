@@ -160,7 +160,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 		}
 		rt := st.EditorRuntime()
 		if rt != nil {
-			doc := ActiveDocument{
+			doc := ActiveNodePayload{
 				HasDocument:   true,
 				TabID:         "conflict_" + detail.Conflict.ID,
 				DocID:         detail.Conflict.NodeID,
@@ -177,7 +177,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 			}
 			if detail.Local.Payload != nil && detail.Local.Payload.ObjectID != "" {
 				doc.ObjectID = detail.Local.Payload.ObjectID
-				doc.BlobURL = "mygo://asset/" + detail.Local.Payload.ObjectID
+				doc.ObjectURL = "mygo://asset/" + detail.Local.Payload.ObjectID
 				doc.MimeType = detail.Local.Payload.MimeType
 				doc.Filename = detail.Local.Payload.Filename
 			}
@@ -220,11 +220,11 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 				objectID = detail.Local.Payload.ObjectID
 				filename = detail.Local.Payload.Filename
 			}
-			blobURL := ""
+			objectURL := ""
 			if objectID != "" {
-				blobURL = "mygo://asset/" + objectID
+				objectURL = "mygo://asset/" + objectID
 			}
-			doc := ActiveDocument{
+			doc := ActiveNodePayload{
 				HasDocument:   true,
 				TabID:         "conflict_" + detail.Conflict.ID,
 				DocID:         detail.Conflict.NodeID,
@@ -233,7 +233,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 				MimeType:      vault.NodeMimeType(detail.Local),
 				Filename:      filename,
 				ObjectID:      objectID,
-				BlobURL:       blobURL,
+				ObjectURL:     objectURL,
 				ObjectReady:   nodeObjectReady(st.app.ActiveVault(), detail.Local),
 				Payload:       cloneObjectRef(detail.Local.Payload),
 				Sidecars:      vault.CloneSidecars(detail.Local.Sidecars),
@@ -773,24 +773,24 @@ func (b *HostBridge) ResolveConflict(ctx context.Context, req app.ConflictResolv
 	return nodeInfoFromNode(node), nil
 }
 
-// CleanupUnreferencedAssets runs the manual safe object GC pass.
-func (b *HostBridge) CleanupUnreferencedAssets(ctx context.Context) (app.ObjectGCResult, error) {
+// CleanupUnreferencedObjects runs the manual safe object GC pass.
+func (b *HostBridge) CleanupUnreferencedObjects(ctx context.Context) (app.ObjectGCResult, error) {
 	if b == nil || b.state == nil {
 		return app.ObjectGCResult{}, errors.New("desktop: missing shell state")
 	}
-	return b.state.CleanupUnreferencedAssets(ctx)
+	return b.state.CleanupUnreferencedObjects(ctx)
 }
 
-// SetAssetGCSafetyDays updates the object GC safety window via HostBridge.
-func (b *HostBridge) SetAssetGCSafetyDays(ctx context.Context, days int) error {
+// SetObjectGCSafetyDays updates the object GC safety window via HostBridge.
+func (b *HostBridge) SetObjectGCSafetyDays(ctx context.Context, days int) error {
 	if b == nil || b.state == nil {
 		return errors.New("desktop: missing shell state")
 	}
-	return b.state.SetAssetGCSafetyDays(ctx, days)
+	return b.state.SetObjectGCSafetyDays(ctx, days)
 }
 
-// GetAssetGCSafetyDays returns the active object GC safety window in days.
-func (b *HostBridge) GetAssetGCSafetyDays(_ context.Context) int {
+// GetObjectGCSafetyDays returns the active object GC safety window in days.
+func (b *HostBridge) GetObjectGCSafetyDays(_ context.Context) int {
 	if b == nil || b.state == nil || b.state.app == nil {
 		return 0
 	}

@@ -139,7 +139,7 @@ func TestAppEmbeddedDrawingSavedEnvelopeExportsAndImportsDFPKG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateDocument: %v", err)
 	}
-	// Save only into the active Node Envelope embedded_drawings map (cache empty).
+	// Save only into the active Node Envelope sidecars["embedded_drawing/..."] (cache empty).
 	png := testPNG(t, color.RGBA{R: 255, G: 255, B: 255, A: 255})
 	if _, _, err := srcVault.SaveEmbeddedDrawing(ctx, doc.ID, vault.EmbeddedDrawingInput{
 		DrawingID: "drw_embed_rt", Title: "Embedded RT",

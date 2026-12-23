@@ -169,7 +169,7 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 
 	rt := st.EditorRuntime()
 	if rt != nil {
-		doc := ActiveDocument{
+		doc := ActiveNodePayload{
 			HasDocument:   true,
 			TabID:         "proposal_" + prop.ID,
 			DocID:         node.ID,
@@ -186,7 +186,7 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 		}
 		if node.Payload != nil {
 			doc.ObjectID = node.Payload.ObjectID
-			doc.BlobURL = "mygo://asset/" + node.Payload.ObjectID
+			doc.ObjectURL = "mygo://asset/" + node.Payload.ObjectID
 			doc.MimeType = node.Payload.MimeType
 			doc.Filename = node.Payload.Filename
 		}

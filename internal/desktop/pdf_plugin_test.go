@@ -629,14 +629,14 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 	}
 
 	// #page_N anchor payload carries annotations sidecar and view state for restore.
-	rt.current = desktop.ActiveDocument{}
+	rt.current = desktop.ActiveNodePayload{}
 	if _, err := state.OpenDocumentAt(ctx, pdfNode.ID, "page_2", 0); err != nil {
 		t.Fatalf("OpenDocumentAt pdf anchor: %v", err)
 	}
 	anchorApplied := rt.activeDocument()
 	if anchorApplied.DocID != pdfNode.ID || anchorApplied.Anchor != "page_2" ||
 		anchorApplied.Sidecars[vault.SidecarAnnotations].ObjectID != closeAnnID ||
-		anchorApplied.BlobURL != "mygo://asset/"+pdfRec.SHA256 || !anchorApplied.ObjectReady {
+		anchorApplied.ObjectURL != "mygo://asset/"+pdfRec.SHA256 || !anchorApplied.ObjectReady {
 		t.Fatalf("anchored PDF payload = %+v", anchorApplied)
 	}
 }

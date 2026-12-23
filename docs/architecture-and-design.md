@@ -115,7 +115,7 @@
 }
 ```
 
-> 说明：`kind` 为 `"folder"` 时，不包含 `doc_type`/`payload`/`sidecars`/`meta` 且 `content_hash` 为空串；`kind` 为 `"document"` 时，正文一律作为不可变 **Object** 存储在 `objects/`，并由 `payload` 引用（`kdoc` 校验与提取下沉至独立适配器 `internal/vault/adapters/kdoc`，`internal/vault` 核心包零 import `DocFabric/pkg/kdoc`）。
+> 说明：`kind` 为 `"folder"` 时，不包含 `doc_type`/`payload`/`sidecars`/`meta` 且 `content_hash` 为空串；`kind` 为 `"document"` 时，`doc_type` 须满足 `^[a-z0-9][a-z0-9._-]{0,63}$`，正文一律作为不可变 **Object** 存储在 `objects/`，并由 `payload` 引用（`kdoc` 校验与提取下沉至独立适配器 `internal/vault/adapters/kdoc`，`internal/vault` 核心包零 import `DocFabric/pkg/kdoc`）。
 
 ## 3. WebDAV 同步协议设计
 

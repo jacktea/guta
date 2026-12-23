@@ -355,7 +355,7 @@ async function mountIframePlugin(
         mime_type: payload.mime_type,
         filename: payload.filename,
         object_id: payload.object_id ?? payload.payload?.object_id,
-        blob_url: payload.blob_url,
+        object_url: payload.object_url,
         object_ready: payload.object_ready,
         payload: payload.payload,
         sidecars: payload.sidecars,

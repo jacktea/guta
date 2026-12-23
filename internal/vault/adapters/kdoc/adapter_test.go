@@ -40,14 +40,102 @@ func TestCanonicalizeAndValidate(t *testing.T) {
 
 	// Corrupt JSON / null / empty rejected.
 	for name, raw := range map[string][]byte{
-		"empty":   nil,
-		"null":    []byte("null"),
-		"corrupt": []byte("{not-json"),
-		"array":   []byte("[]"),
+		"empty":    nil,
+		"null":     []byte("null"),
+		"corrupt":  []byte("{not-json"),
+		"array":    []byte("[]"),
+		"trailing": []byte(`{"schema":"kdoc","version":1,"type":"document","content":[]} trailing`),
 	} {
 		if _, err := kdocadapter.CanonicalizeAndValidate(raw); !errors.Is(err, vault.ErrInvalidDocument) {
 			t.Fatalf("%s: err = %v, want ErrInvalidDocument", name, err)
 		}
+	}
+}
+
+func TestLargeIntegerPrecisionPreserved(t *testing.T) {
+	// 1) DecodeJSONObjectUseNumber + CanonicalJSON preserves 64-bit integers verbatim
+	//    (beyond float64's 2^53-1 safe range) and rejects trailing tokens.
+	const bigInt = "9007199254740993" // 2^53 + 1; float64 would round to 9007199254740992
+	const hugeInt = "1152921504606846983" // 1<<60 + 7
+	raw := []byte(`{"big":` + bigInt + `,"huge":` + hugeInt + `}`)
+	decoded, err := vault.DecodeJSONObjectUseNumber(raw)
+	if err != nil {
+		t.Fatalf("DecodeJSONObjectUseNumber: %v", err)
+	}
+	canonical, err := vault.CanonicalJSON(decoded)
+	if err != nil {
+		t.Fatalf("CanonicalJSON: %v", err)
+	}
+	want := `{"big":` + bigInt + `,"huge":` + hugeInt + `}`
+	if string(canonical) != want {
+		t.Fatalf("canonical = %s, want %s", canonical, want)
+	}
+	if _, err := vault.DecodeJSONObjectUseNumber([]byte(`{"big":1} {}`)); err == nil {
+		t.Fatalf("expected trailing JSON error")
+	}
+
+	// 2) KDoc V1 max safe integer (9007199254740991) survives CanonicalizeAndValidate verbatim
+	//    (no scientific notation), while 9007199254740993 is rejected by KDoc V1 maximum.
+	kdocMax := []byte(`{"schema":"kdoc","version":1,"type":"document","content":[{"type":"orderedList","id":"ol1","attrs":{"start":9007199254740991},"content":[{"type":"listItem","id":"li1","content":[{"type":"paragraph","id":"p1","content":[]}]}]}]}`)
+	canMax, err := kdocadapter.CanonicalizeAndValidate(kdocMax)
+	if err != nil {
+		t.Fatalf("CanonicalizeAndValidate(max safe int): %v", err)
+	}
+	if !strings.Contains(string(canMax), `"start":9007199254740991`) {
+		t.Fatalf("canonical max safe int lost literal representation: %s", canMax)
+	}
+	kdocOver := []byte(`{"schema":"kdoc","version":1,"type":"document","content":[{"type":"orderedList","id":"ol1","attrs":{"start":9007199254740993},"content":[{"type":"listItem","id":"li1","content":[{"type":"paragraph","id":"p1","content":[]}]}]}]}`)
+	if _, err := kdocadapter.CanonicalizeAndValidate(kdocOver); !errors.Is(err, vault.ErrInvalidDocument) {
+		t.Fatalf("CanonicalizeAndValidate(over max): err = %v, want ErrInvalidDocument", err)
+	}
+
+	// 3) StoreKDocPayload passes the original map (without float64 downcasting) to the adapter.
+	ctx := context.Background()
+	v, err := vault.CreateVault(ctx, t.TempDir())
+	if err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	defer v.Close()
+	if err := v.RegisterDocTypeAdapter(vault.DocTypeAdapter{
+		DocType:             vault.DocTypeKDoc,
+		HasInlineObjectRefs: true,
+		DefaultFilename:     vault.KDocPayloadFilename,
+		DefaultMimeType:     vault.KDocMimeType,
+		DefaultExtension:    "json",
+		CanonicalizeAndValidate: func(in []byte) ([]byte, error) {
+			doc, derr := vault.DecodeJSONObjectUseNumber(in)
+			if derr != nil {
+				return nil, derr
+			}
+			return vault.CanonicalJSON(doc)
+		},
+	}); err != nil {
+		t.Fatalf("RegisterDocTypeAdapter: %v", err)
+	}
+	ref, err := v.StoreKDocPayload(ctx, map[string]any{
+		"schema":  "kdoc",
+		"version": 1,
+		"type":    "document",
+		"content": []any{},
+		"seq":     int64(1)<<60 + 7,
+	})
+	if err != nil {
+		t.Fatalf("StoreKDocPayload: %v", err)
+	}
+	_, stored, err := v.ReadObjectBytes(ctx, ref.ObjectID)
+	if err != nil {
+		t.Fatalf("ReadObjectBytes: %v", err)
+	}
+	if !strings.Contains(string(stored), `"seq":`+hugeInt) {
+		t.Fatalf("stored payload lost 64-bit integer precision: %s", stored)
+	}
+	reDecoded, err := vault.DecodeJSONObjectUseNumber(stored)
+	if err != nil {
+		t.Fatalf("DecodeJSONObjectUseNumber(stored): %v", err)
+	}
+	num, ok := reDecoded["seq"].(json.Number)
+	if !ok || num.String() != hugeInt {
+		t.Fatalf("decoded stored seq = %T(%v), want json.Number(%s)", reDecoded["seq"], reDecoded["seq"], hugeInt)
 	}
 }
 

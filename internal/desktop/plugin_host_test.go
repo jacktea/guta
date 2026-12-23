@@ -84,9 +84,9 @@ func TestTabInfoGeneralizesDocumentTypesAndViewModes(t *testing.T) {
 		t.Fatalf("GetActiveDocument markdown: %v", err)
 	}
 	if active.DocType != string(vault.DocTypeMarkdown) || active.ObjectID != mdRec.SHA256 ||
-		active.BlobURL != "mygo://asset/"+mdRec.SHA256 || !active.ObjectReady ||
+		active.ObjectURL != "mygo://asset/"+mdRec.SHA256 || !active.ObjectReady ||
 		active.MimeType != "text/markdown" || active.Filename != "notes.md" {
-		t.Fatalf("ActiveDocument markdown = %+v", active)
+		t.Fatalf("ActiveNodePayload markdown = %+v", active)
 	}
 
 	tabFile, err := state.OpenTab(ctx, fileNode.ID)
@@ -176,7 +176,7 @@ func TestPluginRuntimePayloadDispatchDirtyProbeFlushAndViewState(t *testing.T) {
 		t.Fatalf("ActivateTab markdown: %v", err)
 	}
 	applied := rt.activeDocument()
-	if applied.DocID != mdNode.ID || applied.DocType != "markdown" || applied.ViewState["page"] != float64(3) || applied.ViewState["zoom"] != 1.25 || applied.BlobURL != "mygo://asset/"+mdRec.SHA256 {
+	if applied.DocID != mdNode.ID || applied.DocType != "markdown" || applied.ViewState["page"] != float64(3) || applied.ViewState["zoom"] != 1.25 || applied.ObjectURL != "mygo://asset/"+mdRec.SHA256 {
 		t.Fatalf("applied markdown payload = %+v", applied)
 	}
 
@@ -597,7 +597,7 @@ func TestOpenDocumentAtDeliversGenericAnchorPayload(t *testing.T) {
 	}
 	applied := rt.current
 	if applied.DocID != pdfNode.ID || applied.Anchor != "page_3" || applied.DocType != "file" ||
-		applied.BlobURL != "mygo://asset/"+pdfRec.SHA256 || !applied.ObjectReady {
+		applied.ObjectURL != "mygo://asset/"+pdfRec.SHA256 || !applied.ObjectReady {
 		t.Fatalf("applied payload = %+v", applied)
 	}
 	if len(rt.anchors) != 1 || rt.anchors[0] != "page_3" {

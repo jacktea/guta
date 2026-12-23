@@ -779,12 +779,10 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 			e.emit(Event{Type: EventConflict, NodeID: id, Conflict: &cp, Message: "sync conflict staged"})
 		}
 		if remoteNode != nil && remoteNode.Payload != nil && isInlineRefPayload(e.vault, remoteNode, remoteNode.Payload.ObjectID) {
-			if !e.vault.HasLocalObject(ctx, remoteNode.Payload.ObjectID) {
-				deferred, derr := e.downloadReferencedObjects(ctx, client, remoteNode)
-				res.ObjectsDeferred += deferred
-				if derr != nil {
-					appendErr(derr)
-				}
+			deferred, derr := e.downloadReferencedObjects(ctx, client, remoteNode)
+			res.ObjectsDeferred += deferred
+			if derr != nil {
+				appendErr(derr)
 			}
 		}
 		return nil

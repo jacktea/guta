@@ -442,7 +442,7 @@ test("uploadAssetViaBridge sends bytes to Go and never falls back to Base64", as
   const call = async <T = unknown>(method: string, ...args: unknown[]): Promise<T> => {
     calls.push({ method, args });
     return {
-      asset_id: sha,
+      object_id: sha,
       sha256: sha,
       media_type: "image/png",
       extension: "png",

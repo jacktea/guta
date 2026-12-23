@@ -31,7 +31,7 @@ func (f *searchFakeRuntime) ScrollToBlock(_ context.Context, blockID string, hig
 	return true, nil
 }
 
-func (f *searchFakeRuntime) RefreshDocument(_ context.Context, doc desktop.ActiveDocument) error {
+func (f *searchFakeRuntime) RefreshDocument(_ context.Context, doc desktop.ActiveNodePayload) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refreshErr != nil {
