@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/copy-pdfjs-assets.mjs",
+    "build": "tsc -b && vite build && node scripts/copy-pdfjs-assets.mjs && pnpm run build:site",
+    "build:site": "vite build --config vite.site.config.ts && node scripts/copy-pdfjs-assets.mjs --site",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
