@@ -75,7 +75,10 @@ func main() {
 
 	offscreenPDF := desktop.NewOffscreenPDFTextExtractor()
 	shellState.App().SetPDFPageExtractor(offscreenPDF)
-	defer shellState.StopSync()
+	defer func() {
+		_ = shellState.StopSitePreview(context.Background())
+		shellState.StopSync()
+	}()
 	if !*spikeVerify && !*spikeDrawingBoard {
 		if root, err := platform.LoadActiveVaultPath(); err == nil && root != "" {
 			if _, err := shellState.OpenVault(context.Background(), root); err != nil {
@@ -231,10 +234,12 @@ func main() {
 		var closing atomic.Bool
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if closing.Load() || !shellState.HasOpenTabs() {
+				_ = shellState.StopSitePreview(context.Background())
 				return
 			}
 			e.PreventDefault()
 			go func() {
+				_ = shellState.StopSitePreview(context.Background())
 				if _, err := shellState.FlushActive(context.Background()); err != nil {
 					if !errors.Is(err, vault.ErrNodeDeleted) &&
 						!errors.Is(err, vault.ErrNotFound) &&
@@ -295,6 +300,7 @@ func main() {
 	}
 	offscreenMermaid.Close()
 	offscreenPDF.Close()
+	_ = shellState.StopSitePreview(context.Background())
 	shellState.StopSync()
 	if runErr != nil {
 		log.Printf("desktop app exited with error: %v", runErr)

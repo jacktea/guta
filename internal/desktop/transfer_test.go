@@ -452,7 +452,7 @@ func TestExportAndConvertMenusInShellUI(t *testing.T) {
 		t.Fatalf("Click ribbon export: %v", err)
 	}
 	tt.Frame()
-	if got := tt.Menu(); !slices.Equal(got, []string{"Markdown (.md)", "PDF (.pdf)", "Word (.docx)"}) {
+	if got := tt.Menu(); !slices.Equal(got, []string{"Markdown (.md)", "PDF (.pdf)", "Word (.docx)", "-", "发布为静态站点…"}) {
 		t.Fatalf("ribbon export menu = %v", got)
 	}
 	if err := tt.ChooseMenuItem("Markdown (.md)"); err != nil {

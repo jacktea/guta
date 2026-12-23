@@ -363,6 +363,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 		return vault.Meta{}, err
 	}
 	st.stopVaultWatcher()
+	_ = st.StopSitePreview(ctx)
 	v, err := st.app.CreateVault(ctx, root, opts...)
 	if err != nil {
 		st.setStatusError(err)
@@ -392,6 +393,7 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 		return vault.Meta{}, err
 	}
 	st.stopVaultWatcher()
+	_ = st.StopSitePreview(ctx)
 	v, err := st.app.OpenVault(ctx, root, opts...)
 	if err != nil {
 		st.setStatusError(err)
@@ -426,6 +428,7 @@ func (st *ShellState) CloseVault() error {
 		return err
 	}
 	st.stopVaultWatcher()
+	_ = st.StopSitePreview(context.Background())
 	st.cancelAllDroppedUploads()
 	err := st.app.Close()
 	st.resetTabs(context.Background())

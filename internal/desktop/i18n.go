@@ -340,6 +340,55 @@ type UITexts struct {
 	FileCardConvertBtn      string
 	FileCardExternalChanged string
 	ExternalEditChangedFmt  string
+
+	// Static site publish dialog & local preview
+	PublishRibbonTooltip        string
+	PublishRibbonActiveTooltip  string
+	PublishMenuItem             string
+	PublishCommandDesc          string
+	PublishDialogTitle          string
+	PublishDialogDesc           string
+	PublishTitleLabel           string
+	PublishTitlePlaceholder     string
+	PublishSubtitleLabel        string
+	PublishSubtitlePlaceholder  string
+	PublishLocaleLabel          string
+	PublishLocaleZH             string
+	PublishLocaleEN             string
+	PublishThemeModeLabel       string
+	PublishLightThemeLabel      string
+	PublishDarkThemeLabel       string
+	PublishScopeLabel           string
+	PublishScopeEntireVault     string
+	PublishHomeLabel            string
+	PublishHomeAuto             string
+	PublishExcludeTagsLabel     string
+	PublishExcludeTagsHint      string
+	PublishIncludePDFAnnLabel   string
+	PublishOutputDirLabel       string
+	PublishOutputDirPlaceholder string
+	PublishSaveConfigBtn        string
+	PublishBuildBtn             string
+	PublishPreviewBtn           string
+	PublishOpenBrowserBtn       string
+	PublishStopPreviewBtn       string
+	PublishOpenDirBtn           string
+	PublishPreviewRunningFmt    string
+	PublishPreviewZeroConfigTip string
+	PublishRunningLabel         string
+	PublishConfigSavedMsg       string
+	PublishResultTitle          string
+	PublishStatsDocsFmt         string
+	PublishStatsObjectsFmt      string
+	PublishStatsSizeFmt         string
+	PublishStatsPDFJSYes        string
+	PublishStatsPDFJSNo         string
+	PublishWarningsFmt          string
+	PublishForceTitle           string
+	PublishForceDescFmt         string
+	PublishForcePreserveNote    string
+	PublishForceConfirmBtn      string
+	PublishForceChooseOtherBtn  string
 }
 
 var zhCNTexts = UITexts{
@@ -656,6 +705,54 @@ var zhCNTexts = UITexts{
 	FileCardConvertBtn:      "转为 KDoc",
 	FileCardExternalChanged: "检测到外部编辑副本已保存，可一键同步回写至知识库：",
 	ExternalEditChangedFmt:  "检测到外部编辑：%s 已保存，可一键回写至知识库",
+
+	PublishRibbonTooltip:        "发布静态站点",
+	PublishRibbonActiveTooltip:  "发布静态站点（本机预览运行中）",
+	PublishMenuItem:             "发布为静态站点…",
+	PublishCommandDesc:          "将知识库导出为只读静态网站或启动零配置本机预览",
+	PublishDialogTitle:          "发布静态站点",
+	PublishDialogDesc:           "导出包含目录树、双链、离线搜索与全内置文档类型的自包含只读静态网站（支持任意子路径托管）。",
+	PublishTitleLabel:           "站点标题",
+	PublishTitlePlaceholder:     "留空默认使用知识库目录名",
+	PublishSubtitleLabel:        "站点副标题",
+	PublishSubtitlePlaceholder:  "可选简介",
+	PublishLocaleLabel:          "站点语言",
+	PublishLocaleZH:             "中文 (zh)",
+	PublishLocaleEN:             "English (en)",
+	PublishThemeModeLabel:       "默认配色模式",
+	PublishLightThemeLabel:      "浅色主题",
+	PublishDarkThemeLabel:       "深色主题",
+	PublishScopeLabel:           "发布范围",
+	PublishScopeEntireVault:     "整个知识库",
+	PublishHomeLabel:            "首页文档",
+	PublishHomeAuto:             "自动选择",
+	PublishExcludeTagsLabel:     "排除标签",
+	PublishExcludeTagsHint:      "逗号分隔，命中节点及其子孙将被排除（如 private, draft）",
+	PublishIncludePDFAnnLabel:   "包含 PDF 批注与评论",
+	PublishOutputDirLabel:       "输出目录",
+	PublishOutputDirPlaceholder: "留空时点「本机预览」将自动使用临时缓存目录",
+	PublishSaveConfigBtn:        "保存配置",
+	PublishBuildBtn:             "发布静态站点",
+	PublishPreviewBtn:           "本机预览",
+	PublishOpenBrowserBtn:       "在浏览器中打开",
+	PublishStopPreviewBtn:       "停止预览",
+	PublishOpenDirBtn:           "打开输出目录",
+	PublishPreviewRunningFmt:    "本机预览运行中：%s",
+	PublishPreviewZeroConfigTip: "未指定输出目录时，将自动构建到 .vault/cache/site-preview/ 并启动本机预览。",
+	PublishRunningLabel:         "正在构建静态站点…",
+	PublishConfigSavedMsg:       "发布配置已保存",
+	PublishResultTitle:          "发布结果",
+	PublishStatsDocsFmt:         "文档数：%d",
+	PublishStatsObjectsFmt:      "资源对象：%d",
+	PublishStatsSizeFmt:         "总体积：%s",
+	PublishStatsPDFJSYes:        "PDF.js：已包含",
+	PublishStatsPDFJSNo:         "PDF.js：已跳过（无 PDF）",
+	PublishWarningsFmt:          "查看告警（%d 条）",
+	PublishForceTitle:           "目标目录非空",
+	PublishForceDescFmt:         "目录「%s」非空且不包含 Gota 站点清单（.gota-site-manifest.json）。",
+	PublishForcePreserveNote:    "确认继续后，Gota 仅覆写同名发布产物并写入清单，不会删除您原有的其他文件；您也可以取消并另选空目录。",
+	PublishForceConfirmBtn:      "继续发布并保留既有文件",
+	PublishForceChooseOtherBtn:  "另选空目录",
 }
 
 var enUSTexts = UITexts{
@@ -972,6 +1069,54 @@ var enUSTexts = UITexts{
 	FileCardConvertBtn:      "Convert to KDoc",
 	FileCardExternalChanged: "The external edit copy was saved. Sync it back to the vault:",
 	ExternalEditChangedFmt:  "External edit detected: %s was saved and can be written back to the vault",
+
+	PublishRibbonTooltip:        "Publish Static Site",
+	PublishRibbonActiveTooltip:  "Publish Static Site (preview running)",
+	PublishMenuItem:             "Publish as Static Site…",
+	PublishCommandDesc:          "Export this vault as a read-only static site or launch a zero-config local preview",
+	PublishDialogTitle:          "Publish Static Site",
+	PublishDialogDesc:           "Export a self-contained read-only static website with tree navigation, links, offline search, and all built-in document types.",
+	PublishTitleLabel:           "Site title",
+	PublishTitlePlaceholder:     "Defaults to vault folder name",
+	PublishSubtitleLabel:        "Subtitle",
+	PublishSubtitlePlaceholder:  "Optional description",
+	PublishLocaleLabel:          "Site language",
+	PublishLocaleZH:             "中文 (zh)",
+	PublishLocaleEN:             "English (en)",
+	PublishThemeModeLabel:       "Default color mode",
+	PublishLightThemeLabel:      "Light theme",
+	PublishDarkThemeLabel:       "Dark theme",
+	PublishScopeLabel:           "Publish scope",
+	PublishScopeEntireVault:     "Entire vault",
+	PublishHomeLabel:            "Home document",
+	PublishHomeAuto:             "Automatic",
+	PublishExcludeTagsLabel:     "Exclude tags",
+	PublishExcludeTagsHint:      "Comma-separated; matching nodes and descendants are excluded (e.g. private, draft)",
+	PublishIncludePDFAnnLabel:   "Include PDF annotations and comments",
+	PublishOutputDirLabel:       "Output directory",
+	PublishOutputDirPlaceholder: "Leave blank to preview from temporary cache directory",
+	PublishSaveConfigBtn:        "Save Config",
+	PublishBuildBtn:             "Publish Static Site",
+	PublishPreviewBtn:           "Local Preview",
+	PublishOpenBrowserBtn:       "Open in Browser",
+	PublishStopPreviewBtn:       "Stop Preview",
+	PublishOpenDirBtn:           "Open Output Folder",
+	PublishPreviewRunningFmt:    "Local preview running: %s",
+	PublishPreviewZeroConfigTip: "When output directory is empty, preview automatically builds into .vault/cache/site-preview/.",
+	PublishRunningLabel:         "Building static site…",
+	PublishConfigSavedMsg:       "Publish config saved",
+	PublishResultTitle:          "Publish Result",
+	PublishStatsDocsFmt:         "Documents: %d",
+	PublishStatsObjectsFmt:      "Objects: %d",
+	PublishStatsSizeFmt:         "Total size: %s",
+	PublishStatsPDFJSYes:        "PDF.js: included",
+	PublishStatsPDFJSNo:         "PDF.js: skipped (no PDF)",
+	PublishWarningsFmt:          "Warnings (%d)",
+	PublishForceTitle:           "Target Directory Is Not Empty",
+	PublishForceDescFmt:         "Directory \"%s\" is not empty and does not contain a Gota site manifest (.gota-site-manifest.json).",
+	PublishForcePreserveNote:    "If you continue, Gota will only overwrite matching published artifacts and update the manifest without deleting your existing files. You can also choose an empty folder instead.",
+	PublishForceConfirmBtn:      "Continue and Keep Existing Files",
+	PublishForceChooseOtherBtn:  "Choose Another Folder",
 }
 
 func textsForLocale(locale string) UITexts {
