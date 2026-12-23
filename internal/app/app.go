@@ -57,6 +57,9 @@ type App struct {
 	exportSettings  ExportSettings
 	mermaidRenderer exportMermaidRenderer
 
+	themeResolverMu sync.RWMutex
+	themeResolver   ThemeResolver
+
 	pdfExtractorMu sync.RWMutex
 	pdfExtractor   vault.PDFPageExtractor
 
