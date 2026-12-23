@@ -31,6 +31,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		os.Exit(mcp.RunCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "publish" {
+		os.Exit(runPublishCLI(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	spikeVerify := flag.Bool("spike-verify", false, "run live macOS desktop technical spikes and exit")
 	spikeDrawingBoard := flag.Bool("spike-drawing-board", false, "run live macOS WKWebView @drawing-board/designer + DedicatedWorker spike and exit")
