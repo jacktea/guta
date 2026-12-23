@@ -18,15 +18,15 @@ import (
 type ConflictTier string
 
 const (
-	// ConflictTierKDoc uses the existing dual-layer KDoc merge (kdoc-diff + metadata).
+	// ConflictTierKDoc uses the dual-layer KDoc merge (kdoc-diff + metadata).
 	ConflictTierKDoc ConflictTier = "kdoc"
-	// ConflictTierMarkdown uses text diff merge over the Markdown blob.
+	// ConflictTierMarkdown uses text diff merge over the Markdown payload object.
 	ConflictTierMarkdown ConflictTier = "markdown"
 	// ConflictTierDrawing uses dual-SVG visual comparison slots.
 	ConflictTierDrawing ConflictTier = "drawing"
 	// ConflictTierPDFAnnotations indicates only the PDF annotations sidecar differs.
 	ConflictTierPDFAnnotations ConflictTier = "pdf_annotations"
-	// ConflictTierFileMetadata indicates binary metadata comparison (filename/size/mtime/SHA-256).
+	// ConflictTierFileMetadata indicates generic choose-one / fork-copy comparison.
 	ConflictTierFileMetadata ConflictTier = "file_metadata"
 )
 
@@ -70,16 +70,16 @@ type Conflict struct {
 	RemoteDeleted            bool         `json:"remote_deleted,omitempty"`
 	DocType                  string       `json:"doc_type,omitempty"`
 	Tier                     ConflictTier `json:"tier,omitempty"`
-	LocalBlobAssetID         string       `json:"local_blob_asset_id,omitempty"`
-	RemoteBlobAssetID        string       `json:"remote_blob_asset_id,omitempty"`
-	LocalAnnotationsAssetID  string       `json:"local_annotations_asset_id,omitempty"`
-	RemoteAnnotationsAssetID string       `json:"remote_annotations_asset_id,omitempty"`
-	LocalPreviewSVGAssetID   string       `json:"local_preview_svg_asset_id,omitempty"`
-	RemotePreviewSVGAssetID  string       `json:"remote_preview_svg_asset_id,omitempty"`
-	LocalPreviewPNGAssetID   string       `json:"local_preview_png_asset_id,omitempty"`
-	RemotePreviewPNGAssetID  string       `json:"remote_preview_png_asset_id,omitempty"`
-	AnnotationsOnly          bool         `json:"annotations_only,omitempty"`
-	BlobConflict             bool         `json:"blob_conflict,omitempty"`
+	LocalPayloadObjectID      string       `json:"local_payload_object_id,omitempty"`
+	RemotePayloadObjectID     string       `json:"remote_payload_object_id,omitempty"`
+	LocalAnnotationsObjectID  string       `json:"local_annotations_object_id,omitempty"`
+	RemoteAnnotationsObjectID string       `json:"remote_annotations_object_id,omitempty"`
+	LocalPreviewSVGObjectID   string       `json:"local_preview_svg_object_id,omitempty"`
+	RemotePreviewSVGObjectID  string       `json:"remote_preview_svg_object_id,omitempty"`
+	LocalPreviewPNGObjectID   string       `json:"local_preview_png_object_id,omitempty"`
+	RemotePreviewPNGObjectID  string       `json:"remote_preview_png_object_id,omitempty"`
+	AnnotationsOnly           bool         `json:"annotations_only,omitempty"`
+	PayloadConflict           bool         `json:"payload_conflict,omitempty"`
 	CreatedAt                time.Time    `json:"created_at"`
 	Resolved                 bool         `json:"resolved,omitempty"`
 }
@@ -104,7 +104,7 @@ func NewConflictStore(vaultRoot string, cipher vault.BlobCipher) *ConflictStore 
 		root: vaultRoot,
 		dir:  dir,
 		// Conflict metadata lives beside the staging directory so the conflicts
-		// directory contains only staged remote <node>.remote.<ts>.kdoc.json copies.
+		// directory contains only staged remote <node>.remote.<ts>.json copies.
 		index:  filepath.Join(vaultRoot, vault.RuntimeDirName, "conflicts_index.json"),
 		cipher: cipher,
 	}
@@ -242,9 +242,9 @@ func (s *ConflictStore) Stage(rec Conflict, remotePlaintext []byte, now time.Tim
 		rec.ID = fmt.Sprintf("c_%s_%d", rec.NodeID, now.UnixNano())
 	}
 	rec.CreatedAt = now
-	rec.LocalPath = filepath.ToSlash(filepath.Join(vault.DocsDirName, vault.NodeFilename(rec.NodeID)))
+	rec.LocalPath = filepath.ToSlash(filepath.Join(vault.NodesDirName, vault.NodeFilename(rec.NodeID)))
 	if !rec.RemoteDeleted && len(remotePlaintext) > 0 {
-		filename := fmt.Sprintf("%s.remote.%s.kdoc.json", rec.NodeID, now.Format("20060102T150405.000000000Z"))
+		filename := fmt.Sprintf("%s.remote.%s.json", rec.NodeID, now.Format("20060102T150405.000000000Z"))
 		sealed, err := s.cipher.Encrypt(remotePlaintext)
 		if err != nil {
 			return Conflict{}, false, err
@@ -407,9 +407,9 @@ func IsConflictKindValid(kind string) bool {
 	}
 }
 
-// decorateConflict fills per-Document-Type tier classification and asset slots.
+// decorateConflict fills per-Document-Type tier classification and object slots.
 // It may return an adjusted ConflictKind (PDF annotations-only conflicts are
-// content conflicts even though the PDF blob/content_hash is unchanged).
+// content conflicts even though the PDF payload/content_hash is unchanged).
 func decorateConflict(rec *Conflict, local, remote *vault.Node, kind ConflictKind) ConflictKind {
 	node := local
 	if node == nil {
@@ -421,19 +421,19 @@ func decorateConflict(rec *Conflict, local, remote *vault.Node, kind ConflictKin
 	}
 	rec.DocType = string(docType)
 	if local != nil {
-		rec.LocalBlobAssetID = blobAssetID(local)
-		rec.LocalAnnotationsAssetID = local.AnnotationsAssetID
-		rec.LocalPreviewSVGAssetID = local.PreviewSVGAssetID
-		rec.LocalPreviewPNGAssetID = local.PreviewPNGAssetID
+		rec.LocalPayloadObjectID = payloadObjectID(local)
+		rec.LocalAnnotationsObjectID = local.SidecarObjectID(vault.SidecarAnnotations)
+		rec.LocalPreviewSVGObjectID = local.SidecarObjectID(vault.SidecarPreviewSVG)
+		rec.LocalPreviewPNGObjectID = local.SidecarObjectID(vault.SidecarPreviewPNG)
 	}
 	if remote != nil {
-		rec.RemoteBlobAssetID = blobAssetID(remote)
-		rec.RemoteAnnotationsAssetID = remote.AnnotationsAssetID
-		rec.RemotePreviewSVGAssetID = remote.PreviewSVGAssetID
-		rec.RemotePreviewPNGAssetID = remote.PreviewPNGAssetID
+		rec.RemotePayloadObjectID = payloadObjectID(remote)
+		rec.RemoteAnnotationsObjectID = remote.SidecarObjectID(vault.SidecarAnnotations)
+		rec.RemotePreviewSVGObjectID = remote.SidecarObjectID(vault.SidecarPreviewSVG)
+		rec.RemotePreviewPNGObjectID = remote.SidecarObjectID(vault.SidecarPreviewPNG)
 	}
-	rec.BlobConflict = local != nil && remote != nil && rec.LocalBlobAssetID != rec.RemoteBlobAssetID
-	annotationsDiffer := local != nil && remote != nil && rec.LocalAnnotationsAssetID != rec.RemoteAnnotationsAssetID
+	rec.PayloadConflict = local != nil && remote != nil && rec.LocalPayloadObjectID != rec.RemotePayloadObjectID
+	annotationsDiffer := local != nil && remote != nil && rec.LocalAnnotationsObjectID != rec.RemoteAnnotationsObjectID
 	switch docType {
 	case vault.DocTypeKDoc:
 		rec.Tier = ConflictTierKDoc
@@ -447,8 +447,11 @@ func decorateConflict(rec *Conflict, local, remote *vault.Node, kind ConflictKin
 		} else {
 			rec.Tier = ConflictTierFileMetadata
 		}
+	default:
+		// Unknown doc_type falls back to generic choose-one / fork-copy conflict handling.
+		rec.Tier = ConflictTierFileMetadata
 	}
-	if !rec.RemoteDeleted && docType == vault.DocTypeFile && annotationsDiffer && !rec.BlobConflict && (isPDFNode(local) || isPDFNode(remote)) {
+	if !rec.RemoteDeleted && docType == vault.DocTypeFile && annotationsDiffer && !rec.PayloadConflict && (isPDFNode(local) || isPDFNode(remote)) {
 		rec.AnnotationsOnly = true
 		rec.Tier = ConflictTierPDFAnnotations
 		kind = ConflictContent
@@ -456,20 +459,20 @@ func decorateConflict(rec *Conflict, local, remote *vault.Node, kind ConflictKin
 	return kind
 }
 
-func blobAssetID(node *vault.Node) string {
-	if node == nil || node.Blob == nil {
+func payloadObjectID(node *vault.Node) string {
+	if node == nil || node.Payload == nil {
 		return ""
 	}
-	return node.Blob.AssetID
+	return node.Payload.ObjectID
 }
 
 func isPDFNode(node *vault.Node) bool {
-	if node == nil || node.Blob == nil {
+	if node == nil || node.Payload == nil {
 		return false
 	}
-	mime := strings.ToLower(strings.TrimSpace(node.Blob.MimeType))
+	mime := strings.ToLower(strings.TrimSpace(node.Payload.MimeType))
 	if mime == "application/pdf" {
 		return true
 	}
-	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(node.Blob.Filename)), ".pdf")
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(node.Payload.Filename)), ".pdf")
 }
