@@ -10,28 +10,37 @@ import (
 	"time"
 )
 
-// CreateNodeInput describes a new folder or document node.
-// For NodeKindDocument with DocType == "" or DocTypeKDoc, a nil Kdoc creates
-// a minimal valid empty KDoc V1 document. Non-KDoc document types require Blob
-// and must leave Kdoc nil.
+// CreateNodeInput describes a new folder or document node using the
+// format-agnostic v3 envelope.
+// For NodeKindDocument with DocType == "" or DocTypeKDoc, a nil Payload stores
+// a minimal valid empty KDoc V1 canonical JSON object in objects/. All other
+// document types (including unknown custom doc_type) require Payload.
 type CreateNodeInput struct {
 	// ID optionally supplies a pre-allocated node ID (used by multi-node
 	// imports that must remap cross-document links before writing files).
-	ID                 string
-	Kind               NodeKind
-	DocType            DocType
-	Title              string
-	ParentID           *string
-	SortOrder          *int64
-	Tags               []string
-	Kdoc               map[string]any
-	Blob               *NodeBlob
-	PreviewSVGAssetID  string
-	PreviewPNGAssetID  string
-	WidthPx            int
-	HeightPx           int
-	AnnotationsAssetID string
-	EmbeddedDrawings   map[string]EmbeddedDrawing
+	ID        string
+	Kind      NodeKind
+	DocType   DocType
+	Title     string
+	ParentID  *string
+	SortOrder *int64
+	Tags      []string
+	Payload   *ObjectRef
+	Sidecars  map[string]ObjectRef
+	Meta      map[string]any
+}
+
+// CreateKDocNodeInput describes a KDoc document node with an inline map body
+// that CreateKDocNode canonicalizes and externalizes to objects/.
+type CreateKDocNodeInput struct {
+	ID        string
+	Title     string
+	ParentID  *string
+	SortOrder *int64
+	Tags      []string
+	Kdoc      map[string]any
+	Sidecars  map[string]ObjectRef
+	Meta      map[string]any
 }
 
 // ListFilter selects nodes for ListNodes.
@@ -43,6 +52,33 @@ type ListFilter struct {
 	OnlyDeleted    bool
 }
 
+// CreateKDocNode validates, canonicalizes, and stores body in objects/, then
+// creates a DocTypeKDoc node envelope referencing it via payload.
+func (v *Vault) CreateKDocNode(ctx context.Context, in CreateKDocNodeInput) (*Node, error) {
+	if v == nil {
+		return nil, errors.New("vault: nil vault")
+	}
+	if strings.TrimSpace(in.Title) == "" {
+		return nil, ErrInvalidTitle
+	}
+	ref, err := v.StoreKDocPayload(ctx, in.Kdoc)
+	if err != nil {
+		return nil, err
+	}
+	return v.CreateNode(ctx, CreateNodeInput{
+		ID:        in.ID,
+		Kind:      NodeKindDocument,
+		DocType:   DocTypeKDoc,
+		Title:     in.Title,
+		ParentID:  in.ParentID,
+		SortOrder: in.SortOrder,
+		Tags:      in.Tags,
+		Payload:   ref,
+		Sidecars:  in.Sidecars,
+		Meta:      in.Meta,
+	})
+}
+
 // CreateNode creates a folder or document node under an optional parent.
 // Both folders and documents may be parents (Page-as-Folder).
 func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, error) {
@@ -52,6 +88,24 @@ func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, erro
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		return nil, ErrInvalidTitle
+	}
+
+	docType := in.DocType
+	payload := in.Payload
+	if in.Kind == NodeKindDocument {
+		if docType == "" {
+			docType = DocTypeKDoc
+		}
+		if !docType.Valid() {
+			return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, docType)
+		}
+		if docType == DocTypeKDoc && payload == nil {
+			var err error
+			payload, err = v.StoreKDocPayload(ctx, EmptyDocument())
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	v.mu.Lock()
@@ -94,39 +148,23 @@ func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, erro
 		}
 	}
 
-	docType := in.DocType
-	kdoc := in.Kdoc
-	if in.Kind == NodeKindDocument {
-		if docType == "" {
-			docType = DocTypeKDoc
-		}
-		if docType == DocTypeKDoc && kdoc == nil {
-			kdoc = EmptyDocument()
-		}
-	}
-
 	tags := make([]string, 0, len(in.Tags))
 	tags = append(tags, in.Tags...)
 
 	node := &Node{
-		ID:                 id,
-		Kind:               in.Kind,
-		DocType:            docType,
-		Title:              title,
-		ParentID:           parentID,
-		SortOrder:          0,
-		Tags:               tags,
-		Rev:                1,
-		CreatedAt:          now,
-		UpdatedAt:          now,
-		Kdoc:               kdoc,
-		Blob:               in.Blob,
-		PreviewSVGAssetID:  in.PreviewSVGAssetID,
-		PreviewPNGAssetID:  in.PreviewPNGAssetID,
-		WidthPx:            in.WidthPx,
-		HeightPx:           in.HeightPx,
-		AnnotationsAssetID: in.AnnotationsAssetID,
-		EmbeddedDrawings:   in.EmbeddedDrawings,
+		ID:        id,
+		Kind:      in.Kind,
+		DocType:   docType,
+		Title:     title,
+		ParentID:  parentID,
+		SortOrder: 0,
+		Tags:      tags,
+		Rev:       1,
+		CreatedAt: now,
+		UpdatedAt: now,
+		Payload:   payload,
+		Sidecars:  in.Sidecars,
+		Meta:      in.Meta,
 	}
 	if err := normalizeNodePayload(node); err != nil {
 		return nil, err
@@ -143,7 +181,7 @@ func (v *Vault) CreateNode(ctx context.Context, in CreateNodeInput) (*Node, erro
 		sortOrder = next
 	}
 	node.SortOrder = sortOrder
-	v.attachAssetReader(node)
+	v.attachObjectReader(node)
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}
@@ -385,7 +423,6 @@ func (v *Vault) MoveNode(ctx context.Context, id string, newParentID *string) (*
 			}
 			next, err := v.readNodeFileLocked(*cur.ParentID)
 			if err != nil {
-				// Missing/corrupt ancestor breaks the chain; moving is safe as long as node wasn't found.
 				break
 			}
 			cur = next
@@ -405,18 +442,43 @@ func (v *Vault) MoveNode(ctx context.Context, id string, newParentID *string) (*
 	return node, nil
 }
 
-// UpdateDocument replaces a document's KDoc body after formal schema validation.
+// UpdateDocument replaces a KDoc document's externalized payload after formal
+// schema validation and canonical JSON serialization.
 func (v *Vault) UpdateDocument(ctx context.Context, id string, kdoc map[string]any) (*Node, error) {
+	pre, err := v.GetNode(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if pre.IsDeleted() {
+		return nil, ErrNodeDeleted
+	}
+	if pre.Kind != NodeKindDocument {
+		return nil, ErrNotDocument
+	}
+	if pre.EffectiveDocType() != DocTypeKDoc {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, pre.EffectiveDocType())
+	}
+	ref, err := v.StoreKDocPayload(ctx, kdoc)
+	if err != nil {
+		return nil, err
+	}
+
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	node, err := v.loadActiveNodeLocked(id)
 	if err != nil {
 		return nil, err
 	}
-	if err := applyKDocUpdate(node, kdoc); err != nil {
-		return nil, err
+	if node.Kind != NodeKindDocument {
+		return nil, ErrNotDocument
 	}
+	if node.EffectiveDocType() != DocTypeKDoc {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
+	}
+	node.Payload = ref
+	node.ContentHash = ObjectContentHash(ref.ObjectID)
 	bumpNode(node, v.now())
+	v.attachObjectReader(node)
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}

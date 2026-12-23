@@ -60,9 +60,9 @@ func ContentHash(kdoc map[string]any) (string, error) {
 	return "sha256:" + SumSHA256Hex(canonical), nil
 }
 
-// BlobContentHash returns "sha256:<lowercase-hex>" for a content-addressed blob asset ID.
-func BlobContentHash(assetID string) string {
-	trimmed := strings.ToLower(strings.TrimSpace(assetID))
+// ObjectContentHash returns "sha256:<lowercase-hex>" for a content-addressed object ID.
+func ObjectContentHash(objectID string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(objectID))
 	if trimmed == "" {
 		return ""
 	}

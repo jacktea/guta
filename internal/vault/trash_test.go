@@ -53,10 +53,10 @@ func TestCascadeSoftDeleteAndTrashListing(t *testing.T) {
 	// X (unrelated root)
 	A := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "A"})
 	B := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "B", ParentID: &A.ID})
-	C := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "C", ParentID: &B.ID, Kdoc: sampleKDoc("c")})
-	D := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "D", ParentID: &A.ID, Kdoc: sampleKDoc("d")})
+	C := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "C", ParentID: &B.ID, Kdoc: sampleKDoc("c")})
+	D := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "D", ParentID: &A.ID, Kdoc: sampleKDoc("d")})
 	E := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "E", ParentID: &A.ID})
-	F := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "F", ParentID: &E.ID, Kdoc: sampleKDoc("f")})
+	F := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "F", ParentID: &E.ID, Kdoc: sampleKDoc("f")})
 	X := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "X"})
 
 	t0 := clock.Now()
@@ -103,7 +103,7 @@ func TestCascadeSoftDeleteAndTrashListing(t *testing.T) {
 		}
 		assertSyncMatchesDisk(t, v, id)
 		// Soft delete keeps the file on disk.
-		if _, err := os.Stat(filepath.Join(v.Root(), "docs", id+".kdoc.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(v.Root(), "nodes", id+".json")); err != nil {
 			t.Fatalf("soft-deleted node %s file missing: %v", id, err)
 		}
 	}
@@ -182,8 +182,8 @@ func TestRestoreStrategiesWhenParentIsDeleted(t *testing.T) {
 
 	A := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "A"})
 	B := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "B", ParentID: &A.ID})
-	C := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "C", ParentID: &B.ID, Kdoc: sampleKDoc("c")})
-	D := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "D", ParentID: &A.ID, Kdoc: sampleKDoc("d")})
+	C := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "C", ParentID: &B.ID, Kdoc: sampleKDoc("c")})
+	D := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "D", ParentID: &A.ID, Kdoc: sampleKDoc("d")})
 
 	if _, err := v.DeleteNode(ctx, A.ID); err != nil {
 		t.Fatalf("DeleteNode(A): %v", err)
@@ -284,7 +284,7 @@ func TestRestoreStrategiesWhenParentIsDeleted(t *testing.T) {
 
 	// When the original parent is active, restore keeps the node in place even with Root strategy.
 	P := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "P"})
-	Q := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "Q", ParentID: &P.ID, Kdoc: sampleKDoc("q")})
+	Q := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "Q", ParentID: &P.ID, Kdoc: sampleKDoc("q")})
 	if _, err := v.DeleteNode(ctx, Q.ID); err != nil {
 		t.Fatalf("DeleteNode(Q): %v", err)
 	}
@@ -304,17 +304,17 @@ func TestEmptyTrashPhysicallyDeletesNodesAndSyncState(t *testing.T) {
 
 	A := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "A"})
 	B := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "B", ParentID: &A.ID})
-	C := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "C", ParentID: &B.ID, Kdoc: sampleKDoc("c")})
-	D := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "D", Kdoc: sampleKDoc("d")})
+	C := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "C", ParentID: &B.ID, Kdoc: sampleKDoc("c")})
+	D := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "D", Kdoc: sampleKDoc("d")})
 	E := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "Active"})
 
-	// Create an unrelated asset to ensure trash purge never touches assets/.
-	assetPath := filepath.Join(v.AssetsDir(), "ab", "asset.bin")
-	if err := os.MkdirAll(filepath.Dir(assetPath), 0o755); err != nil {
-		t.Fatalf("mkdir assets: %v", err)
+	// Create an unrelated object to ensure trash purge never touches objects/.
+	objectPath := filepath.Join(v.ObjectsDir(), "ab", "object.bin")
+	if err := os.MkdirAll(filepath.Dir(objectPath), 0o755); err != nil {
+		t.Fatalf("mkdir objects: %v", err)
 	}
-	if err := os.WriteFile(assetPath, []byte("asset-data"), 0o644); err != nil {
-		t.Fatalf("write asset: %v", err)
+	if err := os.WriteFile(objectPath, []byte("object-data"), 0o644); err != nil {
+		t.Fatalf("write object: %v", err)
 	}
 
 	if _, err := v.DeleteNode(ctx, A.ID); err != nil {
@@ -333,7 +333,7 @@ func TestEmptyTrashPhysicallyDeletesNodesAndSyncState(t *testing.T) {
 		t.Fatalf("EmptyTrash result = %+v, want ids %v", res, want)
 	}
 	for _, id := range want {
-		if _, err := os.Stat(filepath.Join(v.Root(), "docs", id+".kdoc.json")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(v.Root(), "nodes", id+".json")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("purged node %s file still exists (err=%v)", id, err)
 		}
 		if _, found, err := v.SyncState().Get(ctx, id); err != nil || found {
@@ -350,16 +350,16 @@ func TestEmptyTrashPhysicallyDeletesNodesAndSyncState(t *testing.T) {
 	if _, found, err := v.SyncState().Get(ctx, E.ID); err != nil || !found {
 		t.Fatalf("active node E sync state missing: found=%v err=%v", found, err)
 	}
-	entries, err := os.ReadDir(v.DocsDir())
+	entries, err := os.ReadDir(v.NodesDir())
 	if err != nil {
-		t.Fatalf("read docs: %v", err)
+		t.Fatalf("read nodes: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Name() != E.ID+".kdoc.json" {
-		t.Fatalf("docs dir after purge = %v, want only E", entries)
+	if len(entries) != 1 || entries[0].Name() != E.ID+".json" {
+		t.Fatalf("nodes dir after purge = %v, want only E", entries)
 	}
-	// Asset untouched.
-	if _, err := os.Stat(assetPath); err != nil {
-		t.Fatalf("asset removed by EmptyTrash: %v", err)
+	// Object untouched.
+	if _, err := os.Stat(objectPath); err != nil {
+		t.Fatalf("object removed by EmptyTrash: %v", err)
 	}
 	trash, err := v.ListTrash(ctx)
 	if err != nil || len(trash) != 0 {
@@ -385,7 +385,7 @@ func TestPurgeExpiredTrashUsesRetentionAndClock(t *testing.T) {
 	}
 
 	clock.Advance(10 * 24 * time.Hour)
-	C := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "C", Kdoc: sampleKDoc("c")})
+	C := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "C", Kdoc: sampleKDoc("c")})
 	if _, err := v.DeleteNode(ctx, C.ID); err != nil {
 		t.Fatalf("DeleteNode(C): %v", err)
 	}
@@ -409,7 +409,7 @@ func TestPurgeExpiredTrashUsesRetentionAndClock(t *testing.T) {
 	if res.Count != 1 || len(res.PurgedIDs) != 1 || res.PurgedIDs[0] != A.ID {
 		t.Fatalf("PurgeExpiredTrash(30d) = %+v, want only A", res)
 	}
-	if _, err := os.Stat(filepath.Join(v.Root(), "docs", A.ID+".kdoc.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(v.Root(), "nodes", A.ID+".json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expired A file still present (err=%v)", err)
 	}
 	if _, err := v.GetNode(ctx, C.ID); err != nil {

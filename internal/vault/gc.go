@@ -15,39 +15,38 @@ import (
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
-// LocalAssetSnapshot describes one local asset file discovered by ScanAssetReferences.
-type LocalAssetSnapshot struct {
+// LocalObjectSnapshot describes one local object file discovered by ScanObjectReferences.
+type LocalObjectSnapshot struct {
 	SHA256    string
 	Extension string
 	RelPath   string
-	// CreatedAt comes from the local asset index (or file mtime fallback).
+	// CreatedAt comes from the local object index (or file mtime fallback).
 	CreatedAt time.Time
 }
 
-// AssetReferenceScan is the local full-vault reference snapshot used by manual
-// asset GC. Unsafe=true means at least one proposal/conflict file could not be
-// verified, so callers must not delete any unreferenced asset.
-type AssetReferenceScan struct {
+// ObjectReferenceScan is the local full-vault reference snapshot used by manual
+// object GC. Unsafe=true means at least one proposal/conflict file could not be
+// verified, so callers must not delete any unreferenced object.
+type ObjectReferenceScan struct {
 	Referenced   map[string]bool
-	Local        []LocalAssetSnapshot
+	Local        []LocalObjectSnapshot
 	Unsafe       bool
 	Warnings     []string
 	SafetyWindow time.Duration
 }
 
-var assetHexTokenPattern = regexp.MustCompile(`(?i)[0-9a-f]{64}`)
+var objectHexTokenPattern = regexp.MustCompile(`(?i)[0-9a-f]{64}`)
 
-// ScanAssetReferences scans all non-deleted and soft-deleted documents, all
+// ScanObjectReferences scans all non-deleted and soft-deleted documents, all
 // staged conflict copies under .vault/conflicts and all pending proposal files
-// under .vault/proposals for asset references. It also enumerates local asset
+// under .vault/proposals for object references. It also enumerates local object
 // files on disk. The scan is conservative: unknown/unparseable proposal or
 // conflict files mark Unsafe and prevent deletion.
-func (v *Vault) ScanAssetReferences(ctx context.Context) (AssetReferenceScan, error) {
-	scan := AssetReferenceScan{
+func (v *Vault) ScanObjectReferences(ctx context.Context) (ObjectReferenceScan, error) {
+	scan := ObjectReferenceScan{
 		Referenced:   make(map[string]bool),
-		SafetyWindow: v.AssetGCSafetyWindow(),
+		SafetyWindow: v.ObjectGCSafetyWindow(),
 	}
-	_ = ctx
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 
@@ -60,10 +59,10 @@ func (v *Vault) ScanAssetReferences(ctx context.Context) (AssetReferenceScan, er
 		if n == nil {
 			continue
 		}
-		// Unified reference contract: KDoc body, Blob, previews, annotations
-		// sidecar, embedded drawings, and native Markdown asset links.
-		for _, assetID := range n.ReferencedAssetIDs() {
-			if sha, nerr := NormalizeAssetSHA256(assetID); nerr == nil {
+		// Unified reference contract: payload, sidecars, and inline references
+		// inside KDoc/Markdown payloads.
+		for _, objectID := range n.ReferencedObjectIDs() {
+			if sha, nerr := NormalizeObjectSHA256(objectID); nerr == nil {
 				scan.Referenced[sha] = true
 			}
 		}
@@ -75,22 +74,22 @@ func (v *Vault) ScanAssetReferences(ctx context.Context) (AssetReferenceScan, er
 		return scan, err
 	}
 
-	// 3. Pending proposal files (ticket 08 contract; scan recursively and be safe).
+	// 3. Pending proposal files (scan recursively and be safe).
 	proposalDir := filepath.Join(v.RuntimeDir(), "proposals")
 	if err := v.scanReferenceDirLocked(proposalDir, "proposal", &scan); err != nil {
 		return scan, err
 	}
 
-	// 4. Local asset index + actual files on disk.
-	records, err := v.index.ListAssets(ctx)
+	// 4. Local object index + actual files on disk.
+	records, err := v.index.ListObjects(ctx)
 	if err != nil {
 		return scan, err
 	}
-	bySHA := make(map[string]AssetRecord, len(records))
+	bySHA := make(map[string]ObjectRecord, len(records))
 	for _, rec := range records {
 		bySHA[rec.SHA256] = rec
 	}
-	walkErr := filepath.WalkDir(v.AssetsDir(), func(path string, d os.DirEntry, werr error) error {
+	walkErr := filepath.WalkDir(v.ObjectsDir(), func(path string, d os.DirEntry, werr error) error {
 		if werr != nil {
 			if errors.Is(werr, os.ErrNotExist) {
 				return nil
@@ -100,11 +99,11 @@ func (v *Vault) ScanAssetReferences(ctx context.Context) (AssetReferenceScan, er
 		if d.IsDir() {
 			return nil
 		}
-		sha, ok := assetSHAFromFilename(d.Name())
+		sha, ok := objectSHAFromFilename(d.Name())
 		if !ok {
 			return nil
 		}
-		rel, rerr := filepath.Rel(v.AssetsDir(), path)
+		rel, rerr := filepath.Rel(v.ObjectsDir(), path)
 		if rerr != nil {
 			return rerr
 		}
@@ -126,16 +125,16 @@ func (v *Vault) ScanAssetReferences(ctx context.Context) (AssetReferenceScan, er
 				ext = rec.Extension
 			}
 		}
-		scan.Local = append(scan.Local, LocalAssetSnapshot{
+		scan.Local = append(scan.Local, LocalObjectSnapshot{
 			SHA256:    sha,
 			Extension: ext,
-			RelPath:   filepath.ToSlash(filepath.Join(AssetsDirName, filepath.ToSlash(rel))),
+			RelPath:   filepath.ToSlash(filepath.Join(ObjectsDirName, filepath.ToSlash(rel))),
 			CreatedAt: created,
 		})
 		return nil
 	})
 	if walkErr != nil {
-		return scan, fmt.Errorf("vault: scan local assets: %w", walkErr)
+		return scan, fmt.Errorf("vault: scan local objects: %w", walkErr)
 	}
 	sort.Slice(scan.Local, func(i, j int) bool { return scan.Local[i].SHA256 < scan.Local[j].SHA256 })
 	if len(scan.Warnings) > 0 {
@@ -144,19 +143,19 @@ func (v *Vault) ScanAssetReferences(ctx context.Context) (AssetReferenceScan, er
 	return scan, nil
 }
 
-func assetSHAFromFilename(name string) (string, bool) {
+func objectSHAFromFilename(name string) (string, bool) {
 	idx := strings.LastIndex(name, ".")
 	if idx <= 0 || idx == len(name)-1 {
 		return "", false
 	}
 	sha := strings.ToLower(name[:idx])
-	if _, err := NormalizeAssetSHA256(sha); err != nil {
+	if _, err := NormalizeObjectSHA256(sha); err != nil {
 		return "", false
 	}
 	return sha, true
 }
 
-func (v *Vault) scanReferenceDirLocked(dir, label string, scan *AssetReferenceScan) error {
+func (v *Vault) scanReferenceDirLocked(dir, label string, scan *ObjectReferenceScan) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -179,7 +178,7 @@ func (v *Vault) scanReferenceDirLocked(dir, label string, scan *AssetReferenceSc
 	return nil
 }
 
-func (v *Vault) scanReferenceDirRecursiveLocked(dir, label, prefix string, scan *AssetReferenceScan) error {
+func (v *Vault) scanReferenceDirRecursiveLocked(dir, label, prefix string, scan *ObjectReferenceScan) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -200,7 +199,7 @@ func (v *Vault) scanReferenceDirRecursiveLocked(dir, label, prefix string, scan 
 	return nil
 }
 
-func (v *Vault) scanReferenceFileLocked(full, label, name string, scan *AssetReferenceScan) error {
+func (v *Vault) scanReferenceFileLocked(full, label, name string, scan *ObjectReferenceScan) error {
 	raw, err := os.ReadFile(full)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -221,40 +220,39 @@ func (v *Vault) scanReferenceFileLocked(full, label, name string, scan *AssetRef
 		// verified; still collect any obvious hex tokens and block deletion.
 		scan.Unsafe = true
 		scan.Warnings = append(scan.Warnings, fmt.Sprintf("unverified %s file %s", label, name))
-		collectAssetTokensFromText(string(plain), scan.Referenced)
+		collectObjectTokensFromText(string(plain), scan.Referenced)
 		return nil
 	}
-	collectAssetIDsFromJSON(parsed, scan.Referenced)
+	collectObjectIDsFromJSON(parsed, scan.Referenced)
 	return nil
 }
 
-func collectAssetIDsFromJSON(value any, out map[string]bool) {
+func collectObjectIDsFromJSON(value any, out map[string]bool) {
 	switch t := value.(type) {
 	case map[string]any:
 		if schema, _ := t["schema"].(string); schema == "kdoc" {
-			// Best-effort structured inspection; recursive scan below covers the rest.
 			kdoc.NormalizeArrays(t)
-			for _, assetID := range kdoc.ExtractIndex(t).AssetIDs {
-				if sha, err := NormalizeAssetSHA256(assetID); err == nil {
+			for _, id := range kdoc.ExtractIndex(t).AssetIDs {
+				if sha, err := NormalizeObjectSHA256(id); err == nil {
 					out[sha] = true
 				}
 			}
 		}
 		for _, v := range t {
-			collectAssetIDsFromJSON(v, out)
+			collectObjectIDsFromJSON(v, out)
 		}
 	case []any:
 		for _, v := range t {
-			collectAssetIDsFromJSON(v, out)
+			collectObjectIDsFromJSON(v, out)
 		}
 	case string:
-		collectAssetTokensFromText(t, out)
+		collectObjectTokensFromText(t, out)
 	}
 }
 
-func collectAssetTokensFromText(text string, out map[string]bool) {
-	for _, match := range assetHexTokenPattern.FindAllString(text, -1) {
-		if sha, err := NormalizeAssetSHA256(match); err == nil {
+func collectObjectTokensFromText(text string, out map[string]bool) {
+	for _, match := range objectHexTokenPattern.FindAllString(text, -1) {
+		if sha, err := NormalizeObjectSHA256(match); err == nil {
 			out[sha] = true
 		}
 	}

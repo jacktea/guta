@@ -20,7 +20,7 @@ type ExtractedContent struct {
 	Blocks      []kdoc.ExtractedBlock
 	Headings    []kdoc.HeadingItem
 	DocLinks    []kdoc.DocumentLinkRef
-	AssetIDs    []string
+	ObjectIDs   []string
 	DrawingRefs []kdoc.DrawingRef
 	PlainText   string
 	Warnings    []string
@@ -35,16 +35,16 @@ type ExtractedContent struct {
 	ExtractionComplete bool
 }
 
-// ContentExtractionInput supplies one node snapshot and lock-free asset readers
+// ContentExtractionInput supplies one node snapshot and lock-free object readers
 // to a ContentExtractor. Extractors must honor ctx cancellation.
 type ContentExtractionInput struct {
 	Node             *Node
-	ReadAsset        func(ctx context.Context, assetID string) ([]byte, error)
-	ReadBlob         func(ctx context.Context) ([]byte, error)
+	ReadObject       func(ctx context.Context, objectID string) ([]byte, error)
+	ReadPayload      func(ctx context.Context) ([]byte, error)
 	PDFPageExtractor PDFPageExtractor
-	// AssetAvailable is false when the node's primary blob is remote-only
-	// (Lazy Asset Fetch deferred) and must not trigger implicit downloads.
-	AssetAvailable bool
+	// ObjectAvailable is false when the node's primary payload is remote-only
+	// (Lazy Object Fetch deferred) and must not trigger implicit downloads.
+	ObjectAvailable bool
 }
 
 // Convenience aliases so extractor implementations outside package vault can
@@ -54,7 +54,7 @@ type ExtractedHeading = kdoc.HeadingItem
 type ExtractedDocumentLink = kdoc.DocumentLinkRef
 type ExtractedDrawingRef = kdoc.DrawingRef
 
-// ContentExtractor extracts searchable shards, links, and asset references for
+// ContentExtractor extracts searchable shards, links, and object references for
 // a node. The registry holds one pluggable extractor per Document Type.
 type ContentExtractor interface {
 	Extract(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error)
@@ -142,23 +142,35 @@ func extractBuiltInFileContent(ctx context.Context, input ContentExtractionInput
 
 func extractKDocContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
 	node := input.Node
-	if node == nil || node.Kdoc == nil {
+	if node == nil || node.Payload == nil || input.ReadPayload == nil {
+		return ExtractedContent{}, nil
+	}
+	raw, err := input.ReadPayload(ctx)
+	if err != nil {
+		return ExtractedContent{}, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return ExtractedContent{}, fmt.Errorf("%w: parse kdoc payload: %v", ErrInvalidDocument, err)
+	}
+	if doc == nil {
 		return ExtractedContent{}, nil
 	}
 	opts := kdoc.ExtractOptions{}
-	if len(node.EmbeddedDrawings) > 0 && input.ReadAsset != nil {
-		texts := make(map[string]string, len(node.EmbeddedDrawings))
-		for key, entry := range node.EmbeddedDrawings {
+	embedded := ExtractEmbeddedDrawingRefs(node.Sidecars)
+	if len(embedded) > 0 && input.ReadObject != nil {
+		texts := make(map[string]string, len(embedded))
+		for key, entry := range embedded {
 			drawingID, versionText, ok := strings.Cut(key, "#")
-			if !ok || drawingID == "" || entry.SchemaAssetID == "" {
+			if !ok || drawingID == "" || entry.SchemaObjectID == "" {
 				continue
 			}
-			raw, err := input.ReadAsset(ctx, entry.SchemaAssetID)
+			drwRaw, err := input.ReadObject(ctx, entry.SchemaObjectID)
 			if err != nil {
 				continue
 			}
 			var schema map[string]any
-			if json.Unmarshal(raw, &schema) != nil {
+			if json.Unmarshal(drwRaw, &schema) != nil {
 				continue
 			}
 			text := strings.TrimSpace(transfer.ExtractDrawingText(schema))
@@ -170,12 +182,12 @@ func extractKDocContent(ctx context.Context, input ContentExtractionInput) (Extr
 			opts.DrawingTexts = texts
 		}
 	}
-	idx := kdoc.ExtractIndexWithOptions(node.Kdoc, opts)
+	idx := kdoc.ExtractIndexWithOptions(doc, opts)
 	return ExtractedContent{
 		Blocks:      idx.Blocks,
 		Headings:    idx.Headings,
 		DocLinks:    idx.DocLinks,
-		AssetIDs:    idx.AssetIDs,
+		ObjectIDs:   idx.AssetIDs,
 		DrawingRefs: idx.DrawingRefs,
 		PlainText:   idx.PlainText,
 	}, nil
@@ -185,7 +197,7 @@ func extractMarkdownContent(ctx context.Context, input ContentExtractionInput) (
 	if input.Node == nil {
 		return ExtractedContent{}, nil
 	}
-	data, err := input.ReadBlob(ctx)
+	data, err := input.ReadPayload(ctx)
 	if err != nil {
 		return ExtractedContent{}, err
 	}
@@ -217,7 +229,7 @@ func extractMarkdownContent(ctx context.Context, input ContentExtractionInput) (
 	}
 	out.PlainText = plain.String()
 	out.DocLinks = ExtractMarkdownDocumentLinks(data, sections)
-	out.AssetIDs = ExtractMarkdownAssetIDs(data)
+	out.ObjectIDs = ExtractMarkdownObjectIDs(data)
 	return out, nil
 }
 
@@ -225,7 +237,7 @@ func extractDrawingContent(ctx context.Context, input ContentExtractionInput) (E
 	if input.Node == nil {
 		return ExtractedContent{}, nil
 	}
-	data, err := input.ReadBlob(ctx)
+	data, err := input.ReadPayload(ctx)
 	if err != nil {
 		return ExtractedContent{}, err
 	}
@@ -248,11 +260,11 @@ func extractDrawingContent(ctx context.Context, input ContentExtractionInput) (E
 
 func extractPlainFileContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
 	node := input.Node
-	if node == nil || node.Blob == nil {
+	if node == nil || node.Payload == nil {
 		return ExtractedContent{}, nil
 	}
-	mime := strings.ToLower(strings.TrimSpace(node.Blob.MimeType))
-	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Blob.Filename), "."))
+	mime := strings.ToLower(strings.TrimSpace(node.Payload.MimeType))
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Payload.Filename), "."))
 	textLike := strings.HasPrefix(mime, "text/") ||
 		mime == "application/json" ||
 		mime == "application/xml" ||
@@ -261,7 +273,7 @@ func extractPlainFileContent(ctx context.Context, input ContentExtractionInput) 
 	if !textLike {
 		return ExtractedContent{}, nil
 	}
-	data, err := input.ReadBlob(ctx)
+	data, err := input.ReadPayload(ctx)
 	if err != nil {
 		return ExtractedContent{}, err
 	}

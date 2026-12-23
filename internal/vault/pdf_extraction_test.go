@@ -12,22 +12,28 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
-func storePDFNode(t *testing.T, v *vault.Vault, title, filename string, tags []string, annotationsAssetID string) (*vault.Node, []byte) {
+func storePDFNode(t *testing.T, v *vault.Vault, title, filename string, tags []string, annotationsObjectID string) (*vault.Node, []byte) {
 	t.Helper()
 	ctx := context.Background()
 	body := []byte("%PDF-1.4\nfake pdf payload " + title + "\n%%EOF\n")
-	rec, err := v.StoreBlobAsset(ctx, filename, "application/pdf", body)
+	rec, err := v.StoreBlobObject(ctx, filename, "application/pdf", body)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(pdf): %v", err)
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
+	}
+	var sidecars map[string]vault.ObjectRef
+	if annotationsObjectID != "" {
+		sidecars = map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {ObjectID: annotationsObjectID, MimeType: "application/json"},
+		}
 	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:               vault.NodeKindDocument,
-		DocType:            vault.DocTypeFile,
-		Title:              title,
-		Tags:               tags,
-		AnnotationsAssetID: annotationsAssetID,
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Kind:     vault.NodeKindDocument,
+		DocType:  vault.DocTypeFile,
+		Title:    title,
+		Tags:     tags,
+		Sidecars: sidecars,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: filename,
 			MimeType: "application/pdf",
 			ByteSize: rec.ByteSize,
@@ -65,7 +71,7 @@ func TestPDFPageExtractionIndexesChinesePagesAndPartialReads(t *testing.T) {
 	reqMu.Lock()
 	got := gotReq
 	reqMu.Unlock()
-	if got.DocID != node.ID || got.AssetID != node.Blob.AssetID || got.Filename != "中文样本.pdf" {
+	if got.DocID != node.ID || got.ObjectID != node.Payload.ObjectID || got.Filename != "中文样本.pdf" {
 		t.Fatalf("extraction request = %+v", got)
 	}
 	meta, err := v.DocumentExtractionMeta(ctx, node.ID)
@@ -201,9 +207,9 @@ func TestPDFAnnotationCommentsIndexedAndIncrementallyRefreshed(t *testing.T) {
     }
   ]
 }`)
-	annRec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", annData)
+	annRec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", annData)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(annotations): %v", err)
+		t.Fatalf("StoreBlobObject(annotations): %v", err)
 	}
 	node, _ := storePDFNode(t, v, "带批注 PDF", "annotated.pdf", nil, annRec.SHA256)
 	if err := v.WaitIndexing(ctx); err != nil {
@@ -293,12 +299,16 @@ func TestPDFAnnotationCommentsIndexedAndIncrementallyRefreshed(t *testing.T) {
     }
   ]
 }`)
-	updatedRec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", updatedData)
+	updatedRec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", updatedData)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(updated annotations): %v", err)
+		t.Fatalf("StoreBlobObject(updated annotations): %v", err)
 	}
-	if _, err := v.UpdateBlobDocument(ctx, node.ID, vault.BlobDocumentUpdate{AnnotationsAssetID: updatedRec.SHA256}); err != nil {
-		t.Fatalf("UpdateBlobDocument: %v", err)
+	if _, err := v.UpdateObjectDocument(ctx, node.ID, vault.ObjectDocumentUpdate{
+		SetSidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {ObjectID: updatedRec.SHA256, MimeType: updatedRec.MediaType, ByteSize: updatedRec.ByteSize},
+		},
+	}); err != nil {
+		t.Fatalf("UpdateObjectDocument: %v", err)
 	}
 	if err := v.WaitIndexing(ctx); err != nil {
 		t.Fatalf("WaitIndexing(update): %v", err)
@@ -365,28 +375,28 @@ func TestPDFMalformedAnnotationsSidecarHandledGracefully(t *testing.T) {
 		{"missing-fields", `{"annotations":[{"metadata":"oops","commentThread":{"comments":"bad"}}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			annRec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(tc.raw))
+			annRec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(tc.raw))
 			if err != nil {
-				t.Fatalf("StoreBlobAsset: %v", err)
+				t.Fatalf("StoreBlobObject: %v", err)
 			}
 			node := mustCreate(t, v, vault.CreateNodeInput{
-				Kind:               vault.NodeKindDocument,
-				DocType:            vault.DocTypeFile,
-				Title:              "Malformed " + tc.name,
-				AnnotationsAssetID: annRec.SHA256,
-				Blob:               &vault.NodeBlob{AssetID: strings.Repeat("e", 64), Filename: "bad.pdf", MimeType: "application/pdf", ByteSize: 4},
+				Kind:    vault.NodeKindDocument,
+				DocType: vault.DocTypeFile,
+				Title:   "Malformed " + tc.name,
+				Sidecars: map[string]vault.ObjectRef{
+					vault.SidecarAnnotations: {ObjectID: annRec.SHA256, MimeType: "application/json"},
+				},
+				Payload: &vault.ObjectRef{ObjectID: strings.Repeat("e", 64), Filename: "bad.pdf", MimeType: "application/pdf", ByteSize: 4},
 			})
-			// Node's blob asset is missing locally; use a real stored blob instead
-			// so page extraction runs and malformed annotations still degrade cleanly.
 			body := []byte("%PDF-1.4\nbody " + tc.name + "\n")
-			pdfRec, err := v.StoreBlobAsset(ctx, "bad.pdf", "application/pdf", body)
+			pdfRec, err := v.StoreBlobObject(ctx, "bad.pdf", "application/pdf", body)
 			if err != nil {
-				t.Fatalf("StoreBlobAsset(pdf): %v", err)
+				t.Fatalf("StoreBlobObject(pdf): %v", err)
 			}
-			if _, err := v.UpdateBlobDocument(ctx, node.ID, vault.BlobDocumentUpdate{
-				Blob: &vault.NodeBlob{AssetID: pdfRec.SHA256, Filename: "bad.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
+			if _, err := v.UpdateObjectDocument(ctx, node.ID, vault.ObjectDocumentUpdate{
+				Payload: &vault.ObjectRef{ObjectID: pdfRec.SHA256, Filename: "bad.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
 			}); err != nil {
-				t.Fatalf("UpdateBlobDocument(blob): %v", err)
+				t.Fatalf("UpdateObjectDocument(payload): %v", err)
 			}
 			if err := v.WaitIndexing(ctx); err != nil {
 				t.Fatalf("WaitIndexing: %v", err)
@@ -426,8 +436,8 @@ func TestPDFLazyAssetFetchDefersExtractionUntilLocalAssetAvailable(t *testing.T)
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Remote PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  sha,
+		Payload: &vault.ObjectRef{
+			ObjectID: sha,
 			Filename: "remote.pdf",
 			MimeType: "application/pdf",
 			ByteSize: int64(len(body)),
@@ -439,8 +449,8 @@ func TestPDFLazyAssetFetchDefersExtractionUntilLocalAssetAvailable(t *testing.T)
 	if got := calls.Load(); got != 0 {
 		t.Fatalf("extractor invoked for remote-only PDF: calls=%d", got)
 	}
-	if v.HasLocalAsset(ctx, sha) {
-		t.Fatalf("extraction forced/downloade remote asset locally")
+	if v.HasLocalObject(ctx, sha) {
+		t.Fatalf("extraction forced/downloaded remote object locally")
 	}
 	blocks, err := v.DocumentBlocks(ctx, node.ID)
 	if err != nil {
@@ -457,12 +467,11 @@ func TestPDFLazyAssetFetchDefersExtractionUntilLocalAssetAvailable(t *testing.T)
 		t.Fatalf("remote-only PDF metadata = %+v, should not be marked no-text-layer", meta)
 	}
 
-	// Asset becomes locally available (e.g. Lazy Asset Fetch completed).
-	rec, err := v.StoreBlobAsset(ctx, "remote.pdf", "application/pdf", body)
+	rec, err := v.StoreBlobObject(ctx, "remote.pdf", "application/pdf", body)
 	if err != nil || rec.SHA256 != sha {
-		t.Fatalf("StoreBlobAsset(local): rec=%+v err=%v", rec, err)
+		t.Fatalf("StoreBlobObject(local): rec=%+v err=%v", rec, err)
 	}
-	v.NotifyAssetAvailable(ctx, sha)
+	v.NotifyObjectAvailable(ctx, sha)
 	if err := v.WaitIndexing(ctx); err != nil {
 		t.Fatalf("WaitIndexing(after local asset): %v", err)
 	}
@@ -495,7 +504,7 @@ func TestIndexQueueTimeoutProtectionAndConcurrencyLimit(t *testing.T) {
 		var sawDeadline atomic.Bool
 		v := newTestVault(t, vault.WithExtractionTimeout(60*time.Millisecond))
 		if err := v.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(c context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
-			if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.MimeType != "application/pdf" {
+			if in.Node == nil || in.Node.Payload == nil || in.Node.Payload.MimeType != "application/pdf" {
 				return vault.ExtractedContent{}, nil
 			}
 			<-c.Done()
@@ -506,13 +515,13 @@ func TestIndexQueueTimeoutProtectionAndConcurrencyLimit(t *testing.T) {
 		})); err != nil {
 			t.Fatalf("RegisterContentExtractor: %v", err)
 		}
-		rec, err := v.StoreBlobAsset(ctx, "slow.pdf", "application/pdf", []byte("%PDF-1.4 slow"))
+		rec, err := v.StoreBlobObject(ctx, "slow.pdf", "application/pdf", []byte("%PDF-1.4 slow"))
 		if err != nil {
-			t.Fatalf("StoreBlobAsset: %v", err)
+			t.Fatalf("StoreBlobObject: %v", err)
 		}
 		node := mustCreate(t, v, vault.CreateNodeInput{
 			Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Slow PDF",
-			Blob: &vault.NodeBlob{AssetID: rec.SHA256, Filename: "slow.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
+			Payload: &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "slow.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
 		})
 		start := time.Now()
 		if err := v.WaitIndexing(ctx); err != nil {
@@ -549,7 +558,7 @@ func TestIndexQueueTimeoutProtectionAndConcurrencyLimit(t *testing.T) {
 		started := make(chan struct{}, 8)
 		var active, maxActive atomic.Int32
 		if err := v.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(c context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
-			if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.MimeType != "application/x-queue-test" {
+			if in.Node == nil || in.Node.Payload == nil || in.Node.Payload.MimeType != "application/x-queue-test" {
 				return vault.ExtractedContent{}, nil
 			}
 			cur := active.Add(1)
@@ -571,13 +580,13 @@ func TestIndexQueueTimeoutProtectionAndConcurrencyLimit(t *testing.T) {
 		}
 		var ids []string
 		for i := 0; i < 4; i++ {
-			rec, err := v.StoreBlobAsset(ctx, "queue.bin", "application/x-queue-test", []byte{byte(i)})
+			rec, err := v.StoreBlobObject(ctx, "queue.bin", "application/x-queue-test", []byte{byte(i)})
 			if err != nil {
-				t.Fatalf("StoreBlobAsset: %v", err)
+				t.Fatalf("StoreBlobObject: %v", err)
 			}
 			node := mustCreate(t, v, vault.CreateNodeInput{
 				Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Queue " + string(rune('A'+i)),
-				Blob: &vault.NodeBlob{AssetID: rec.SHA256, Filename: "queue.bin", MimeType: "application/x-queue-test", ByteSize: rec.ByteSize},
+				Payload: &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "queue.bin", MimeType: "application/x-queue-test", ByteSize: rec.ByteSize},
 			})
 			ids = append(ids, node.ID)
 		}

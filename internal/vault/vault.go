@@ -15,10 +15,10 @@ import (
 const (
 	// VaultMetaFilename is the synced vault identity file at the vault root.
 	VaultMetaFilename = "vault.json"
-	// DocsDirName is the synced directory holding node envelope files.
-	DocsDirName = "docs"
-	// AssetsDirName is the synced content-addressed attachment directory.
-	AssetsDirName = "assets"
+	// NodesDirName is the synced directory holding node envelope files.
+	NodesDirName = "nodes"
+	// ObjectsDirName is the synced content-addressed object directory.
+	ObjectsDirName = "objects"
 	// RuntimeDirName is the local-only runtime state directory (never synced).
 	RuntimeDirName = ".vault"
 	// IndexDBFilename is the local SQLite FTS/index database under .vault.
@@ -26,47 +26,42 @@ const (
 	// SyncStateDBFilename is the local SQLite sync state database under .vault.
 	SyncStateDBFilename = "sync_state.db"
 
-	// MinSupportedSchemaVersion is the oldest vault metadata schema version opened without migration.
-	MinSupportedSchemaVersion = 1
-	// CurrentSchemaVersion is the current vault metadata schema version.
-	CurrentSchemaVersion = 2
-	// KDocSchemaVersion is the supported KDoc AST schema version.
-	KDocSchemaVersion = 1
+	// CurrentSchemaVersion is the sole supported vault metadata schema version (v3).
+	CurrentSchemaVersion = 3
 	// DefaultTrashRetention is the soft-delete retention period before physical purge.
 	DefaultTrashRetention = 30 * 24 * time.Hour
-	// DefaultAssetGCSafetyWindow protects recently created assets from manual GC.
-	DefaultAssetGCSafetyWindow = 7 * 24 * time.Hour
+	// DefaultObjectGCSafetyWindow protects recently created objects from manual GC.
+	DefaultObjectGCSafetyWindow = 7 * 24 * time.Hour
 	// DefaultExtractionTimeout bounds one background content extraction job.
 	DefaultExtractionTimeout = 2 * time.Minute
 )
 
 // Meta is the synced vault identity stored in vault.json.
 type Meta struct {
-	VaultID           string    `json:"vault_id"`
-	SchemaVersion     int       `json:"schema_version"`
-	KDocSchemaVersion int       `json:"kdoc_schema_version"`
-	CreatedAt         time.Time `json:"created_at"`
+	VaultID       string    `json:"vault_id"`
+	SchemaVersion int       `json:"schema_version"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // Options configures a Vault instance (clock and trash retention are injectable for tests).
 type Options struct {
-	Clock               func() time.Time
-	TrashRetention      time.Duration
-	AssetGCSafetyWindow time.Duration
-	MaxAssetBytes       int64
-	Cipher              BlobCipher
-	PDFPageExtractor    PDFPageExtractor
-	ExtractionTimeout   time.Duration
+	Clock                func() time.Time
+	TrashRetention       time.Duration
+	ObjectGCSafetyWindow time.Duration
+	MaxObjectBytes       int64
+	Cipher               BlobCipher
+	PDFPageExtractor     PDFPageExtractor
+	ExtractionTimeout    time.Duration
 }
 
 // Option mutates Vault options.
 type Option func(*Options)
 
-// WithMaxAssetBytes overrides the per-asset size limit (default 256MB).
-func WithMaxAssetBytes(limit int64) Option {
+// WithMaxObjectBytes overrides the per-object size limit (default 256MB).
+func WithMaxObjectBytes(limit int64) Option {
 	return func(o *Options) {
 		if limit > 0 {
-			o.MaxAssetBytes = limit
+			o.MaxObjectBytes = limit
 		}
 	}
 }
@@ -105,24 +100,24 @@ func WithExtractionTimeout(timeout time.Duration) Option {
 	}
 }
 
-// WithAssetGCSafetyWindow sets the minimum age before an unreferenced asset
-// may be physically removed by manual asset GC.
-func WithAssetGCSafetyWindow(window time.Duration) Option {
+// WithObjectGCSafetyWindow sets the minimum age before an unreferenced object
+// may be physically removed by manual object GC.
+func WithObjectGCSafetyWindow(window time.Duration) Option {
 	return func(o *Options) {
 		if window > 0 {
-			o.AssetGCSafetyWindow = window
+			o.ObjectGCSafetyWindow = window
 		}
 	}
 }
 
 func resolveOptions(opts []Option) Options {
 	o := Options{
-		Clock:               time.Now,
-		TrashRetention:      DefaultTrashRetention,
-		AssetGCSafetyWindow: DefaultAssetGCSafetyWindow,
-		MaxAssetBytes:       DefaultMaxAssetBytes,
-		Cipher:              NoopCipher{},
-		ExtractionTimeout:   DefaultExtractionTimeout,
+		Clock:                time.Now,
+		TrashRetention:       DefaultTrashRetention,
+		ObjectGCSafetyWindow: DefaultObjectGCSafetyWindow,
+		MaxObjectBytes:       DefaultMaxObjectBytes,
+		Cipher:               NoopCipher{},
+		ExtractionTimeout:    DefaultExtractionTimeout,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -135,11 +130,11 @@ func resolveOptions(opts []Option) Options {
 	if o.TrashRetention <= 0 {
 		o.TrashRetention = DefaultTrashRetention
 	}
-	if o.AssetGCSafetyWindow <= 0 {
-		o.AssetGCSafetyWindow = DefaultAssetGCSafetyWindow
+	if o.ObjectGCSafetyWindow <= 0 {
+		o.ObjectGCSafetyWindow = DefaultObjectGCSafetyWindow
 	}
-	if o.MaxAssetBytes <= 0 {
-		o.MaxAssetBytes = DefaultMaxAssetBytes
+	if o.MaxObjectBytes <= 0 {
+		o.MaxObjectBytes = DefaultMaxObjectBytes
 	}
 	if o.Cipher == nil {
 		o.Cipher = NoopCipher{}
@@ -151,7 +146,7 @@ func resolveOptions(opts []Option) Options {
 }
 
 // Vault is a single active vault workspace. All synced files live under the
-// vault root (vault.json, docs/, assets/); all derived/local state lives under
+// vault root (vault.json, nodes/, objects/); all derived/local state lives under
 // .vault/.
 type Vault struct {
 	root       string
@@ -168,8 +163,8 @@ type Vault struct {
 	indexWarnMu   sync.RWMutex
 	indexWarnings map[string]error
 
-	assetGCMu           sync.RWMutex
-	assetGCSafetyWindow time.Duration
+	objectGCMu           sync.RWMutex
+	objectGCSafetyWindow time.Duration
 
 	mu             sync.RWMutex
 	notifyMu       sync.Mutex
@@ -213,10 +208,9 @@ func CreateVault(ctx context.Context, root string, opts ...Option) (*Vault, erro
 		return nil, err
 	}
 	meta := Meta{
-		VaultID:           vaultID,
-		SchemaVersion:     CurrentSchemaVersion,
-		KDocSchemaVersion: KDocSchemaVersion,
-		CreatedAt:         now,
+		VaultID:       vaultID,
+		SchemaVersion: CurrentSchemaVersion,
+		CreatedAt:     now,
 	}
 	rawMeta, err := CanonicalJSON(meta)
 	if err != nil {
@@ -271,23 +265,23 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 	if strings.TrimSpace(meta.VaultID) == "" {
 		return nil, fmt.Errorf("%w: vault.json missing vault_id", ErrNotVault)
 	}
-	if meta.SchemaVersion < MinSupportedSchemaVersion || meta.SchemaVersion > CurrentSchemaVersion || meta.KDocSchemaVersion != KDocSchemaVersion {
-		return nil, fmt.Errorf("%w: vault schema %d / kdoc %d", ErrUnsupportedSchema, meta.SchemaVersion, meta.KDocSchemaVersion)
+	if meta.SchemaVersion != CurrentSchemaVersion {
+		return nil, fmt.Errorf("%w: vault schema %d (want %d)", ErrUnsupportedSchema, meta.SchemaVersion, CurrentSchemaVersion)
 	}
 	return openVaultAt(ctx, absRoot, meta, resolved)
 }
 
 func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (*Vault, error) {
 	v := &Vault{
-		root:                absRoot,
-		meta:                meta,
-		opts:                opts,
-		assetGCSafetyWindow: opts.AssetGCSafetyWindow,
-		selfWrites:          map[string]string{},
-		selfDeletes:         map[string]bool{},
-		extractors:          defaultContentExtractorRegistry(),
-		indexWarnings:       map[string]error{},
-		pdfExtractor:        opts.PDFPageExtractor,
+		root:                 absRoot,
+		meta:                 meta,
+		opts:                 opts,
+		objectGCSafetyWindow: opts.ObjectGCSafetyWindow,
+		selfWrites:           map[string]string{},
+		selfDeletes:          map[string]bool{},
+		extractors:           defaultContentExtractorRegistry(),
+		indexWarnings:        map[string]error{},
+		pdfExtractor:         opts.PDFPageExtractor,
 	}
 	if err := v.ensureLayout(); err != nil {
 		return nil, err
@@ -371,8 +365,8 @@ func removeSQLiteFiles(dbPath string) {
 func (v *Vault) ensureLayout() error {
 	dirs := []string{
 		v.Root(),
-		v.DocsDir(),
-		v.AssetsDir(),
+		v.NodesDir(),
+		v.ObjectsDir(),
 		v.RuntimeDir(),
 		filepath.Join(v.RuntimeDir(), "proposals"),
 		filepath.Join(v.RuntimeDir(), "conflicts"),
@@ -424,17 +418,17 @@ func (v *Vault) Root() string { return v.root }
 // Meta returns the vault identity metadata.
 func (v *Vault) Meta() Meta { return v.meta }
 
-// DocsDir returns the synced node directory path.
-func (v *Vault) DocsDir() string { return filepath.Join(v.root, DocsDirName) }
+// NodesDir returns the synced node directory path.
+func (v *Vault) NodesDir() string { return filepath.Join(v.root, NodesDirName) }
 
-// AssetsDir returns the synced content-addressed asset directory path.
-func (v *Vault) AssetsDir() string { return filepath.Join(v.root, AssetsDirName) }
+// ObjectsDir returns the synced content-addressed object directory path.
+func (v *Vault) ObjectsDir() string { return filepath.Join(v.root, ObjectsDirName) }
 
 // RuntimeDir returns the local-only runtime directory path (.vault).
 func (v *Vault) RuntimeDir() string { return filepath.Join(v.root, RuntimeDirName) }
 
 // TempDir returns the local-only scratch directory under .vault/tmp, on the
-// same filesystem as assets/ so temp files can be atomically renamed into place.
+// same filesystem as objects/ so temp files can be atomically renamed into place.
 func (v *Vault) TempDir() string { return v.tempDir() }
 
 // IndexDB returns the local FTS/index database handle.
@@ -492,17 +486,17 @@ func (v *Vault) RescheduleDocumentIndexing(ctx context.Context) error {
 	return nil
 }
 
-// NotifyAssetAvailable re-enqueues any active document referencing assetID so
-// deferred extraction (e.g. PDF body text) can run once Lazy Asset Fetch lands.
-func (v *Vault) NotifyAssetAvailable(ctx context.Context, assetID string) {
+// NotifyObjectAvailable re-enqueues any active document referencing objectID so
+// deferred extraction (e.g. PDF body text) can run once Lazy Object Fetch lands.
+func (v *Vault) NotifyObjectAvailable(ctx context.Context, objectID string) {
 	if v == nil || v.index == nil || v.indexQueue == nil {
 		return
 	}
-	sha, err := NormalizeAssetSHA256(assetID)
+	sha, err := NormalizeObjectSHA256(objectID)
 	if err != nil {
 		return
 	}
-	ids, err := v.index.documentIDsForAsset(ctx, sha)
+	ids, err := v.index.documentIDsForObject(ctx, sha)
 	if err != nil {
 		return
 	}
@@ -513,7 +507,7 @@ func (v *Vault) NotifyAssetAvailable(ctx context.Context, assetID string) {
 		if nerr != nil || node == nil || node.IsDeleted() || node.Kind != NodeKindDocument {
 			continue
 		}
-		if node.Blob == nil {
+		if node.Payload == nil {
 			continue
 		}
 		v.indexQueue.Schedule(node)
@@ -540,35 +534,35 @@ func (v *Vault) TrashRetention() time.Duration {
 	return v.opts.TrashRetention
 }
 
-// AssetGCSafetyWindow returns the minimum age before unreferenced assets can be GC'd.
-func (v *Vault) AssetGCSafetyWindow() time.Duration {
+// ObjectGCSafetyWindow returns the minimum age before unreferenced objects can be GC'd.
+func (v *Vault) ObjectGCSafetyWindow() time.Duration {
 	if v == nil {
-		return DefaultAssetGCSafetyWindow
+		return DefaultObjectGCSafetyWindow
 	}
-	v.assetGCMu.RLock()
-	defer v.assetGCMu.RUnlock()
-	return v.assetGCSafetyWindow
+	v.objectGCMu.RLock()
+	defer v.objectGCMu.RUnlock()
+	return v.objectGCSafetyWindow
 }
 
-// SetAssetGCSafetyWindow updates the safety window for future manual asset GC runs.
-func (v *Vault) SetAssetGCSafetyWindow(window time.Duration) {
+// SetObjectGCSafetyWindow updates the safety window for future manual object GC runs.
+func (v *Vault) SetObjectGCSafetyWindow(window time.Duration) {
 	if v == nil {
 		return
 	}
 	if window < 0 {
 		window = 0
 	}
-	v.assetGCMu.Lock()
-	v.assetGCSafetyWindow = window
-	v.assetGCMu.Unlock()
+	v.objectGCMu.Lock()
+	v.objectGCSafetyWindow = window
+	v.objectGCMu.Unlock()
 }
 
-// MaxAssetBytes returns the configured per-asset byte limit.
-func (v *Vault) MaxAssetBytes() int64 {
-	if v == nil || v.opts.MaxAssetBytes <= 0 {
-		return DefaultMaxAssetBytes
+// MaxObjectBytes returns the configured per-object byte limit.
+func (v *Vault) MaxObjectBytes() int64 {
+	if v == nil || v.opts.MaxObjectBytes <= 0 {
+		return DefaultMaxObjectBytes
 	}
-	return v.opts.MaxAssetBytes
+	return v.opts.MaxObjectBytes
 }
 
 // Cipher returns the vault's BlobCipher (NoopCipher by default).
@@ -622,7 +616,7 @@ func (v *Vault) notifyNodeChanged(nodeID string) {
 func (v *Vault) now() time.Time { return v.opts.Clock().UTC() }
 
 func (v *Vault) nodePath(id string) string {
-	return filepath.Join(v.DocsDir(), NodeFilename(id))
+	return filepath.Join(v.NodesDir(), NodeFilename(id))
 }
 
 func (v *Vault) tempDir() string {

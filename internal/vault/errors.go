@@ -25,7 +25,7 @@ var (
 	ErrCycle = errors.New("vault: move would create a cycle")
 	// ErrInvalidKind indicates a node kind other than folder/document.
 	ErrInvalidKind = errors.New("vault: invalid node kind")
-	// ErrInvalidDocType indicates a document type other than kdoc/markdown/drawing/file.
+	// ErrInvalidDocType indicates an empty or malformed document type identifier.
 	ErrInvalidDocType = errors.New("vault: invalid document type")
 	// ErrInvalidTitle indicates an empty or whitespace-only title.
 	ErrInvalidTitle = errors.New("vault: title must not be empty")
@@ -37,8 +37,8 @@ var (
 	ErrInvalidDocument = errors.New("vault: invalid kdoc document")
 	// ErrNotDocument indicates a document-only operation targeted a folder.
 	ErrNotDocument = errors.New("vault: node is not a document")
-	// ErrFolderHasContent indicates a folder was created or updated with KDoc content.
-	ErrFolderHasContent = errors.New("vault: folder nodes cannot have kdoc content")
+	// ErrFolderHasContent indicates a folder was created or updated with document content fields.
+	ErrFolderHasContent = errors.New("vault: folder nodes cannot have content fields")
 	// ErrNodeDeleted indicates a metadata/content mutation targeted a soft-deleted node.
 	ErrNodeDeleted = errors.New("vault: node is deleted")
 	// ErrAlreadyDeleted indicates DeleteNode targeted a node already in the trash.
@@ -47,18 +47,18 @@ var (
 	ErrNotDeleted = errors.New("vault: node is not deleted")
 	// ErrInvalidRestoreStrategy indicates an unknown restore strategy.
 	ErrInvalidRestoreStrategy = errors.New("vault: invalid restore strategy")
-	// ErrInvalidAsset indicates an asset upload is empty, oversized, or not a supported image.
-	ErrInvalidAsset = errors.New("vault: invalid asset")
-	// ErrAssetChecksumMismatch indicates streamed asset bytes did not match the expected SHA-256.
-	ErrAssetChecksumMismatch = errors.New("vault: asset checksum mismatch")
+	// ErrInvalidObject indicates an object upload or reference is empty, oversized, or malformed.
+	ErrInvalidObject = errors.New("vault: invalid object")
+	// ErrObjectChecksumMismatch indicates streamed object bytes did not match the expected SHA-256.
+	ErrObjectChecksumMismatch = errors.New("vault: object checksum mismatch")
 	// ErrInvalidDrawing indicates an imported drawing snapshot is malformed or unsafe.
 	ErrInvalidDrawing = errors.New("vault: invalid drawing snapshot")
 	// ErrDrawingNotFound indicates no cached snapshot exists for a drawing revision.
 	ErrDrawingNotFound = errors.New("vault: drawing snapshot not found")
 	// ErrCapabilityUnsupported indicates a document type does not support an operation.
 	ErrCapabilityUnsupported = errors.New("vault: capability unsupported")
-	// ErrAssetNotReady indicates a blob asset is not available locally yet.
-	ErrAssetNotReady = errors.New("vault: asset not available locally")
+	// ErrObjectNotReady indicates a payload object is not available locally yet.
+	ErrObjectNotReady = errors.New("vault: object not available locally")
 )
 
 // CapabilityUnsupportedError carries the rejected document type and capability.

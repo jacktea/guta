@@ -238,7 +238,7 @@ func (s *IndexDB) anchorsForDocLocked(ctx context.Context, docID string) ([]stri
 func (s *IndexDB) queryEmptySearch(ctx context.Context, tags []string, limit int) ([]SearchResult, error) {
 	tagClause, tagArgs := tagFilterSQL("d.doc_id", tags)
 	query := `
-SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.asset_ready
+SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.object_ready
 FROM indexed_docs d
 WHERE 1 = 1` + tagClause + `
 ORDER BY d.sort_order ASC, d.title ASC, d.doc_id ASC
@@ -253,9 +253,9 @@ LIMIT ?`
 		var (
 			docID, title, tagsJSON, docType, mimeType string
 			byteSize                                  int64
-			assetReady                                int
+			objectReady                               int
 		)
-		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &assetReady); err != nil {
+		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &objectReady); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("vault: scan doc search row: %w", err)
 		}
@@ -267,7 +267,7 @@ LIMIT ?`
 			DocType:      docType,
 			MimeType:     mimeType,
 			ByteSize:     byteSize,
-			AssetReady:   assetReady != 0,
+			ObjectReady:  objectReady != 0,
 			MatchType:    "title",
 			Snippet:      html.EscapeString(title),
 			PlainSnippet: title,
@@ -291,7 +291,7 @@ LIMIT ?`
 
 func (s *IndexDB) queryTitleHits(ctx context.Context, ftsQuery, tagClause string, tagArgs []any, limit int, terms []string) ([]rawSearchHit, error) {
 	query := `
-SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.asset_ready, bm25(fts_docs) AS rank
+SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.object_ready, bm25(fts_docs) AS rank
 FROM fts_docs
 JOIN indexed_docs d ON d.doc_id = fts_docs.doc_id
 WHERE fts_docs MATCH ?` + tagClause + `
@@ -309,10 +309,10 @@ LIMIT ?`
 		var (
 			docID, title, tagsJSON, docType, mimeType string
 			byteSize                                  int64
-			assetReady                                int
+			objectReady                               int
 			rank                                      float64
 		)
-		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &assetReady, &rank); err != nil {
+		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &objectReady, &rank); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("vault: scan title hit: %w", err)
 		}
@@ -331,7 +331,7 @@ LIMIT ?`
 				DocType:      docType,
 				MimeType:     mimeType,
 				ByteSize:     byteSize,
-				AssetReady:   assetReady != 0,
+				ObjectReady:  objectReady != 0,
 				MatchType:    "title",
 				Snippet:      snippet,
 				PlainSnippet: plain,
@@ -357,7 +357,7 @@ LIMIT ?`
 
 func (s *IndexDB) queryBlockHits(ctx context.Context, ftsQuery, tagClause string, tagArgs []any, limit int, terms []string) ([]rawSearchHit, error) {
 	query := `
-SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.asset_ready,
+SELECT d.doc_id, d.title, d.tags_json, d.doc_type, d.mime_type, d.byte_size, d.object_ready,
        fts_blocks.block_id, fts_blocks.top_level_block_id, fts_blocks.block_type,
        fts_blocks.heading_level, fts_blocks.ordinal, fts_blocks.text,
        COALESCE(b.page, 0), bm25(fts_blocks) AS rank
@@ -380,14 +380,14 @@ LIMIT ?`
 		var (
 			docID, title, tagsJSON, docType, mimeType string
 			byteSize                                  int64
-			assetReady                                int
+			objectReady                               int
 			blockID, topLevelID, blockType            string
 			headingLevel, ordinal                     int
 			text                                      string
 			page                                      int
 			rank                                      float64
 		)
-		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &assetReady,
+		if err := rows.Scan(&docID, &title, &tagsJSON, &docType, &mimeType, &byteSize, &objectReady,
 			&blockID, &topLevelID, &blockType, &headingLevel, &ordinal, &text, &page, &rank); err != nil {
 			return nil, fmt.Errorf("vault: scan block hit: %w", err)
 		}
@@ -413,7 +413,7 @@ LIMIT ?`
 				DocType:         docType,
 				MimeType:        mimeType,
 				ByteSize:        byteSize,
-				AssetReady:      assetReady != 0,
+				ObjectReady:     objectReady != 0,
 				MatchType:       "block",
 				BlockID:         blockID,
 				Anchor:          anchor,
