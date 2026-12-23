@@ -1,6 +1,6 @@
-# Gota
+# Gota（谷塔）
 
-Gota 是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、DocFabric Go 核心包以及 `@docfabric/kdoc-editor-bundle` 构建，当前首期在 macOS 上验证交付。
+Gota（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、DocFabric Go 核心包以及 `@docfabric/kdoc-editor-bundle` 构建，当前首期在 macOS 上验证交付。
 
 ## 核心特性
 
