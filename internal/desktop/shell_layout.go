@@ -952,11 +952,19 @@ func activityRibbonView(st *ShellState) {
 			ui.Divider().Style(s.Margin(4, 2))
 
 			iconButton(ic.download, t.ImportEllipsis, iconBtnBase, 16, func() { st.ImportDialogOpen.Set(true) })
-			iconButton(ic.upload, t.ExportEllipsis, iconBtnBase, 16, func() {
-				if id := st.effectiveExportNodeID(); id != "" {
-					st.SelectedNodeID.Set(id)
+			exportBtn := iconButton(ic.upload, t.ExportEllipsis, iconBtnBase, 16, nil)
+			exportBtn.Menu(func(m *ui.Menu) {
+				ct := st.T()
+				targetID := st.effectiveExportNodeID()
+				if targetID == "" {
+					m.Item(ct.ExportNoTarget).Disabled(true)
+					return
 				}
-				st.ExportDialogOpen.Set(true)
+				if !st.canExportNodeAsKDoc(targetID) {
+					m.Item(ct.ExportUnsupportedDoc).Disabled(true)
+					return
+				}
+				buildExportFormatMenu(st, m, targetID)
 			})
 			iconButton(ic.refresh, t.SyncNow, iconBtnBase, 16, st.SyncNowFromUI)
 			if st.SyncConflictCount.Get() > 0 {
@@ -1193,12 +1201,23 @@ func fileExplorerView(st *ShellState) {
 										})
 									})
 									m.Separator()
+									if canConvertTreeItemToKDoc(it) {
+										m.Item(ct.FileCardConvertBtn).OnClick(func() {
+											st.dispatchTabAction(func() {
+												_, _ = st.ConvertNodeToKDoc(context.Background(), it.ID)
+											})
+										})
+									}
+									if st.canExportNodeAsKDoc(it.ID) {
+										m.Submenu(ct.ExportDoc, func(sm *ui.Menu) {
+											buildExportFormatMenu(st, sm, it.ID)
+										})
+									}
 									m.Item(ct.CtxRename).OnClick(func() {
 										st.StartInlineRename(it.ID, it.Title)
 									})
 									m.Item(ct.CtxDelete).OnClick(func() {
-										st.SelectNode(it.ID)
-										st.DeleteSelected()
+										st.DeleteNode(context.Background(), it.ID)
 									})
 								})
 							if !isRenaming {
@@ -1761,12 +1780,18 @@ func docNavBarView(st *ShellState) {
 							}
 						}
 					})
-					m.Item(ct.ExportDoc).OnClick(func() {
-						if activeDocID != "" {
-							st.SelectedNodeID.Set(activeDocID)
-						}
-						st.ExportDialogOpen.Set(true)
-					})
+					if st.canConvertNodeToKDocByID(activeDocID) {
+						m.Item(ct.FileCardConvertBtn).OnClick(func() {
+							st.dispatchTabAction(func() {
+								_, _ = st.ConvertNodeToKDoc(context.Background(), activeDocID)
+							})
+						})
+					}
+					if st.canExportNodeAsKDoc(activeDocID) {
+						m.Submenu(ct.ExportDoc, func(sm *ui.Menu) {
+							buildExportFormatMenu(st, sm, activeDocID)
+						})
+					}
 					m.Separator()
 					m.Submenu(ct.DocAiSubmenu, func(sm *ui.Menu) {
 						items := []struct {
@@ -1792,8 +1817,7 @@ func docNavBarView(st *ShellState) {
 					m.Separator()
 					m.Item(ct.CtxDelete).OnClick(func() {
 						if activeDocID != "" {
-							st.SelectedNodeID.Set(activeDocID)
-							st.DeleteSelected()
+							st.DeleteNode(context.Background(), activeDocID)
 						}
 					})
 				})

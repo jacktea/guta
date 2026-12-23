@@ -27,14 +27,14 @@ Gota 是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文
 cd frontend && pnpm install --offline && pnpm build && cd ..
 
 # 2. 纯 Go 无 CGO 构建二进制
-CGO_ENABLED=0 go build -o gota ./cmd/gota
+CGO_ENABLED=0 go build -o ./bin/gota ./cmd/gota
 
 # 3. 启动桌面客户端
 # 自动打开上次记录的 Vault，并启动本机 MCP Streamable HTTP 服务
-./gota
+./bin/gota
 
 # 4. 可选：运行 macOS 桌面核心技术尖刺验证后退出
-./gota --spike-verify
+./bin/gota --spike-verify
 ```
 
 ## 测试与检查

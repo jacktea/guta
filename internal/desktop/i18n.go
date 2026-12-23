@@ -300,9 +300,19 @@ type UITexts struct {
 	ImportDesc          string
 	ImportBtn           string
 	ImportConvertOption string
-	ExportTitle         string
-	ExportDesc          string
-	ExportOutLabel      string
+	ExportTitle          string
+	ExportDesc           string
+	ExportOutLabel       string
+	ExportFormatMD       string
+	ExportFormatPDF      string
+	ExportFormatDOCX     string
+	ExportSaveTitleFmt   string
+	ExportFilterMD       string
+	ExportFilterPDF      string
+	ExportFilterDOCX     string
+	ExportFilterZIP      string
+	ExportNoTarget       string
+	ExportUnsupportedDoc string
 	RestoreTitle        string
 	RestoreAncestors    string
 	RestoreToRoot       string
@@ -349,7 +359,7 @@ var zhCNTexts = UITexts{
 	NewFolder:           "新建文件夹",
 	NewDrawing:          "新建画板",
 	ImportEllipsis:      "导入...",
-	ExportEllipsis:      "导出...",
+	ExportEllipsis:      "导出",
 	SyncNow:             "立即同步",
 	Conflicts:           "同步冲突",
 	Proposals:           "待审提案",
@@ -398,7 +408,7 @@ var zhCNTexts = UITexts{
 	StatusShortcutHint: "⌘P 搜索 · ⌘T 新建 · ⌘S 保存",
 	Backlinks:          "双链",
 	DocMoreActions:     "文档操作",
-	ExportDoc:          "导出...",
+	ExportDoc:          "导出",
 	DocAiSubmenu:       "整篇文档 AI 操作",
 	DocAiRewrite:       "全文重写 / 改写",
 	DocAiPolish:        "全文润色",
@@ -607,9 +617,19 @@ var zhCNTexts = UITexts{
 	ImportDesc:          "导入文件到当前选中节点（或仓库根目录）。默认保留原格式；勾选下方选项可转为 KDoc。",
 	ImportBtn:           "开始导入",
 	ImportConvertOption: "导入并转为 KDoc（仅 .md / .docx）",
-	ExportTitle:         "离线导出",
-	ExportDesc:          "将选中文档/文件夹（或当前标签页）导出到目标文件或目录。",
-	ExportOutLabel:      "输出路径",
+	ExportTitle:          "离线导出",
+	ExportDesc:           "将选中文档/文件夹（或当前标签页）导出到目标文件或目录。",
+	ExportOutLabel:       "输出路径",
+	ExportFormatMD:       "Markdown (.md)",
+	ExportFormatPDF:      "PDF (.pdf)",
+	ExportFormatDOCX:     "Word (.docx)",
+	ExportSaveTitleFmt:   "导出为 %s",
+	ExportFilterMD:       "Markdown 文件",
+	ExportFilterPDF:      "PDF 文件",
+	ExportFilterDOCX:     "Word 文档",
+	ExportFilterZIP:      "ZIP 压缩包",
+	ExportNoTarget:       "请先选择文档或文件夹",
+	ExportUnsupportedDoc: "当前文件暂不支持直接导出（仅支持 KDoc 文档/文件夹）",
 	RestoreTitle:        "从回收站恢复",
 	RestoreAncestors:    "同时恢复父目录",
 	RestoreToRoot:       "恢复到根目录",
@@ -655,7 +675,7 @@ var enUSTexts = UITexts{
 	NewFolder:           "New Folder",
 	NewDrawing:          "New Drawing",
 	ImportEllipsis:      "Import...",
-	ExportEllipsis:      "Export...",
+	ExportEllipsis:      "Export",
 	SyncNow:             "Sync Now",
 	Conflicts:           "Conflicts",
 	Proposals:           "Proposals",
@@ -704,7 +724,7 @@ var enUSTexts = UITexts{
 	StatusShortcutHint: "⌘P Search · ⌘T New · ⌘S Save",
 	Backlinks:          "Backlinks",
 	DocMoreActions:     "Document Actions",
-	ExportDoc:          "Export...",
+	ExportDoc:          "Export",
 	DocAiSubmenu:       "Whole-document AI",
 	DocAiRewrite:       "Rewrite Document",
 	DocAiPolish:        "Polish Document",
@@ -913,9 +933,19 @@ var enUSTexts = UITexts{
 	ImportDesc:          "Import files into the selected node (or vault root). Original format is preserved by default; enable the option below to convert to KDoc.",
 	ImportBtn:           "Import",
 	ImportConvertOption: "Import and convert to KDoc (.md / .docx only)",
-	ExportTitle:         "Offline Export",
-	ExportDesc:          "Export the selected document/folder (or active tab) to a file or directory.",
-	ExportOutLabel:      "Output path",
+	ExportTitle:          "Offline Export",
+	ExportDesc:           "Export the selected document/folder (or active tab) to a file or directory.",
+	ExportOutLabel:       "Output path",
+	ExportFormatMD:       "Markdown (.md)",
+	ExportFormatPDF:      "PDF (.pdf)",
+	ExportFormatDOCX:     "Word (.docx)",
+	ExportSaveTitleFmt:   "Export as %s",
+	ExportFilterMD:       "Markdown",
+	ExportFilterPDF:      "PDF",
+	ExportFilterDOCX:     "Word Document",
+	ExportFilterZIP:      "ZIP Archive",
+	ExportNoTarget:       "Select a document or folder first",
+	ExportUnsupportedDoc: "Only KDoc documents and folders can be exported here",
 	RestoreTitle:        "Restore from Trash",
 	RestoreAncestors:    "Restore Ancestors",
 	RestoreToRoot:       "Attach to Root",

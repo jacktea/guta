@@ -157,9 +157,12 @@ type ShellState struct {
 	DropZone          *ui.Signal[string]
 
 	// Optional native file/folder pickers (wired in cmd/gota/main.go).
-	FolderPicker func(title, defaultPath string) (string, error)
-	FilePicker   func(title, defaultPath string, extensions []string) (string, error)
-	SavePicker   func(title, defaultPath string) (string, error)
+	FolderPicker         func(title, defaultPath string) (string, error)
+	FilePicker           func(title, defaultPath string, extensions []string) (string, error)
+	SavePicker           func(title, defaultPath string) (string, error)
+	SavePickerWithFilter func(title, defaultPath, filterName string, extensions []string) (string, error)
+
+	lastExportDir string
 
 	// Built-in AI sidebar state/signals (BYOK providers, streaming chat, tools).
 	AISidebarOpen              *ui.Signal[bool]

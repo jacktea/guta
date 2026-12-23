@@ -173,6 +173,19 @@ func main() {
 				CreateDirectories: true,
 			})
 		}
+		shellState.SavePickerWithFilter = func(title, defaultPath, filterName string, extensions []string) (string, error) {
+			var filters []mygo.FileFilter
+			if len(extensions) > 0 {
+				filters = []mygo.FileFilter{{Name: filterName, Extensions: extensions}}
+			}
+			return mygo.Dialog.Save(mygo.SaveDialogOptions{
+				Parent:            win,
+				Title:             title,
+				DefaultPath:       defaultPath,
+				Filters:           filters,
+				CreateDirectories: true,
+			})
+		}
 
 		wvURL := "/?asset=" + sampleAsset.SHA256
 		if *spikeVerify {

@@ -475,3 +475,87 @@ func TestDesktopMarkdownFlushOnBlurTabSwitchAndClose(t *testing.T) {
 		_ = err
 	}
 }
+
+func TestDesktopConvertMarkdownFlushesDirtyEditsAndUpdatesTabs(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	rt := &fakeEditorRuntime{}
+	state.SetEditorRuntime(rt)
+	root := filepath.Join(t.TempDir(), "vault")
+	if _, err := state.CreateVault(ctx, root); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	mdActive, err := state.App().CreateMarkdownDocument(ctx, nil, "Active MD", "active.md", []byte("# Old\n\nold text\n"), nil)
+	if err != nil {
+		t.Fatalf("CreateMarkdownDocument(active): %v", err)
+	}
+	mdBg, err := state.App().CreateMarkdownDocument(ctx, nil, "Background MD", "bg.md", []byte("# Bg\n\nbg text\n"), nil)
+	if err != nil {
+		t.Fatalf("CreateMarkdownDocument(bg): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, mdBg.ID); err != nil {
+		t.Fatalf("OpenTab(bg): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, mdActive.ID); err != nil {
+		t.Fatalf("OpenTab(active): %v", err)
+	}
+
+	// Dirty edits in active markdown tab must be flushed before converting to KDoc.
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID:   mdActive.ID,
+		DocType: "markdown",
+		Dirty:   true,
+		EditSeq: 1,
+		DirtyPayload: &desktop.PluginFlushPayload{
+			Kind:         "markdown_text",
+			MarkdownText: "# Fresh Heading\n\nfresh markdown body\n",
+		},
+	})
+	if err := state.NotifyEditorDirty(ctx, mdActive.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	convActive, err := state.ConvertNodeToKDoc(ctx, mdActive.ID)
+	if err != nil {
+		t.Fatalf("ConvertNodeToKDoc(active): %v", err)
+	}
+	if convActive.EffectiveDocType() != vault.DocTypeKDoc {
+		t.Fatalf("converted active doc_type = %q, want kdoc", convActive.EffectiveDocType())
+	}
+	kdocBody := readDesktopNodeKDoc(t, state.App().ActiveVault(), &convActive)
+	if !strings.Contains(string(mustJSON(t, kdocBody)), "fresh markdown body") {
+		t.Fatalf("converted active kdoc missing flushed edits: %+v", kdocBody)
+	}
+	applied := rt.activeDocument()
+	if applied.DocType != "kdoc" || applied.Kdoc == nil {
+		t.Fatalf("runtime not switched to kdoc after conversion: %+v", applied)
+	}
+
+	// Converting a background open markdown tab updates its tab metadata without switching tabs.
+	convBg, err := state.ConvertNodeToKDoc(ctx, mdBg.ID)
+	if err != nil {
+		t.Fatalf("ConvertNodeToKDoc(bg): %v", err)
+	}
+	if convBg.EffectiveDocType() != vault.DocTypeKDoc {
+		t.Fatalf("converted bg doc_type = %q, want kdoc", convBg.EffectiveDocType())
+	}
+	if state.ActiveTabDocID() != mdActive.ID {
+		t.Fatalf("background conversion switched active tab to %q", state.ActiveTabDocID())
+	}
+	tabs, err := state.ListTabs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundBg := false
+	for _, tab := range tabs {
+		if tab.DocID == mdBg.ID {
+			foundBg = true
+			if tab.DocType != "kdoc" || tab.Rev != convBg.Rev || tab.Dirty {
+				t.Fatalf("background tab not updated after conversion: %+v", tab)
+			}
+		}
+	}
+	if !foundBg {
+		t.Fatalf("background tab missing: %+v", tabs)
+	}
+}
