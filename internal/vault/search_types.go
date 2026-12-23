@@ -16,7 +16,7 @@ type SearchResult struct {
 	DocType         string   `json:"doc_type"`
 	MimeType        string   `json:"mime_type"`
 	ByteSize        int64    `json:"byte_size"`
-	AssetReady      bool     `json:"asset_ready"`
+	ObjectReady     bool     `json:"object_ready"`
 	MatchType       string   `json:"match_type"`
 	BlockID         string   `json:"block_id,omitempty"`
 	Anchor          string   `json:"anchor,omitempty"`

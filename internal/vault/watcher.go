@@ -45,7 +45,7 @@ type ExternalWarning struct {
 	Time    time.Time `json:"time"`
 }
 
-// WatcherOptions configures the fsnotify docs/ watcher.
+// WatcherOptions configures the fsnotify nodes/ watcher.
 type WatcherOptions struct {
 	Debounce  time.Duration
 	OnChange  func(ExternalChange)
@@ -92,7 +92,7 @@ func resolveWatcherOptions(opts []WatcherOption) WatcherOptions {
 	return o
 }
 
-// Watcher observes <vault>/docs/ for external filesystem changes.
+// Watcher observes <vault>/nodes/ for external filesystem changes.
 type Watcher struct {
 	vault     *Vault
 	opts      WatcherOptions
@@ -106,7 +106,7 @@ type Watcher struct {
 	closeErr  error
 }
 
-// StartWatcher begins watching the vault's docs directory with fsnotify.
+// StartWatcher begins watching the vault's nodes directory with fsnotify.
 // Starting a new watcher replaces and closes any previous one.
 func (v *Vault) StartWatcher(ctx context.Context, opts ...WatcherOption) (*Watcher, error) {
 	if v == nil {
@@ -127,9 +127,9 @@ func (v *Vault) StartWatcher(ctx context.Context, opts ...WatcherOption) (*Watch
 	if err != nil {
 		return nil, fmt.Errorf("vault: create fsnotify watcher: %w", err)
 	}
-	if err := fw.Add(v.DocsDir()); err != nil {
+	if err := fw.Add(v.NodesDir()); err != nil {
 		_ = fw.Close()
-		return nil, fmt.Errorf("vault: watch docs dir: %w", err)
+		return nil, fmt.Errorf("vault: watch nodes dir: %w", err)
 	}
 	// No watcher was running before this point, so stale own-write markers from
 	// setup writes must not suppress future external updates.
@@ -257,7 +257,7 @@ func (w *Watcher) run(ctx context.Context) {
 	}
 }
 
-// Sync scans the docs directory once and reconciles any external changes
+// Sync scans the nodes directory once and reconciles any external changes
 // deterministically. It is useful for tests and manual fallback refreshes.
 func (w *Watcher) Sync(ctx context.Context) error {
 	if w == nil || w.vault == nil {
@@ -270,10 +270,10 @@ func (w *Watcher) Sync(ctx context.Context) error {
 	defer w.procMu.Unlock()
 
 	v := w.vault
-	entries, err := os.ReadDir(v.DocsDir())
+	entries, err := os.ReadDir(v.NodesDir())
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("vault: scan docs dir: %w", err)
+			return fmt.Errorf("vault: scan nodes dir: %w", err)
 		}
 		entries = nil
 	}
@@ -410,7 +410,7 @@ func nodeIDFromEnvelopePath(path string) string {
 	return id
 }
 
-// processExternalPath reconciles one docs/<id>.kdoc.json path. It returns an
+// processExternalPath reconciles one nodes/<id>.json path. It returns an
 // optional change, an optional warning, and whether a change event should be
 // emitted. The caller must not hold v.mu.
 func (v *Vault) processExternalPath(ctx context.Context, path string) (*ExternalChange, *ExternalWarning, bool) {
@@ -507,7 +507,7 @@ func (v *Vault) processExternalPath(ctx context.Context, path string) (*External
 		v.mu.Unlock()
 		return nil, &ExternalWarning{Path: path, NodeID: id, Message: "invalid document: " + err.Error(), Time: now}, false
 	}
-	v.attachAssetReader(normalized)
+	v.attachObjectReader(normalized)
 	canonical, err := CanonicalEnvelopeJSON(normalized)
 	if err != nil {
 		v.mu.Unlock()

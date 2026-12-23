@@ -31,10 +31,10 @@ const (
 )
 
 func fileNodeExtension(node *Node) string {
-	if node == nil || node.Blob == nil {
+	if node == nil || node.Payload == nil {
 		return ""
 	}
-	name := strings.TrimSpace(node.Blob.Filename)
+	name := strings.TrimSpace(node.Payload.Filename)
 	if name == "" {
 		return ""
 	}
@@ -43,23 +43,23 @@ func fileNodeExtension(node *Node) string {
 }
 
 func isDocxFileNode(node *Node) bool {
-	if node == nil || node.Blob == nil {
+	if node == nil || node.Payload == nil {
 		return false
 	}
 	if fileNodeExtension(node) == "docx" {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSpace(node.Blob.MimeType), docxMimeType)
+	return strings.EqualFold(strings.TrimSpace(node.Payload.MimeType), docxMimeType)
 }
 
 func isPptxFileNode(node *Node) bool {
-	if node == nil || node.Blob == nil {
+	if node == nil || node.Payload == nil {
 		return false
 	}
 	if fileNodeExtension(node) == "pptx" {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSpace(node.Blob.MimeType), pptxMimeType)
+	return strings.EqualFold(strings.TrimSpace(node.Payload.MimeType), pptxMimeType)
 }
 
 func blockPlainText(block map[string]any) string {
@@ -183,13 +183,13 @@ func extractDOCXContent(ctx context.Context, input ContentExtractionInput) (Extr
 	if ctx != nil && ctx.Err() != nil {
 		return ExtractedContent{}, ctx.Err()
 	}
-	raw, err := input.ReadBlob(ctx)
+	raw, err := input.ReadPayload(ctx)
 	if err != nil {
 		return ExtractedContent{}, err
 	}
 	filename := ""
-	if input.Node != nil && input.Node.Blob != nil {
-		filename = input.Node.Blob.Filename
+	if input.Node != nil && input.Node.Payload != nil {
+		filename = input.Node.Payload.Filename
 	}
 	parsed, err := docx.Parse(raw, docx.ParseOptions{FileName: filename})
 	if err != nil {
@@ -365,7 +365,7 @@ func extractPPTXContent(ctx context.Context, input ContentExtractionInput) (Extr
 	if ctx != nil && ctx.Err() != nil {
 		return ExtractedContent{}, ctx.Err()
 	}
-	raw, err := input.ReadBlob(ctx)
+	raw, err := input.ReadPayload(ctx)
 	if err != nil {
 		return ExtractedContent{}, err
 	}

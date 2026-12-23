@@ -14,7 +14,7 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
-func imageKDoc(assetID string) map[string]any {
+func imageKDoc(objectID string) map[string]any {
 	return map[string]any{
 		"schema":  "kdoc",
 		"version": 1,
@@ -24,7 +24,7 @@ func imageKDoc(assetID string) map[string]any {
 				"type": "image",
 				"id":   "img1",
 				"attrs": map[string]any{
-					"assetId": assetID,
+					"assetId": objectID,
 					"altText": "pic",
 				},
 			},
@@ -32,36 +32,37 @@ func imageKDoc(assetID string) map[string]any {
 	}
 }
 
-func TestApplyResolvedNodePersistsMergedFieldsAndValidatesKDoc(t *testing.T) {
+func TestApplyResolvedNodePersistsMergedFields(t *testing.T) {
 	ctx := context.Background()
 	clock := &testClock{now: time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)}
 	v := newTestVault(t, vault.WithClock(clock.Now))
 	parentA := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "A"})
 	parentB := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "B"})
-	node := mustCreate(t, v, vault.CreateNodeInput{
-		Kind: vault.NodeKindDocument, Title: "Local", ParentID: &parentA.ID, Kdoc: sampleKDoc("local"),
+	node := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{
+		Title: "Local", ParentID: &parentA.ID, Kdoc: sampleKDoc("local"),
 	})
 
-	// Invalid KDoc must not modify disk or conflict state.
-	before, _ := os.ReadFile(filepath.Join(v.DocsDir(), node.ID+vault.NodeFileSuffix))
+	// Invalid payload must not modify disk.
+	before, _ := os.ReadFile(filepath.Join(v.NodesDir(), node.ID+vault.NodeFileSuffix))
 	if _, err := v.ApplyResolvedNode(ctx, node.ID, vault.ResolvedNodeInput{
 		Title: "Merged", ParentID: &parentB.ID, SortOrder: 42, Tags: []string{"x"},
-		Kdoc: map[string]any{"schema": "kdoc", "version": 1, "type": "document", "content": []any{
-			map[string]any{"type": "paragraph", "id": "p1"},
-		}},
-	}); !errors.Is(err, vault.ErrInvalidDocument) {
-		t.Fatalf("invalid ApplyResolvedNode error = %v, want ErrInvalidDocument", err)
+		Payload: &vault.ObjectRef{ObjectID: "not-a-sha", MimeType: vault.KDocMimeType, ByteSize: 10},
+	}); !errors.Is(err, vault.ErrInvalidObject) {
+		t.Fatalf("invalid ApplyResolvedNode error = %v, want ErrInvalidObject", err)
 	}
-	after, _ := os.ReadFile(filepath.Join(v.DocsDir(), node.ID+vault.NodeFileSuffix))
+	after, _ := os.ReadFile(filepath.Join(v.NodesDir(), node.ID+vault.NodeFileSuffix))
 	if string(before) != string(after) {
 		t.Fatalf("invalid resolution modified node file")
 	}
 
 	deletedAt := clock.Now().Add(time.Hour)
-	mergedKdoc := sampleKDoc("merged body")
+	mergedRef, err := v.StoreKDocPayload(ctx, sampleKDoc("merged body"))
+	if err != nil {
+		t.Fatalf("StoreKDocPayload: %v", err)
+	}
 	resolved, err := v.ApplyResolvedNode(ctx, node.ID, vault.ResolvedNodeInput{
 		Title: "Merged Title", ParentID: &parentB.ID, SortOrder: 77, Tags: []string{"a", "b"},
-		Kdoc: mergedKdoc, DeletedAt: &deletedAt,
+		Payload: mergedRef, DeletedAt: &deletedAt,
 	})
 	if err != nil {
 		t.Fatalf("ApplyResolvedNode: %v", err)
@@ -74,7 +75,7 @@ func TestApplyResolvedNodePersistsMergedFieldsAndValidatesKDoc(t *testing.T) {
 	if resolved.DeletedAt == nil || !resolved.DeletedAt.Equal(deletedAt) {
 		t.Fatalf("resolved deleted_at = %v, want %v", resolved.DeletedAt, deletedAt)
 	}
-	wantHash, _ := vault.ContentHash(mergedKdoc)
+	wantHash := vault.ObjectContentHash(mergedRef.ObjectID)
 	if resolved.ContentHash != wantHash {
 		t.Fatalf("content_hash = %q, want %q", resolved.ContentHash, wantHash)
 	}
@@ -97,7 +98,7 @@ func TestApplyResolvedNodePersistsMergedFieldsAndValidatesKDoc(t *testing.T) {
 	// Restoring via resolution clears deleted_at/batch.
 	restored, err := v.ApplyResolvedNode(ctx, node.ID, vault.ResolvedNodeInput{
 		Title: "Merged Title", ParentID: &parentB.ID, SortOrder: 77, Tags: []string{"a", "b"},
-		Kdoc: mergedKdoc,
+		Payload: mergedRef,
 	})
 	if err != nil {
 		t.Fatalf("ApplyResolvedNode active: %v", err)
@@ -112,7 +113,7 @@ func TestListExpiredTrashAndPurgeNodes(t *testing.T) {
 	clock := &testClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	v := newTestVault(t, vault.WithClock(clock.Now), vault.WithTrashRetention(2*time.Hour))
 	a := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindFolder, Title: "A"})
-	b := mustCreate(t, v, vault.CreateNodeInput{Kind: vault.NodeKindDocument, Title: "B", Kdoc: sampleKDoc("b")})
+	b := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{Title: "B", Kdoc: sampleKDoc("b")})
 	if _, err := v.DeleteNode(ctx, a.ID); err != nil {
 		t.Fatalf("DeleteNode(a): %v", err)
 	}
@@ -136,15 +137,15 @@ func TestListExpiredTrashAndPurgeNodes(t *testing.T) {
 	}
 }
 
-func TestScanAssetReferencesCoversTrashProposalConflictAndLocalFiles(t *testing.T) {
+func TestScanObjectReferencesCoversTrashProposalConflictAndLocalFiles(t *testing.T) {
 	ctx := context.Background()
 	clock := &testClock{now: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}
-	v := newTestVault(t, vault.WithClock(clock.Now), vault.WithAssetGCSafetyWindow(24*time.Hour))
+	v := newTestVault(t, vault.WithClock(clock.Now), vault.WithObjectGCSafetyWindow(24*time.Hour))
 
 	store := func(c color.RGBA) string {
-		rec, err := v.StoreAsset(ctx, "a.png", "image/png", sampleAssetPNG(t, c))
+		rec, err := v.StoreObject(ctx, "a.png", "image/png", sampleAssetPNG(t, c))
 		if err != nil {
-			t.Fatalf("StoreAsset: %v", err)
+			t.Fatalf("StoreObject: %v", err)
 		}
 		return rec.SHA256
 	}
@@ -154,16 +155,15 @@ func TestScanAssetReferencesCoversTrashProposalConflictAndLocalFiles(t *testing.
 	conflictSHA := store(color.RGBA{R: 4, A: 255})
 	orphanSHA := store(color.RGBA{R: 5, A: 255})
 
-	activeNode := mustCreate(t, v, vault.CreateNodeInput{
-		Kind: vault.NodeKindDocument, Title: "Active", Kdoc: imageKDoc(activeSHA),
+	activeNode := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{
+		Title: "Active", Kdoc: imageKDoc(activeSHA),
 	})
-	trashNode := mustCreate(t, v, vault.CreateNodeInput{
-		Kind: vault.NodeKindDocument, Title: "Trash", Kdoc: imageKDoc(trashSHA),
+	trashNode := mustCreateKDoc(t, v, vault.CreateKDocNodeInput{
+		Title: "Trash", Kdoc: imageKDoc(trashSHA),
 	})
 	if _, err := v.DeleteNode(ctx, trashNode.ID); err != nil {
 		t.Fatalf("DeleteNode: %v", err)
 	}
-	_ = activeNode
 
 	// Proposal JSON under .vault/proposals with a KDoc target referencing proposalSHA.
 	propRaw, _ := json.Marshal(map[string]any{
@@ -175,55 +175,59 @@ func TestScanAssetReferencesCoversTrashProposalConflictAndLocalFiles(t *testing.
 	}
 	// Staged conflict copy referencing conflictSHA.
 	staged := vault.Node{
-		ID: "01CONFLICTNODE000000000001", Kind: vault.NodeKindDocument,
-		Title: "Remote", Tags: []string{}, Kdoc: imageKDoc(conflictSHA),
-		CreatedAt: clock.Now(), UpdatedAt: clock.Now(),
+		ID: "01CONFLICTNODE000000000001", Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile,
+		Title: "Remote", Tags: []string{},
+		ContentHash: vault.ObjectContentHash(conflictSHA),
+		Payload:     &vault.ObjectRef{ObjectID: conflictSHA, Filename: "c.png", MimeType: "image/png", ByteSize: 10},
+		CreatedAt:   clock.Now(), UpdatedAt: clock.Now(),
 	}
 	rawNode, _ := vault.CanonicalEnvelopeJSON(&staged)
-	if err := os.WriteFile(filepath.Join(v.RuntimeDir(), "conflicts", "01CONFLICTNODE000000000001.remote.kdoc.json"), rawNode, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(v.RuntimeDir(), "conflicts", "01CONFLICTNODE000000000001.remote.json"), rawNode, 0o644); err != nil {
 		t.Fatalf("write conflict: %v", err)
 	}
 
-	scan, err := v.ScanAssetReferences(ctx)
+	scan, err := v.ScanObjectReferences(ctx)
 	if err != nil {
-		t.Fatalf("ScanAssetReferences: %v", err)
+		t.Fatalf("ScanObjectReferences: %v", err)
 	}
 	if scan.Unsafe {
 		t.Fatalf("unexpected unsafe scan: %v", scan.Warnings)
 	}
 	for name, sha := range map[string]string{
 		"active": activeSHA, "trash": trashSHA, "proposal": proposalSHA, "conflict": conflictSHA,
+		"active_payload": activeNode.Payload.ObjectID, "trash_payload": trashNode.Payload.ObjectID,
 	} {
 		if !scan.Referenced[sha] {
-			t.Fatalf("%s asset %s not referenced", name, sha)
+			t.Fatalf("%s object %s not referenced", name, sha)
 		}
 	}
 	if scan.Referenced[orphanSHA] {
-		t.Fatalf("orphan asset wrongly referenced")
+		t.Fatalf("orphan object wrongly referenced")
 	}
-	if len(scan.Local) != 5 {
-		t.Fatalf("local assets = %d, want 5", len(scan.Local))
+	// 5 images + 2 externalized kdoc payload objects.
+	if len(scan.Local) != 7 {
+		t.Fatalf("local objects = %d, want 7", len(scan.Local))
 	}
 
 	// Unparseable proposal makes scan unsafe.
 	if err := os.WriteFile(filepath.Join(v.RuntimeDir(), "proposals", "broken.json"), []byte("{not json"), 0o644); err != nil {
 		t.Fatalf("write broken proposal: %v", err)
 	}
-	scan2, err := v.ScanAssetReferences(ctx)
+	scan2, err := v.ScanObjectReferences(ctx)
 	if err != nil || !scan2.Unsafe {
 		t.Fatalf("broken proposal scan unsafe=%v err=%v", scan2.Unsafe, err)
 	}
 
-	// RemoveAsset removes local file + index row.
-	removed, err := v.RemoveAsset(ctx, orphanSHA)
+	// RemoveObject removes local file + index row.
+	removed, err := v.RemoveObject(ctx, orphanSHA)
 	if err != nil || !removed {
-		t.Fatalf("RemoveAsset = %v err=%v", removed, err)
+		t.Fatalf("RemoveObject = %v err=%v", removed, err)
 	}
-	if _, err := v.GetAssetRecord(ctx, orphanSHA); !errors.Is(err, vault.ErrNotFound) {
-		t.Fatalf("asset record still present: %v", err)
+	if _, err := v.GetObjectRecord(ctx, orphanSHA); !errors.Is(err, vault.ErrNotFound) {
+		t.Fatalf("object record still present: %v", err)
 	}
-	again, err := v.RemoveAsset(ctx, orphanSHA)
+	again, err := v.RemoveObject(ctx, orphanSHA)
 	if err != nil || again {
-		t.Fatalf("second RemoveAsset = %v err=%v", again, err)
+		t.Fatalf("second RemoveObject = %v err=%v", again, err)
 	}
 }

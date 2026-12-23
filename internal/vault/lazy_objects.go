@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// RemoteAssetState records a reference asset that exists on the WebDAV remote
-// but was intentionally deferred by Lazy Asset Fetch (> configured threshold)
+// RemoteObjectState records a reference object that exists on the WebDAV remote
+// but was intentionally deferred by Lazy Object Fetch (> configured threshold)
 // and is not yet stored locally. Local state only; never synced.
-type RemoteAssetState struct {
+type RemoteObjectState struct {
 	SHA256       string    `json:"sha256"`
 	Extension    string    `json:"extension"`
 	MediaType    string    `json:"media_type"`
@@ -21,18 +21,18 @@ type RemoteAssetState struct {
 	RecordedAt   time.Time `json:"recorded_at"`
 }
 
-// RecordRemoteAssetState upserts deferred remote-only asset metadata.
-func (v *Vault) RecordRemoteAssetState(ctx context.Context, state RemoteAssetState) error {
+// RecordRemoteObjectState upserts deferred remote-only object metadata.
+func (v *Vault) RecordRemoteObjectState(ctx context.Context, state RemoteObjectState) error {
 	if v == nil || v.index == nil {
 		return errors.New("vault: missing index")
 	}
-	sha, err := NormalizeAssetSHA256(state.SHA256)
+	sha, err := NormalizeObjectSHA256(state.SHA256)
 	if err != nil {
 		return err
 	}
-	ext, ok := normalizeAssetExtension(state.Extension)
+	ext, ok := normalizeObjectExtension(state.Extension)
 	if !ok {
-		return fmt.Errorf("%w: unsupported asset extension %q", ErrInvalidAsset, state.Extension)
+		return fmt.Errorf("%w: unsupported object extension %q", ErrInvalidObject, state.Extension)
 	}
 	mediaType := normalizeMediaType(state.MediaType)
 	if mediaType == "" {
@@ -47,54 +47,54 @@ func (v *Vault) RecordRemoteAssetState(ctx context.Context, state RemoteAssetSta
 	state.SHA256 = sha
 	state.Extension = ext
 	state.MediaType = mediaType
-	return v.index.UpsertRemoteAsset(ctx, state)
+	return v.index.UpsertRemoteObject(ctx, state)
 }
 
-// GetRemoteAssetState returns deferred remote-only state for assetID, if any.
-func (v *Vault) GetRemoteAssetState(ctx context.Context, assetID string) (RemoteAssetState, bool, error) {
+// GetRemoteObjectState returns deferred remote-only state for objectID, if any.
+func (v *Vault) GetRemoteObjectState(ctx context.Context, objectID string) (RemoteObjectState, bool, error) {
 	if v == nil || v.index == nil {
-		return RemoteAssetState{}, false, errors.New("vault: missing index")
+		return RemoteObjectState{}, false, errors.New("vault: missing index")
 	}
-	sha, err := NormalizeAssetSHA256(assetID)
+	sha, err := NormalizeObjectSHA256(objectID)
 	if err != nil {
-		return RemoteAssetState{}, false, err
+		return RemoteObjectState{}, false, err
 	}
-	return v.index.GetRemoteAsset(ctx, sha)
+	return v.index.GetRemoteObject(ctx, sha)
 }
 
-// ListRemoteAssetStates returns all deferred remote-only asset records sorted by SHA-256.
-func (v *Vault) ListRemoteAssetStates(ctx context.Context) ([]RemoteAssetState, error) {
+// ListRemoteObjectStates returns all deferred remote-only object records sorted by SHA-256.
+func (v *Vault) ListRemoteObjectStates(ctx context.Context) ([]RemoteObjectState, error) {
 	if v == nil || v.index == nil {
 		return nil, errors.New("vault: missing index")
 	}
-	return v.index.ListRemoteAssets(ctx)
+	return v.index.ListRemoteObjects(ctx)
 }
 
-// ClearRemoteAssetState removes deferred remote-only state after the asset has
+// ClearRemoteObjectState removes deferred remote-only state after the object has
 // been downloaded locally (or is no longer referenced remotely).
-func (v *Vault) ClearRemoteAssetState(ctx context.Context, assetID string) error {
+func (v *Vault) ClearRemoteObjectState(ctx context.Context, objectID string) error {
 	if v == nil || v.index == nil {
 		return errors.New("vault: missing index")
 	}
-	sha, err := NormalizeAssetSHA256(assetID)
+	sha, err := NormalizeObjectSHA256(objectID)
 	if err != nil {
 		return err
 	}
-	return v.index.DeleteRemoteAsset(ctx, sha)
+	return v.index.DeleteRemoteObject(ctx, sha)
 }
 
-// HasLocalAsset reports whether assetID is already physically present locally.
-func (v *Vault) HasLocalAsset(ctx context.Context, assetID string) bool {
+// HasLocalObject reports whether objectID is already physically present locally.
+func (v *Vault) HasLocalObject(ctx context.Context, objectID string) bool {
 	if v == nil {
 		return false
 	}
-	_, err := v.GetAssetRecord(ctx, assetID)
+	_, err := v.GetObjectRecord(ctx, objectID)
 	return err == nil
 }
 
-func (s *IndexDB) UpsertRemoteAsset(ctx context.Context, state RemoteAssetState) error {
+func (s *IndexDB) UpsertRemoteObject(ctx context.Context, state RemoteObjectState) error {
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO remote_assets (sha256, extension, media_type, byte_size, remote_path, last_modified, recorded_at)
+INSERT INTO remote_objects (sha256, extension, media_type, byte_size, remote_path, last_modified, recorded_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(sha256) DO UPDATE SET
 	extension = excluded.extension,
@@ -106,26 +106,26 @@ ON CONFLICT(sha256) DO UPDATE SET
 `, state.SHA256, state.Extension, state.MediaType, state.ByteSize, state.RemotePath,
 		formatOptionalTime(state.LastModified), state.RecordedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil {
-		return fmt.Errorf("vault: upsert remote asset %q: %w", state.SHA256, err)
+		return fmt.Errorf("vault: upsert remote object %q: %w", state.SHA256, err)
 	}
 	return nil
 }
 
-func (s *IndexDB) GetRemoteAsset(ctx context.Context, sha string) (RemoteAssetState, bool, error) {
+func (s *IndexDB) GetRemoteObject(ctx context.Context, sha string) (RemoteObjectState, bool, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT sha256, extension, media_type, byte_size, remote_path, last_modified, recorded_at
-FROM remote_assets WHERE sha256 = ?`, sha)
+FROM remote_objects WHERE sha256 = ?`, sha)
 	var (
-		state      RemoteAssetState
+		state      RemoteObjectState
 		lastMod    string
 		recordedAt string
 	)
 	err := row.Scan(&state.SHA256, &state.Extension, &state.MediaType, &state.ByteSize, &state.RemotePath, &lastMod, &recordedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RemoteAssetState{}, false, nil
+		return RemoteObjectState{}, false, nil
 	}
 	if err != nil {
-		return RemoteAssetState{}, false, fmt.Errorf("vault: get remote asset %q: %w", sha, err)
+		return RemoteObjectState{}, false, fmt.Errorf("vault: get remote object %q: %w", sha, err)
 	}
 	if parsed, perr := time.Parse(time.RFC3339Nano, recordedAt); perr == nil {
 		state.RecordedAt = parsed
@@ -136,23 +136,23 @@ FROM remote_assets WHERE sha256 = ?`, sha)
 	return state, true, nil
 }
 
-func (s *IndexDB) ListRemoteAssets(ctx context.Context) ([]RemoteAssetState, error) {
+func (s *IndexDB) ListRemoteObjects(ctx context.Context) ([]RemoteObjectState, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT sha256, extension, media_type, byte_size, remote_path, last_modified, recorded_at
-FROM remote_assets ORDER BY sha256`)
+FROM remote_objects ORDER BY sha256`)
 	if err != nil {
-		return nil, fmt.Errorf("vault: list remote assets: %w", err)
+		return nil, fmt.Errorf("vault: list remote objects: %w", err)
 	}
 	defer rows.Close()
-	var out []RemoteAssetState
+	var out []RemoteObjectState
 	for rows.Next() {
 		var (
-			state      RemoteAssetState
+			state      RemoteObjectState
 			lastMod    string
 			recordedAt string
 		)
 		if err := rows.Scan(&state.SHA256, &state.Extension, &state.MediaType, &state.ByteSize, &state.RemotePath, &lastMod, &recordedAt); err != nil {
-			return nil, fmt.Errorf("vault: scan remote asset: %w", err)
+			return nil, fmt.Errorf("vault: scan remote object: %w", err)
 		}
 		if parsed, perr := time.Parse(time.RFC3339Nano, recordedAt); perr == nil {
 			state.RecordedAt = parsed
@@ -163,14 +163,14 @@ FROM remote_assets ORDER BY sha256`)
 		out = append(out, state)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("vault: iterate remote assets: %w", err)
+		return nil, fmt.Errorf("vault: iterate remote objects: %w", err)
 	}
 	return out, nil
 }
 
-func (s *IndexDB) DeleteRemoteAsset(ctx context.Context, sha string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM remote_assets WHERE sha256 = ?`, sha); err != nil {
-		return fmt.Errorf("vault: delete remote asset %q: %w", sha, err)
+func (s *IndexDB) DeleteRemoteObject(ctx context.Context, sha string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM remote_objects WHERE sha256 = ?`, sha); err != nil {
+		return fmt.Errorf("vault: delete remote object %q: %w", sha, err)
 	}
 	return nil
 }

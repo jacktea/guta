@@ -58,19 +58,19 @@ func TestDrawingNodeSaveValidationPersistenceAndFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateDrawingNode: %v", err)
 	}
-	if node.EffectiveDocType() != vault.DocTypeDrawing || node.Blob == nil ||
-		node.PreviewSVGAssetID == "" || node.PreviewPNGAssetID == "" ||
-		node.WidthPx != 640 || node.HeightPx != 480 || node.Kdoc != nil {
+	if node.EffectiveDocType() != vault.DocTypeDrawing || node.Payload == nil ||
+		node.SidecarObjectID(vault.SidecarPreviewSVG) == "" || node.SidecarObjectID(vault.SidecarPreviewPNG) == "" ||
+		vault.MetaInt(node.Meta, "width_px") != 640 || vault.MetaInt(node.Meta, "height_px") != 480 {
 		t.Fatalf("created drawing node = %+v", node)
 	}
-	if node.Blob.MimeType != vault.DrawingMimeType || !strings.HasSuffix(node.Blob.Filename, ".drawing.json") {
-		t.Fatalf("drawing blob = %+v", node.Blob)
+	if node.Payload.MimeType != vault.DrawingMimeType || !strings.HasSuffix(node.Payload.Filename, ".drawing.json") {
+		t.Fatalf("drawing payload = %+v", node.Payload)
 	}
-	if node.ContentHash != vault.BlobContentHash(node.Blob.AssetID) {
+	if node.ContentHash != vault.ObjectContentHash(node.Payload.ObjectID) {
 		t.Fatalf("content_hash = %q", node.ContentHash)
 	}
-	refs := node.ReferencedAssetIDs()
-	for _, sha := range []string{node.Blob.AssetID, node.PreviewSVGAssetID, node.PreviewPNGAssetID} {
+	refs := node.ReferencedObjectIDs()
+	for _, sha := range []string{node.Payload.ObjectID, node.SidecarObjectID(vault.SidecarPreviewSVG), node.SidecarObjectID(vault.SidecarPreviewPNG)} {
 		found := false
 		for _, ref := range refs {
 			if ref == sha {
@@ -78,7 +78,7 @@ func TestDrawingNodeSaveValidationPersistenceAndFTS(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Fatalf("ReferencedAssetIDs missing %s: %v", sha, refs)
+			t.Fatalf("ReferencedObjectIDs missing %s: %v", sha, refs)
 		}
 	}
 
@@ -106,7 +106,7 @@ func TestDrawingNodeSaveValidationPersistenceAndFTS(t *testing.T) {
 		t.Fatalf("drawing read text=%q schema=%+v", text, schema)
 	}
 
-	// Save new revision validates and updates blob/previews/dimensions/rev/hash.
+	// Save new revision validates and updates payload/previews/meta/rev/hash.
 	newSchema := []byte(`{"schemaVersion":1,"elements":[{"id":"e1","text":"uniqueUpdatedDrawing Beta"}],"edges":[]}`)
 	newSVG := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"></svg>`)
 	updated, err := v.SaveDrawingDocument(ctx, node.ID, vault.DrawingBundle{
@@ -119,15 +119,14 @@ func TestDrawingNodeSaveValidationPersistenceAndFTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveDrawingDocument: %v", err)
 	}
-	if updated.Rev != node.Rev+1 || updated.Blob.AssetID == node.Blob.AssetID ||
-		updated.PreviewSVGAssetID == node.PreviewSVGAssetID ||
-		updated.WidthPx != 320 || updated.HeightPx != 200 {
+	if updated.Rev != node.Rev+1 || updated.Payload.ObjectID == node.Payload.ObjectID ||
+		updated.SidecarObjectID(vault.SidecarPreviewSVG) == node.SidecarObjectID(vault.SidecarPreviewSVG) ||
+		vault.MetaInt(updated.Meta, "width_px") != 320 || vault.MetaInt(updated.Meta, "height_px") != 200 {
 		t.Fatalf("updated drawing = %+v", updated)
 	}
 	if err := v.WaitIndexing(ctx); err != nil {
 		t.Fatalf("WaitIndexing after update: %v", err)
 	}
-	// Old text must be removed and new text indexed.
 	oldResp, _ := v.Search(ctx, vault.SearchRequest{Query: "uniqueDrawingLabel"})
 	for _, hit := range oldResp.Results {
 		if hit.DocID == node.ID {
@@ -159,12 +158,12 @@ func TestDrawingNodeSaveValidationPersistenceAndFTS(t *testing.T) {
 		t.Fatalf("SaveDrawingDocument(xss svg) err = %v", err)
 	}
 	after, _ := v.GetNode(ctx, node.ID)
-	if after.Rev != before.Rev || after.Blob.AssetID != before.Blob.AssetID {
+	if after.Rev != before.Rev || after.Payload.ObjectID != before.Payload.ObjectID {
 		t.Fatalf("invalid save mutated node: before=%+v after=%+v", before, after)
 	}
 }
 
-func TestEmbeddedDrawingEnvelopePersistenceResolutionAndStandaloneCopy(t *testing.T) {
+func TestEmbeddedDrawingSidecarPersistenceResolutionAndStandaloneCopy(t *testing.T) {
 	ctx := context.Background()
 	v := newTestVault(t)
 
@@ -177,14 +176,13 @@ func TestEmbeddedDrawingEnvelopePersistenceResolutionAndStandaloneCopy(t *testin
 			}},
 		},
 	}
-	host, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind: vault.NodeKindDocument, Title: "Host KDoc", Kdoc: kdocBody,
+	host, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
+		Title: "Host KDoc", Kdoc: kdocBody,
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(host): %v", err)
+		t.Fatalf("CreateKDocNode(host): %v", err)
 	}
 	originalKdocHash := host.ContentHash
-	originalKdocJSON, _ := json.Marshal(host.Kdoc)
 
 	// Reject invalid schema/SVG without mutating host envelope.
 	if _, _, err := v.SaveEmbeddedDrawing(ctx, host.ID, vault.EmbeddedDrawingInput{
@@ -199,11 +197,11 @@ func TestEmbeddedDrawingEnvelopePersistenceResolutionAndStandaloneCopy(t *testin
 		t.Fatalf("SaveEmbeddedDrawing(xss) err = %v", err)
 	}
 	unchanged, _ := v.GetNode(ctx, host.ID)
-	if unchanged.Rev != host.Rev || len(unchanged.EmbeddedDrawings) != 0 {
+	if unchanged.Rev != host.Rev || len(unchanged.Sidecars) != 0 {
 		t.Fatalf("invalid embedded save mutated host: %+v", unchanged)
 	}
 
-	// Auto-allocate version 1 and persist assets in assets/.
+	// Auto-allocate version 1 and persist objects in objects/.
 	updated, rec, err := v.SaveEmbeddedDrawing(ctx, host.ID, vault.EmbeddedDrawingInput{
 		DrawingID:  "drw_emb",
 		Title:      "Embedded Board",
@@ -220,21 +218,24 @@ func TestEmbeddedDrawingEnvelopePersistenceResolutionAndStandaloneCopy(t *testin
 	if updated.ContentHash != originalKdocHash {
 		t.Fatalf("embedded drawing save changed KDoc content_hash: %q vs %q", updated.ContentHash, originalKdocHash)
 	}
-	afterKdocJSON, _ := json.Marshal(updated.Kdoc)
-	if !bytes.Equal(originalKdocJSON, afterKdocJSON) {
-		t.Fatalf("embedded drawing save mutated KDoc AST: %s vs %s", afterKdocJSON, originalKdocJSON)
-	}
 	if err := vault.ValidateNodeInvariants(updated); err != nil {
 		t.Fatalf("ValidateNodeInvariants: %v", err)
 	}
-	entry := updated.EmbeddedDrawings["drw_emb#1"]
-	if entry.SchemaAssetID == "" || entry.SVGAssetID == "" || entry.PNGAssetID == "" ||
+	entry := vault.ExtractEmbeddedDrawingRefs(updated.Sidecars)["drw_emb#1"]
+	if entry.SchemaObjectID == "" || entry.SVGObjectID == "" || entry.PNGObjectID == "" ||
 		entry.WidthPx != 640 || entry.HeightPx != 480 || entry.Title != "Embedded Board" {
 		t.Fatalf("embedded entry = %+v", entry)
 	}
-	for _, sha := range []string{entry.SchemaAssetID, entry.SVGAssetID, entry.PNGAssetID} {
-		if _, err := v.GetAssetRecord(ctx, sha); err != nil {
-			t.Fatalf("embedded asset %s missing: %v", sha, err)
+	// Verify meta is attached on /schema sidecar entry.
+	schemaSidecar, ok := updated.Sidecar(vault.EmbeddedDrawingSidecarKey("drw_emb", 1, "schema"))
+	if !ok || vault.MetaString(schemaSidecar.Meta, "title") != "Embedded Board" ||
+		vault.MetaInt(schemaSidecar.Meta, "width_px") != 640 ||
+		vault.MetaInt(schemaSidecar.Meta, "height_px") != 480 {
+		t.Fatalf("schema sidecar meta = %+v", schemaSidecar)
+	}
+	for _, sha := range []string{entry.SchemaObjectID, entry.SVGObjectID, entry.PNGObjectID} {
+		if _, err := v.GetObjectRecord(ctx, sha); err != nil {
+			t.Fatalf("embedded object %s missing: %v", sha, err)
 		}
 	}
 
@@ -250,7 +251,7 @@ func TestEmbeddedDrawingEnvelopePersistenceResolutionAndStandaloneCopy(t *testin
 		t.Fatalf("second embedded save rec=%+v err=%v", rec2, err)
 	}
 
-	// Resolution prefers envelope synced assets even when .vault/cache is empty.
+	// Resolution prefers envelope synced sidecar objects even when .vault/cache is empty.
 	if _, err := v.GetDrawing(ctx, "drw_emb", 1); err != nil {
 		t.Fatalf("GetDrawing embedded v1: %v", err)
 	}
@@ -276,24 +277,23 @@ func TestEmbeddedDrawingEnvelopePersistenceResolutionAndStandaloneCopy(t *testin
 		t.Fatalf("cache fallback = %+v err=%v", cached, err)
 	}
 
-	// Save embedded as standalone drawing shares content-addressed assets.
+	// Save embedded as standalone drawing shares content-addressed objects.
 	standalone, err := v.CreateDrawingNodeFromEmbedded(ctx, host.ID, "drw_emb", 2, "Standalone Copy", nil)
 	if err != nil {
 		t.Fatalf("CreateDrawingNodeFromEmbedded: %v", err)
 	}
-	entry2 := updated.EmbeddedDrawings["drw_emb#2"]
-	_ = entry2
 	node2, _ := v.GetNode(ctx, host.ID)
-	entry2 = node2.EmbeddedDrawings["drw_emb#2"]
+	entry2 := vault.ExtractEmbeddedDrawingRefs(node2.Sidecars)["drw_emb#2"]
 	if standalone.EffectiveDocType() != vault.DocTypeDrawing || standalone.Title != "Standalone Copy" ||
-		standalone.Blob == nil || standalone.Blob.AssetID != entry2.SchemaAssetID ||
-		standalone.PreviewSVGAssetID != entry2.SVGAssetID || standalone.PreviewPNGAssetID != entry2.PNGAssetID ||
-		standalone.WidthPx != 300 || standalone.HeightPx != 150 {
+		standalone.Payload == nil || standalone.Payload.ObjectID != entry2.SchemaObjectID ||
+		standalone.SidecarObjectID(vault.SidecarPreviewSVG) != entry2.SVGObjectID ||
+		standalone.SidecarObjectID(vault.SidecarPreviewPNG) != entry2.PNGObjectID ||
+		vault.MetaInt(standalone.Meta, "width_px") != 300 || vault.MetaInt(standalone.Meta, "height_px") != 150 {
 		t.Fatalf("standalone drawing = %+v entry=%+v", standalone, entry2)
 	}
 
 	// Point the KDoc drawingBlock at revision 2 and verify embedded drawing text
-	// is indexed into host KDoc FTS; GC protects all referenced assets.
+	// is indexed into host KDoc FTS; GC protects all referenced objects.
 	kdocBodyV2 := map[string]any{
 		"schema": "kdoc", "version": float64(1), "type": "document",
 		"content": []any{
@@ -322,13 +322,13 @@ func TestEmbeddedDrawingEnvelopePersistenceResolutionAndStandaloneCopy(t *testin
 	if !foundHost {
 		t.Fatalf("embedded drawing text not indexed on host KDoc: %+v", searchResp.Results)
 	}
-	scan, err := v.ScanAssetReferences(ctx)
+	scan, err := v.ScanObjectReferences(ctx)
 	if err != nil {
-		t.Fatalf("ScanAssetReferences: %v", err)
+		t.Fatalf("ScanObjectReferences: %v", err)
 	}
-	for _, sha := range []string{entry.SchemaAssetID, entry.SVGAssetID, entry.PNGAssetID, entry2.SchemaAssetID, entry2.SVGAssetID, entry2.PNGAssetID} {
+	for _, sha := range []string{entry.SchemaObjectID, entry.SVGObjectID, entry.PNGObjectID, entry2.SchemaObjectID, entry2.SVGObjectID, entry2.PNGObjectID} {
 		if !scan.Referenced[sha] {
-			t.Fatalf("embedded drawing asset %s not protected by GC", sha)
+			t.Fatalf("embedded drawing object %s not protected by GC", sha)
 		}
 	}
 }

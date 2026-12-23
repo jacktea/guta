@@ -44,7 +44,7 @@ func TestMarkdownNodeShardingSearchLinksAndRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMarkdownNode(source): %v", err)
 	}
-	if source.DocType != vault.DocTypeMarkdown || source.Blob == nil || source.Blob.MimeType != "text/markdown" {
+	if source.DocType != vault.DocTypeMarkdown || source.Payload == nil || source.Payload.MimeType != "text/markdown" {
 		t.Fatalf("markdown node envelope = %+v", source)
 	}
 	if err := v.WaitIndexing(ctx); err != nil {
@@ -68,7 +68,7 @@ func TestMarkdownNodeShardingSearchLinksAndRead(t *testing.T) {
 	if alphaHit.BlockID != "sec_1" || alphaHit.Anchor != "sec_1" || alphaHit.TopLevelBlockID != "sec_1" {
 		t.Fatalf("markdown block ids = %+v", alphaHit)
 	}
-	if alphaHit.DocType != "markdown" || alphaHit.MimeType != "text/markdown" || alphaHit.ByteSize <= 0 || !alphaHit.AssetReady {
+	if alphaHit.DocType != "markdown" || alphaHit.MimeType != "text/markdown" || alphaHit.ByteSize <= 0 || !alphaHit.ObjectReady {
 		t.Fatalf("markdown hit metadata = %+v", alphaHit)
 	}
 	if len(alphaHit.Anchors) != 1 || alphaHit.Anchors[0] != "sec_1" {
@@ -168,16 +168,16 @@ func TestDrawingNodeExtractionSearchAndRead(t *testing.T) {
 	v, _ := newMultiVault(t)
 
 	schema := []byte(`{"v":1,"elements":[{"id":"e1","text":"画板标签 uniqueDrawingLabel"},{"id":"e2","label":"Second label"}]}`)
-	rec, err := v.StoreBlobAsset(ctx, "diagram.drawing.json", "application/vnd.drawing-board.view+json", schema)
+	rec, err := v.StoreBlobObject(ctx, "diagram.drawing.json", "application/vnd.drawing-board.view+json", schema)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeDrawing,
 		Title:   "Diagram",
-		Blob: &vault.NodeBlob{
-			AssetID: rec.SHA256, Filename: "diagram.drawing.json", MimeType: rec.MediaType, ByteSize: rec.ByteSize,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256, Filename: "diagram.drawing.json", MimeType: rec.MediaType, ByteSize: rec.ByteSize,
 		},
 	})
 	if err != nil {
@@ -194,7 +194,7 @@ func TestDrawingNodeExtractionSearchAndRead(t *testing.T) {
 	for _, hit := range resp.Results {
 		if hit.DocID == node.ID && hit.BlockID == "drawing_text" {
 			found = true
-			if hit.DocType != "drawing" || hit.MimeType != "application/vnd.drawing-board.view+json" || !hit.AssetReady {
+			if hit.DocType != "drawing" || hit.MimeType != "application/vnd.drawing-board.view+json" || !hit.ObjectReady {
 				t.Fatalf("drawing hit metadata = %+v", hit)
 			}
 		}
@@ -219,7 +219,7 @@ func TestFileCustomExtractorSearchAndPartialReads(t *testing.T) {
 	v, _ := newMultiVault(t)
 
 	_ = v.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(_ context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
-		if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.MimeType != "application/pdf" {
+		if in.Node == nil || in.Node.Payload == nil || in.Node.Payload.MimeType != "application/pdf" {
 			return vault.ExtractedContent{}, nil
 		}
 		return vault.ExtractedContent{
@@ -232,16 +232,16 @@ func TestFileCustomExtractorSearchAndPartialReads(t *testing.T) {
 		}, nil
 	}))
 
-	rec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4 fake payload"))
+	rec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4 fake payload"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(pdf): %v", err)
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
 	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Paper",
-		Blob: &vault.NodeBlob{
-			AssetID: rec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize,
 		},
 	})
 	if err != nil {
@@ -308,15 +308,15 @@ func TestAsyncIndexQueueDedupesCancelsAndToleratesErrors(t *testing.T) {
 	if regErr != nil {
 		t.Fatalf("RegisterContentExtractor: %v", regErr)
 	}
-	rec, err := v.StoreBlobAsset(ctx, "data.bin", "application/octet-stream", []byte("payload"))
+	rec, err := v.StoreBlobObject(ctx, "data.bin", "application/octet-stream", []byte("payload"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Async File",
-		Blob:    &vault.NodeBlob{AssetID: rec.SHA256, Filename: "data.bin", MimeType: "application/octet-stream", ByteSize: rec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "data.bin", MimeType: "application/octet-stream", ByteSize: rec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode should not block/fail on extractor: %v", err)
@@ -368,15 +368,15 @@ func TestAsyncIndexQueueDedupesCancelsAndToleratesErrors(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("RegisterContentExtractor(fail): %v", err)
 	}
-	failRec, err := failVault.StoreBlobAsset(ctx, "fail.bin", "application/octet-stream", []byte("fail payload"))
+	failRec, err := failVault.StoreBlobObject(ctx, "fail.bin", "application/octet-stream", []byte("fail payload"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(fail): %v", err)
+		t.Fatalf("StoreBlobObject(fail): %v", err)
 	}
 	failNode, err := failVault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Failing File uniqueFailTitle",
-		Blob:    &vault.NodeBlob{AssetID: failRec.SHA256, Filename: "fail.bin", MimeType: "application/octet-stream", ByteSize: failRec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: failRec.SHA256, Filename: "fail.bin", MimeType: "application/octet-stream", ByteSize: failRec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(fail extractor) returned error: %v", err)

@@ -5,22 +5,20 @@ import (
 	"fmt"
 )
 
-// BlobDocumentUpdate describes payload mutations for non-KDoc document nodes
-// (markdown, drawing, file). Zero-valued fields leave the corresponding
-// envelope field untouched.
-type BlobDocumentUpdate struct {
-	Blob               *NodeBlob
-	AnnotationsAssetID string
-	PreviewSVGAssetID  string
-	PreviewPNGAssetID  string
-	WidthPx            *int
-	HeightPx           *int
+// ObjectDocumentUpdate describes payload, sidecar, and meta mutations for a
+// document node. Nil/empty fields leave the corresponding entries untouched.
+type ObjectDocumentUpdate struct {
+	Payload        *ObjectRef
+	SetSidecars    map[string]ObjectRef
+	DeleteSidecars []string
+	// Meta, when non-nil, merges keys into node.Meta (set value to nil to delete a key).
+	Meta map[string]any
 }
 
-// UpdateBlobDocument updates a non-KDoc document envelope's blob, preview, or
-// annotations references, bumps its Revision, persists the envelope atomically,
-// and refreshes the local index and sync state.
-func (v *Vault) UpdateBlobDocument(ctx context.Context, id string, update BlobDocumentUpdate) (*Node, error) {
+// UpdateObjectDocument updates a document envelope's payload, sidecars, or
+// meta entries, bumps its Revision, persists the envelope atomically, and
+// refreshes the local index and sync state.
+func (v *Vault) UpdateObjectDocument(ctx context.Context, id string, update ObjectDocumentUpdate) (*Node, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	node, err := v.loadActiveNodeLocked(id)
@@ -30,26 +28,32 @@ func (v *Vault) UpdateBlobDocument(ctx context.Context, id string, update BlobDo
 	if node.Kind != NodeKindDocument {
 		return nil, ErrNotDocument
 	}
-	if node.EffectiveDocType() == DocTypeKDoc {
+	if node.EffectiveDocType() == DocTypeKDoc && update.Payload != nil && update.Payload.MimeType != KDocMimeType {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
 	}
-	if update.Blob != nil {
-		node.Blob = update.Blob
+	if update.Payload != nil {
+		node.Payload = update.Payload
 	}
-	if update.AnnotationsAssetID != "" {
-		node.AnnotationsAssetID = update.AnnotationsAssetID
+	for _, key := range update.DeleteSidecars {
+		node.DeleteSidecar(key)
 	}
-	if update.PreviewSVGAssetID != "" {
-		node.PreviewSVGAssetID = update.PreviewSVGAssetID
+	for key, ref := range update.SetSidecars {
+		node.SetSidecar(key, ref)
 	}
-	if update.PreviewPNGAssetID != "" {
-		node.PreviewPNGAssetID = update.PreviewPNGAssetID
-	}
-	if update.WidthPx != nil {
-		node.WidthPx = *update.WidthPx
-	}
-	if update.HeightPx != nil {
-		node.HeightPx = *update.HeightPx
+	if update.Meta != nil {
+		if node.Meta == nil {
+			node.Meta = map[string]any{}
+		}
+		for k, val := range update.Meta {
+			if val == nil {
+				delete(node.Meta, k)
+			} else {
+				node.Meta[k] = val
+			}
+		}
+		if len(node.Meta) == 0 {
+			node.Meta = nil
+		}
 	}
 	if err := normalizeNodePayload(node); err != nil {
 		return nil, err
@@ -58,7 +62,7 @@ func (v *Vault) UpdateBlobDocument(ctx context.Context, id string, update BlobDo
 		return nil, err
 	}
 	bumpNode(node, v.now())
-	v.attachAssetReader(node)
+	v.attachObjectReader(node)
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}
