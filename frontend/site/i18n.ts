@@ -84,7 +84,7 @@ const ZH_TEXTS: SiteTexts = {
   overviewDocs: "文档",
   overviewFolders: "目录",
   overviewTags: "标签",
-  overviewObjects: "资源对象",
+  overviewObjects: "对象",
   emptySiteTitle: "暂无可发布文档",
   emptySiteBody: "当前站点不包含任何已发布的文档。",
   updatedAt: "更新于",

@@ -1,6 +1,7 @@
 package sitepublish
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -162,7 +163,7 @@ func (w *SiteWriter) WriteStream(relPath string, r io.Reader) error {
 		return err
 	}
 	target := filepath.Join(w.dir, filepath.FromSlash(norm))
-	n, err := writeStreamAtomic(target, ".gota-site-*.tmp", r, 0o644)
+	n, err := writeStreamAtomic(target, ".gota-site-*.tmp", r, 0o755, 0o644)
 	if err != nil {
 		return err
 	}
@@ -327,9 +328,14 @@ func removeEmptyParents(dir, stopRoot string) {
 	}
 }
 
-func writeStreamAtomic(target, tmpPattern string, r io.Reader, perm os.FileMode) (int64, error) {
+func writeFileAtomic(target, tmpPattern string, data []byte, dirPerm, filePerm os.FileMode) error {
+	_, err := writeStreamAtomic(target, tmpPattern, bytes.NewReader(data), dirPerm, filePerm)
+	return err
+}
+
+func writeStreamAtomic(target, tmpPattern string, r io.Reader, dirPerm, filePerm os.FileMode) (int64, error) {
 	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return 0, fmt.Errorf("sitepublish: create dir %q: %w", dir, err)
 	}
 	tmp, err := os.CreateTemp(dir, tmpPattern)
@@ -338,7 +344,7 @@ func writeStreamAtomic(target, tmpPattern string, r io.Reader, perm os.FileMode)
 	}
 	tmpName := tmp.Name()
 	cleanup := func() { _ = os.Remove(tmpName) }
-	if err := tmp.Chmod(perm); err != nil {
+	if err := tmp.Chmod(filePerm); err != nil {
 		_ = tmp.Close()
 		cleanup()
 		return 0, fmt.Errorf("sitepublish: chmod temp file: %w", err)

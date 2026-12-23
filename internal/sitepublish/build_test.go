@@ -453,6 +453,68 @@ func TestBuildMarkdownPreambleWithoutFrontmatterAnchors(t *testing.T) {
 	}
 }
 
+func TestBuildMarkdownMismatchedHeadingDoesNotMisbindAnchor(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	v, _ := newTestVault(t)
+
+	// "# yaml comment" inside frontmatter is emitted as a heading section by
+	// vault.ParseMarkdownSections, while DocFabric strips frontmatter.
+	// It must be skipped rather than misbinding to "# Real Heading".
+	mdSrc := strings.Join([]string{
+		"---",
+		"# yaml comment",
+		"title: Frontmatter Title",
+		"---",
+		"",
+		"# Real Heading",
+		"",
+		"Paragraph text.",
+	}, "\n")
+	mdNode, err := v.CreateMarkdownNode(ctx, vault.CreateMarkdownNodeInput{
+		ID:      "doc_md_mismatch",
+		Title:   "Mismatch Doc",
+		Content: []byte(mdSrc),
+	})
+	if err != nil {
+		t.Fatalf("CreateMarkdownNode: %v", err)
+	}
+
+	outDir := filepath.Join(t.TempDir(), "dist")
+	if _, err := sitepublish.Build(ctx, sitepublish.BuildOptions{
+		Vault:     v,
+		Config:    sitepublish.DefaultPublishConfig(),
+		OutputDir: outDir,
+	}); err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	doc := readJSONFile[sitepublish.DocPayload](t, filepath.Join(outDir, "data", "docs", mdNode.ID+".json"))
+	realID := findHeadingBlockID(t, doc.Body, "Real Heading", 1)
+	if realID == "" {
+		t.Fatalf("missing Real Heading block")
+	}
+
+	sections := vault.ParseMarkdownSections([]byte(mdSrc))
+	var commentAnchor, realAnchor string
+	for _, s := range sections {
+		switch s.Heading {
+		case "yaml comment":
+			commentAnchor = s.Anchor
+		case "Real Heading":
+			realAnchor = s.Anchor
+		}
+	}
+	if commentAnchor == "" || realAnchor == "" {
+		t.Fatalf("unexpected sections: %+v", sections)
+	}
+	if got, exists := doc.MarkdownAnchors[commentAnchor]; exists {
+		t.Fatalf("mismatched section %s must not be mapped, got %q", commentAnchor, got)
+	}
+	if got := doc.MarkdownAnchors[realAnchor]; got != realID {
+		t.Fatalf("MarkdownAnchors[%s] = %q, want %q", realAnchor, got, realID)
+	}
+}
+
 func TestBuildDrawingEmbeddedPDFFileAndUnknownDocTypes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

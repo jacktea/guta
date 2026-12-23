@@ -194,10 +194,19 @@ func TestPublishConfigPersistenceAndDesktopDefaults(t *testing.T) {
 
 func TestPublishNonEmptyTargetDirConfirmationAndForcePreserveUserFiles(t *testing.T) {
 	ctx := context.Background()
-	st, _ := newTestVaultState(t)
+	st, root := newTestVaultState(t)
 
 	if _, err := st.CreateDocument(ctx, "", "Hello Site", nil); err != nil {
 		t.Fatalf("CreateDocument: %v", err)
+	}
+
+	// Persist an original output_dir so we can verify ErrNonEmptyTargetDir does
+	// not overwrite .vault/publish_config.json before explicit confirmation.
+	originalDir := filepath.Join(t.TempDir(), "original-out")
+	st.PublishTitle.Set("Original Site")
+	st.PublishOutputDir.Set(originalDir)
+	if err := st.SavePublishDialogConfig(ctx); err != nil {
+		t.Fatalf("SavePublishDialogConfig(original): %v", err)
 	}
 
 	target := t.TempDir()
@@ -223,8 +232,32 @@ func TestPublishNonEmptyTargetDirConfirmationAndForcePreserveUserFiles(t *testin
 	if _, err := os.Stat(filepath.Join(target, sitepublish.ManifestFilename)); !os.IsNotExist(err) {
 		t.Fatalf("manifest should not exist before force confirmation")
 	}
+	// Ensure .vault/publish_config.json still points to the original directory when user cancels confirmation.
+	st.PublishConfirmForceOpen.Set(false)
+	savedCfg, err := sitepublish.LoadPublishConfig(root)
+	if err != nil {
+		t.Fatalf("LoadPublishConfig after cancel: %v", err)
+	}
+	if savedCfg.OutputDir != originalDir || savedCfg.Title != "Original Site" {
+		t.Fatalf("publish_config.json was modified before force confirmation: %+v", savedCfg)
+	}
 
-	// Confirm force publish; must succeed, emit site, and preserve CNAME.
+	// StartSitePreview on the same non-empty unmanaged dir must also leave publish_config.json untouched.
+	if _, err := st.StartSitePreview(ctx, false); !errors.Is(err, sitepublish.ErrNonEmptyTargetDir) {
+		t.Fatalf("StartSitePreview(non-empty) err = %v, want ErrNonEmptyTargetDir", err)
+	}
+	if st.PublishConfirmForceAction.Peek() != "preview" {
+		t.Fatalf("PublishConfirmForceAction = %q, want preview", st.PublishConfirmForceAction.Peek())
+	}
+	savedCfg, err = sitepublish.LoadPublishConfig(root)
+	if err != nil {
+		t.Fatalf("LoadPublishConfig after preview cancel: %v", err)
+	}
+	if savedCfg.OutputDir != originalDir || savedCfg.Title != "Original Site" {
+		t.Fatalf("publish_config.json was modified by preview before force confirmation: %+v", savedCfg)
+	}
+
+	// Confirm force publish; must succeed, emit site, persist new config, and preserve CNAME.
 	report, err := st.ConfirmForcePublish(ctx)
 	if err != nil {
 		t.Fatalf("ConfirmForcePublish: %v", err)
@@ -234,6 +267,13 @@ func TestPublishNonEmptyTargetDirConfirmationAndForcePreserveUserFiles(t *testin
 	}
 	if report == nil || report.DocCount != 1 {
 		t.Fatalf("unexpected report: %+v", report)
+	}
+	savedCfg, err = sitepublish.LoadPublishConfig(root)
+	if err != nil {
+		t.Fatalf("LoadPublishConfig after confirm: %v", err)
+	}
+	if savedCfg.OutputDir != target || savedCfg.Title != "Test Site" {
+		t.Fatalf("publish_config.json not updated after force confirmation: %+v", savedCfg)
 	}
 	gotCNAME, err := os.ReadFile(userFile)
 	if err != nil {
@@ -247,6 +287,40 @@ func TestPublishNonEmptyTargetDirConfirmationAndForcePreserveUserFiles(t *testin
 	}
 	if st.PublishReport.Peek() == nil || st.PublishReport.Peek().DocCount != 1 {
 		t.Fatalf("PublishReport signal not updated: %+v", st.PublishReport.Peek())
+	}
+}
+
+func TestOpenPublishOutputDirDoesNotCreateMissingDir(t *testing.T) {
+	st, _ := newTestVaultState(t)
+
+	var openedDirs []string
+	st.SetPublishDirOpener(func(dir string) error {
+		openedDirs = append(openedDirs, dir)
+		return nil
+	})
+
+	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
+	st.PublishOutputDir.Set(missingDir)
+	if err := st.OpenPublishOutputDir(); err == nil {
+		t.Fatal("OpenPublishOutputDir(missing) = nil, want error")
+	}
+	if _, err := os.Stat(missingDir); !os.IsNotExist(err) {
+		t.Fatalf("OpenPublishOutputDir must not create missing dir %q, stat err=%v", missingDir, err)
+	}
+	if len(openedDirs) != 0 {
+		t.Fatalf("dirOpener should not be called for missing dir, got %v", openedDirs)
+	}
+	if st.PublishError.Peek() == "" {
+		t.Fatal("expected PublishError hint when output dir does not exist")
+	}
+
+	existingDir := t.TempDir()
+	st.PublishOutputDir.Set(existingDir)
+	if err := st.OpenPublishOutputDir(); err != nil {
+		t.Fatalf("OpenPublishOutputDir(existing): %v", err)
+	}
+	if len(openedDirs) != 1 || openedDirs[0] != existingDir {
+		t.Fatalf("openedDirs = %v, want [%q]", openedDirs, existingDir)
 	}
 }
 
