@@ -269,7 +269,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request, rel string) {
 		http.NotFound(w, r)
 		return
 	}
-	if strings.HasPrefix(rel, "assets/") && s.AssetGETDelay > 0 {
+	if strings.HasPrefix(rel, "objects/") && s.AssetGETDelay > 0 {
 		select {
 		case <-time.After(s.AssetGETDelay):
 		case <-r.Context().Done():
@@ -290,7 +290,7 @@ func (s *Server) handlePut(w http.ResponseWriter, r *http.Request, rel string) {
 		http.Error(w, "read body", http.StatusBadRequest)
 		return
 	}
-	isAsset := strings.HasPrefix(rel, "assets/")
+	isAsset := strings.HasPrefix(rel, "objects/")
 	if isAsset && s.AssetPUTDelay > 0 {
 		atomic.AddInt64(&s.assetPutActive, 1)
 		cur := atomic.LoadInt64(&s.assetPutActive)

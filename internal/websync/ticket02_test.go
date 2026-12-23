@@ -52,109 +52,111 @@ func openPeerEngine(t *testing.T, sourceVault *vault.Vault, srvURL string, opts 
 	return v, eng
 }
 
-func assetRelPath(sha, ext string) string {
-	return "assets/" + sha[:2] + "/" + sha + "." + ext
-}
-
-func TestSyncUploadsAndDownloadsAllDocumentTypeAssetReferences(t *testing.T) {
+func TestSyncUploadsAndDownloadsAllDocumentTypeObjectReferences(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
 
-	// Markdown blob + image linked from markdown text.
+	// Markdown payload + image linked from markdown text.
 	mdImageBytes := pngBytes(t, 9, 8, 7)
-	mdImage, err := f.vault.StoreAsset(ctx, "md-img.png", "image/png", mdImageBytes)
+	mdImage, err := f.vault.StoreObject(ctx, "md-img.png", "image/png", mdImageBytes)
 	if err != nil {
-		t.Fatalf("StoreAsset(mdImage): %v", err)
+		t.Fatalf("StoreObject(mdImage): %v", err)
 	}
 	mdBytes := []byte("# Notes\n\n![pic](kdoc://asset/" + mdImage.SHA256 + ")\n")
-	mdBlob, err := f.vault.StoreBlobAsset(ctx, "notes.md", "text/markdown", mdBytes)
+	mdObj, err := f.vault.StoreBlobObject(ctx, "notes.md", "text/markdown", mdBytes)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(md): %v", err)
+		t.Fatalf("StoreBlobObject(md): %v", err)
 	}
 	mdNode, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeMarkdown, Title: "Markdown",
-		Blob: &vault.NodeBlob{AssetID: mdBlob.SHA256, Filename: "notes.md", MimeType: "text/markdown", ByteSize: mdBlob.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: mdObj.SHA256, Filename: "notes.md", MimeType: "text/markdown", ByteSize: mdObj.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(markdown): %v", err)
 	}
 
-	// Drawing blob + preview SVG/PNG.
+	// Drawing payload + preview SVG/PNG sidecars.
 	drawingBytes := []byte(`{"version":1,"nodes":[]}`)
-	drawingBlob, err := f.vault.StoreBlobAsset(ctx, "arch.drawing.json", "application/vnd.drawing-board.view+json", drawingBytes)
+	drawingObj, err := f.vault.StoreBlobObject(ctx, "arch.drawing.json", "application/vnd.drawing-board.view+json", drawingBytes)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(drawing): %v", err)
+		t.Fatalf("StoreBlobObject(drawing): %v", err)
 	}
 	svgBytes := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>`)
-	svgBlob, err := f.vault.StoreBlobAsset(ctx, "arch.svg", "image/svg+xml", svgBytes)
+	svgObj, err := f.vault.StoreBlobObject(ctx, "arch.svg", "image/svg+xml", svgBytes)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(svg): %v", err)
+		t.Fatalf("StoreBlobObject(svg): %v", err)
 	}
-	previewPNG, err := f.vault.StoreAsset(ctx, "arch.png", "image/png", pngBytes(t, 3, 4, 5))
+	previewPNG, err := f.vault.StoreObject(ctx, "arch.png", "image/png", pngBytes(t, 3, 4, 5))
 	if err != nil {
-		t.Fatalf("StoreAsset(previewPNG): %v", err)
+		t.Fatalf("StoreObject(previewPNG): %v", err)
 	}
 	drawingNode, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeDrawing, Title: "Drawing",
-		Blob:              &vault.NodeBlob{AssetID: drawingBlob.SHA256, Filename: "arch.drawing.json", MimeType: "application/vnd.drawing-board.view+json", ByteSize: drawingBlob.ByteSize},
-		PreviewSVGAssetID: svgBlob.SHA256,
-		PreviewPNGAssetID: previewPNG.SHA256,
+		Payload: &vault.ObjectRef{ObjectID: drawingObj.SHA256, Filename: "arch.drawing.json", MimeType: "application/vnd.drawing-board.view+json", ByteSize: drawingObj.ByteSize},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarPreviewSVG: {ObjectID: svgObj.SHA256, MimeType: "image/svg+xml", ByteSize: svgObj.ByteSize},
+			vault.SidecarPreviewPNG: {ObjectID: previewPNG.SHA256, MimeType: "image/png", ByteSize: previewPNG.ByteSize},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(drawing): %v", err)
 	}
 
-	// File blob + annotations sidecar.
+	// File payload + annotations sidecar.
 	pdfBytes := []byte("%PDF-1.4\nsmall pdf\n")
-	pdfBlob, err := f.vault.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", pdfBytes)
+	pdfObj, err := f.vault.StoreBlobObject(ctx, "paper.pdf", "application/pdf", pdfBytes)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(pdf): %v", err)
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
 	}
 	annBytes := []byte(`{"annotations":[{"id":"a1","page":1}]}`)
-	annBlob, err := f.vault.StoreBlobAsset(ctx, "paper.annotations.json", "application/json", annBytes)
+	annObj, err := f.vault.StoreBlobObject(ctx, "paper.annotations.json", "application/json", annBytes)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(ann): %v", err)
+		t.Fatalf("StoreBlobObject(ann): %v", err)
 	}
 	fileNode, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Paper",
-		Blob:               &vault.NodeBlob{AssetID: pdfBlob.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfBlob.ByteSize},
-		AnnotationsAssetID: annBlob.SHA256,
+		Payload: &vault.ObjectRef{ObjectID: pdfObj.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfObj.ByteSize},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {ObjectID: annObj.SHA256, MimeType: "application/json", ByteSize: annObj.ByteSize},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(file): %v", err)
 	}
 
-	// KDoc embedded drawing assets.
+	// KDoc embedded drawing sidecars.
 	embSchemaBytes := []byte(`{"version":1,"nodes":[{"id":"n1"}]}`)
-	embSchema, _ := f.vault.StoreBlobAsset(ctx, "emb.json", "application/json", embSchemaBytes)
-	embSVG, _ := f.vault.StoreBlobAsset(ctx, "emb.svg", "image/svg+xml", []byte(`<svg/>`))
-	embPNG, _ := f.vault.StoreAsset(ctx, "emb.png", "image/png", pngBytes(t, 7, 7, 7))
-	kdocNode, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
-		Kind: vault.NodeKindDocument, Title: "KDoc Embedded",
-		Kdoc: testKDoc("embedded drawing"),
-		EmbeddedDrawings: map[string]vault.EmbeddedDrawing{
-			"drw#1": {Title: "E", SchemaAssetID: embSchema.SHA256, SVGAssetID: embSVG.SHA256, PNGAssetID: embPNG.SHA256},
+	embSchema, _ := f.vault.StoreBlobObject(ctx, "emb.json", "application/json", embSchemaBytes)
+	embSVG, _ := f.vault.StoreBlobObject(ctx, "emb.svg", "image/svg+xml", []byte(`<svg/>`))
+	embPNG, _ := f.vault.StoreObject(ctx, "emb.png", "image/png", pngBytes(t, 7, 7, 7))
+	kdocNode, err := f.vault.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
+		Title: "KDoc Embedded",
+		Kdoc:  testKDoc("embedded drawing"),
+		Sidecars: map[string]vault.ObjectRef{
+			vault.EmbeddedDrawingSidecarKey("drw", 1, "schema"): {ObjectID: embSchema.SHA256, MimeType: "application/json", ByteSize: embSchema.ByteSize, Meta: map[string]any{"title": "E", "width_px": 100, "height_px": 80}},
+			vault.EmbeddedDrawingSidecarKey("drw", 1, "svg"):    {ObjectID: embSVG.SHA256, MimeType: "image/svg+xml", ByteSize: embSVG.ByteSize},
+			vault.EmbeddedDrawingSidecarKey("drw", 1, "png"):    {ObjectID: embPNG.SHA256, MimeType: "image/png", ByteSize: embPNG.ByteSize},
 		},
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(kdoc): %v", err)
+		t.Fatalf("CreateKDocNode(kdoc): %v", err)
 	}
 
 	res := f.sync(t, websync.TriggerManual)
-	if res.Pushed != 4 || res.AssetsDeferred != 0 {
-		t.Fatalf("initial sync result = %+v, want 4 node pushes and no deferred assets", res)
+	if res.Pushed != 4 || res.ObjectsDeferred != 0 {
+		t.Fatalf("initial sync result = %+v, want 4 node pushes and no deferred objects", res)
 	}
-	wantAssets := []string{
-		mdImage.SHA256, mdBlob.SHA256,
-		drawingBlob.SHA256, svgBlob.SHA256, previewPNG.SHA256,
-		pdfBlob.SHA256, annBlob.SHA256,
-		embSchema.SHA256, embSVG.SHA256, embPNG.SHA256,
+	wantObjects := []string{
+		mdImage.SHA256, mdObj.SHA256,
+		drawingObj.SHA256, svgObj.SHA256, previewPNG.SHA256,
+		pdfObj.SHA256, annObj.SHA256,
+		kdocNode.Payload.ObjectID, embSchema.SHA256, embSVG.SHA256, embPNG.SHA256,
 	}
-	for _, sha := range wantAssets {
-		if !f.server.Exists(assetRelPath(sha, "png")) && !f.server.Exists(assetRelPath(sha, "md")) &&
-			!f.server.Exists(assetRelPath(sha, "json")) && !f.server.Exists(assetRelPath(sha, "svg")) &&
-			!f.server.Exists(assetRelPath(sha, "pdf")) {
-			t.Fatalf("remote asset %s missing after upload", sha)
+	for _, sha := range wantObjects {
+		if !f.server.Exists(objectRelPath(sha, "png")) && !f.server.Exists(objectRelPath(sha, "md")) &&
+			!f.server.Exists(objectRelPath(sha, "json")) && !f.server.Exists(objectRelPath(sha, "svg")) &&
+			!f.server.Exists(objectRelPath(sha, "pdf")) {
+			t.Fatalf("remote object %s missing after upload", sha)
 		}
 	}
 
@@ -163,23 +165,23 @@ func TestSyncUploadsAndDownloadsAllDocumentTypeAssetReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("peer sync: %v", err)
 	}
-	if resB.Pulled != 4 || resB.AssetsDeferred != 0 {
-		t.Fatalf("peer sync result = %+v, want 4 pulled nodes and all small assets fetched", resB)
+	if resB.Pulled != 4 || resB.ObjectsDeferred != 0 {
+		t.Fatalf("peer sync result = %+v, want 4 pulled nodes and all small objects fetched", resB)
 	}
-	for _, sha := range wantAssets {
-		if !vB.HasLocalAsset(ctx, sha) {
-			t.Fatalf("peer missing downloaded asset %s", sha)
+	for _, sha := range wantObjects {
+		if !vB.HasLocalObject(ctx, sha) {
+			t.Fatalf("peer missing downloaded object %s", sha)
 		}
 	}
-	gotPDF, gotBytes, err := vB.ReadAssetBytes(ctx, pdfBlob.SHA256)
-	if err != nil || gotPDF.SHA256 != pdfBlob.SHA256 || !bytes.Equal(gotBytes, pdfBytes) {
-		t.Fatalf("peer PDF asset = %+v err=%v", gotPDF, err)
+	gotPDF, gotBytes, err := vB.ReadObjectBytes(ctx, pdfObj.SHA256)
+	if err != nil || gotPDF.SHA256 != pdfObj.SHA256 || !bytes.Equal(gotBytes, pdfBytes) {
+		t.Fatalf("peer PDF object = %+v err=%v", gotPDF, err)
 	}
 	gotMD, err := vB.GetNode(ctx, mdNode.ID)
 	if err != nil {
 		t.Fatalf("peer GetNode(markdown): %v", err)
 	}
-	refs := vB.NodeReferencedAssetIDs(gotMD)
+	refs := vB.NodeReferencedObjectIDs(gotMD)
 	foundImage := false
 	for _, sha := range refs {
 		if sha == mdImage.SHA256 {
@@ -200,7 +202,7 @@ func TestSyncUploadsAndDownloadsAllDocumentTypeAssetReferences(t *testing.T) {
 	}
 }
 
-func TestLazyAssetFetchDefersLargeAssetAndFetchesOnDemandWithProgress(t *testing.T) {
+func TestLazyObjectFetchDefersLargeObjectAndFetchesOnDemandWithProgress(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
 
@@ -209,27 +211,29 @@ func TestLazyAssetFetchDefersLargeAssetAndFetchesOnDemandWithProgress(t *testing
 	for i := 16; i < len(pdfData); i += 97 {
 		pdfData[i] = byte((i / 97) % 251)
 	}
-	pdfRec, err := f.vault.StoreBlobAsset(ctx, "big.pdf", "application/pdf", pdfData)
+	pdfRec, err := f.vault.StoreBlobObject(ctx, "big.pdf", "application/pdf", pdfData)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(big pdf): %v", err)
+		t.Fatalf("StoreBlobObject(big pdf): %v", err)
 	}
-	annRec, err := f.vault.StoreBlobAsset(ctx, "big.annotations.json", "application/json", []byte(`{"annotations":[]}`))
+	annRec, err := f.vault.StoreBlobObject(ctx, "big.annotations.json", "application/json", []byte(`{"annotations":[]}`))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(annotations): %v", err)
+		t.Fatalf("StoreBlobObject(annotations): %v", err)
 	}
 	fileNode, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Big PDF",
-		Blob:               &vault.NodeBlob{AssetID: pdfRec.SHA256, Filename: "big.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
-		AnnotationsAssetID: annRec.SHA256,
+		Payload: &vault.ObjectRef{ObjectID: pdfRec.SHA256, Filename: "big.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {ObjectID: annRec.SHA256, MimeType: "application/json", ByteSize: annRec.ByteSize},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(file): %v", err)
 	}
 	res := f.sync(t, websync.TriggerManual)
-	if res.Pushed != 1 || res.AssetsUploaded != 2 {
+	if res.Pushed != 1 || res.ObjectsUploaded != 2 {
 		t.Fatalf("upload sync result = %+v", res)
 	}
-	remoteRaw, ok := f.server.Data(assetRelPath(pdfRec.SHA256, "pdf"))
+	remoteRaw, ok := f.server.Data(objectRelPath(pdfRec.SHA256, "pdf"))
 	if !ok || !bytes.Equal(remoteRaw, pdfData) {
 		t.Fatalf("remote large pdf missing or altered: exists=%v len=%d", ok, len(remoteRaw))
 	}
@@ -239,21 +243,21 @@ func TestLazyAssetFetchDefersLargeAssetAndFetchesOnDemandWithProgress(t *testing
 	if err != nil {
 		t.Fatalf("peer sync: %v", err)
 	}
-	if resB.Pulled != 1 || resB.AssetsDeferred != 1 {
-		t.Fatalf("peer sync result = %+v, want node pulled and 1 large asset deferred", resB)
+	if resB.Pulled != 1 || resB.ObjectsDeferred != 1 {
+		t.Fatalf("peer sync result = %+v, want node pulled and 1 large object deferred", resB)
 	}
-	if vB.HasLocalAsset(ctx, pdfRec.SHA256) {
-		t.Fatalf("large PDF was hot-pulled despite Lazy Asset Fetch threshold")
+	if vB.HasLocalObject(ctx, pdfRec.SHA256) {
+		t.Fatalf("large PDF was hot-pulled despite Lazy Object Fetch threshold")
 	}
-	if !vB.HasLocalAsset(ctx, annRec.SHA256) {
+	if !vB.HasLocalObject(ctx, annRec.SHA256) {
 		t.Fatalf("small annotations sidecar was not hot-pulled")
 	}
-	state, found, err := vB.GetRemoteAssetState(ctx, pdfRec.SHA256)
+	state, found, err := vB.GetRemoteObjectState(ctx, pdfRec.SHA256)
 	if err != nil || !found {
 		t.Fatalf("remote-only state missing found=%v err=%v", found, err)
 	}
 	if state.ByteSize != int64(len(pdfData)) || state.Extension != "pdf" || state.MediaType != "application/pdf" ||
-		state.RemotePath != assetRelPath(pdfRec.SHA256, "pdf") {
+		state.RemotePath != objectRelPath(pdfRec.SHA256, "pdf") {
 		t.Fatalf("remote-only state = %+v", state)
 	}
 	if _, err := vB.GetNode(ctx, fileNode.ID); err != nil {
@@ -266,8 +270,8 @@ func TestLazyAssetFetchDefersLargeAssetAndFetchesOnDemandWithProgress(t *testing
 		sawDone         int32
 		totalBytes      int64
 	)
-	err = engB.EnsureNodeAssets(ctx, fileNode.ID, func(p websync.AssetFetchProgress) {
-		if p.AssetID != pdfRec.SHA256 {
+	err = engB.EnsureNodeObjects(ctx, fileNode.ID, func(p websync.ObjectFetchProgress) {
+		if p.ObjectID != pdfRec.SHA256 {
 			return
 		}
 		atomic.AddInt32(&progressCalls, 1)
@@ -281,7 +285,7 @@ func TestLazyAssetFetchDefersLargeAssetAndFetchesOnDemandWithProgress(t *testing
 		}
 	})
 	if err != nil {
-		t.Fatalf("EnsureNodeAssets: %v", err)
+		t.Fatalf("EnsureNodeObjects: %v", err)
 	}
 	if atomic.LoadInt32(&progressCalls) < 2 || atomic.LoadInt32(&sawIntermediate) != 1 || atomic.LoadInt32(&sawDone) != 1 {
 		t.Fatalf("progress callbacks = %d intermediate=%d done=%d", progressCalls, sawIntermediate, sawDone)
@@ -289,48 +293,48 @@ func TestLazyAssetFetchDefersLargeAssetAndFetchesOnDemandWithProgress(t *testing
 	if totalBytes != int64(len(pdfData)) {
 		t.Fatalf("progress total = %d, want %d", totalBytes, len(pdfData))
 	}
-	if !vB.HasLocalAsset(ctx, pdfRec.SHA256) {
+	if !vB.HasLocalObject(ctx, pdfRec.SHA256) {
 		t.Fatalf("large PDF not stored after on-demand fetch")
 	}
-	_, gotData, err := vB.ReadAssetBytes(ctx, pdfRec.SHA256)
+	_, gotData, err := vB.ReadObjectBytes(ctx, pdfRec.SHA256)
 	if err != nil || !bytes.Equal(gotData, pdfData) {
 		t.Fatalf("on-demand fetched bytes mismatch err=%v len=%d", err, len(gotData))
 	}
-	if _, found, err := vB.GetRemoteAssetState(ctx, pdfRec.SHA256); err != nil || found {
+	if _, found, err := vB.GetRemoteObjectState(ctx, pdfRec.SHA256); err != nil || found {
 		t.Fatalf("remote-only state not cleared after fetch: found=%v err=%v", found, err)
 	}
-	states, err := engB.RemoteAssetStates(ctx)
+	states, err := engB.RemoteObjectStates(ctx)
 	if err != nil || len(states) != 0 {
-		t.Fatalf("RemoteAssetStates = %+v err=%v, want empty", states, err)
+		t.Fatalf("RemoteObjectStates = %+v err=%v, want empty", states, err)
 	}
 }
 
-func TestLazyAssetThresholdConfigSyncAllOfflineAndCancellation(t *testing.T) {
+func TestLazyObjectThresholdConfigSyncAllOfflineAndCancellation(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
 
 	data := bytes.Repeat([]byte("A"), 4096)
-	rec, err := f.vault.StoreBlobAsset(ctx, "mid.pdf", "application/pdf", data)
+	rec, err := f.vault.StoreBlobObject(ctx, "mid.pdf", "application/pdf", data)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	node, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Mid PDF",
-		Blob: &vault.NodeBlob{AssetID: rec.SHA256, Filename: "mid.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "mid.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(file): %v", err)
 	}
-	if res := f.sync(t, websync.TriggerManual); res.AssetsUploaded != 1 {
+	if res := f.sync(t, websync.TriggerManual); res.ObjectsUploaded != 1 {
 		t.Fatalf("upload result = %+v", res)
 	}
 
 	vB, engB := openPeerEngine(t, f.vault, f.server.URL())
-	if err := engB.SetLazyAssetThreshold(ctx, 1024); err != nil {
-		t.Fatalf("SetLazyAssetThreshold: %v", err)
+	if err := engB.SetLazyObjectThreshold(ctx, 1024); err != nil {
+		t.Fatalf("SetLazyObjectThreshold: %v", err)
 	}
-	if got := engB.LazyAssetThreshold(); got != 1024 {
-		t.Fatalf("LazyAssetThreshold = %d, want 1024", got)
+	if got := engB.LazyObjectThreshold(); got != 1024 {
+		t.Fatalf("LazyObjectThreshold = %d, want 1024", got)
 	}
 	if engB.SyncAllOffline() {
 		t.Fatalf("SyncAllOffline default = true, want false")
@@ -339,11 +343,11 @@ func TestLazyAssetThresholdConfigSyncAllOfflineAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sync with custom threshold: %v", err)
 	}
-	if res.AssetsDeferred != 1 || vB.HasLocalAsset(ctx, rec.SHA256) {
-		t.Fatalf("custom threshold sync = %+v local=%v, want deferred", res, vB.HasLocalAsset(ctx, rec.SHA256))
+	if res.ObjectsDeferred != 1 || vB.HasLocalObject(ctx, rec.SHA256) {
+		t.Fatalf("custom threshold sync = %+v local=%v, want deferred", res, vB.HasLocalObject(ctx, rec.SHA256))
 	}
 
-	// Sync-all-offline toggle pulls deferred assets automatically.
+	// Sync-all-offline toggle pulls deferred objects automatically.
 	if err := engB.SetSyncAllOffline(ctx, true); err != nil {
 		t.Fatalf("SetSyncAllOffline: %v", err)
 	}
@@ -358,8 +362,8 @@ func TestLazyAssetThresholdConfigSyncAllOfflineAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sync all offline: %v", err)
 	}
-	if res.AssetsDeferred != 0 || !vB.HasLocalAsset(ctx, rec.SHA256) {
-		t.Fatalf("sync all offline result = %+v local=%v", res, vB.HasLocalAsset(ctx, rec.SHA256))
+	if res.ObjectsDeferred != 0 || !vB.HasLocalObject(ctx, rec.SHA256) {
+		t.Fatalf("sync all offline result = %+v local=%v", res, vB.HasLocalObject(ctx, rec.SHA256))
 	}
 	_ = node
 
@@ -369,39 +373,39 @@ func TestLazyAssetThresholdConfigSyncAllOfflineAndCancellation(t *testing.T) {
 		t.Fatalf("NewEngine reload: %v", err)
 	}
 	defer func() { _ = engB2.Close() }()
-	if !engB2.SyncAllOffline() || engB2.LazyAssetThreshold() != 1024 {
-		t.Fatalf("reloaded settings offline=%v threshold=%d", engB2.SyncAllOffline(), engB2.LazyAssetThreshold())
+	if !engB2.SyncAllOffline() || engB2.LazyObjectThreshold() != 1024 {
+		t.Fatalf("reloaded settings offline=%v threshold=%d", engB2.SyncAllOffline(), engB2.LazyObjectThreshold())
 	}
 
-	// Cancellation aborts an in-flight on-demand download and leaves no partial asset.
+	// Cancellation aborts an in-flight on-demand download and leaves no partial object.
 	bigData := bytes.Repeat([]byte("B"), (6<<20)+7)
-	bigRec, err := f.vault.StoreBlobAsset(ctx, "cancel.pdf", "application/pdf", bigData)
+	bigRec, err := f.vault.StoreBlobObject(ctx, "cancel.pdf", "application/pdf", bigData)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(big): %v", err)
+		t.Fatalf("StoreBlobObject(big): %v", err)
 	}
 	if _, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Cancel PDF",
-		Blob: &vault.NodeBlob{AssetID: bigRec.SHA256, Filename: "cancel.pdf", MimeType: "application/pdf", ByteSize: bigRec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: bigRec.SHA256, Filename: "cancel.pdf", MimeType: "application/pdf", ByteSize: bigRec.ByteSize},
 	}); err != nil {
 		t.Fatalf("CreateNode(big): %v", err)
 	}
-	if res := f.sync(t, websync.TriggerManual); res.AssetsUploaded != 1 {
+	if res := f.sync(t, websync.TriggerManual); res.ObjectsUploaded != 1 {
 		t.Fatalf("upload big result = %+v", res)
 	}
-	// Peer uses default threshold now (fresh engine) -> large asset deferred.
+	// Peer uses default threshold now (fresh engine) -> large object deferred.
 	vC, engC := openPeerEngine(t, f.vault, f.server.URL())
-	if res, err := engC.Sync(ctx, websync.TriggerManual); err != nil || res.AssetsDeferred != 1 {
+	if res, err := engC.Sync(ctx, websync.TriggerManual); err != nil || res.ObjectsDeferred != 1 {
 		t.Fatalf("peer big sync = %+v err=%v", res, err)
 	}
-	if vC.HasLocalAsset(ctx, bigRec.SHA256) {
-		t.Fatalf("big asset unexpectedly fetched during sync")
+	if vC.HasLocalObject(ctx, bigRec.SHA256) {
+		t.Fatalf("big object unexpectedly fetched during sync")
 	}
 	f.server.AssetGETDelay = 250 * time.Millisecond
 	beforeGets := f.server.Counters()["get"]
 	cancelCtx, cancel := context.WithCancel(ctx)
 	errCh := make(chan error, 1)
 	go func() {
-		_, ferr := engC.FetchAsset(cancelCtx, bigRec.SHA256, nil)
+		_, ferr := engC.FetchObject(cancelCtx, bigRec.SHA256, nil)
 		errCh <- ferr
 	}()
 	deadline := time.Now().Add(3 * time.Second)
@@ -416,13 +420,13 @@ func TestLazyAssetThresholdConfigSyncAllOfflineAndCancellation(t *testing.T) {
 	select {
 	case ferr := <-errCh:
 		if ferr == nil || !errors.Is(ferr, context.Canceled) {
-			t.Fatalf("cancelled FetchAsset err = %v, want context.Canceled", ferr)
+			t.Fatalf("cancelled FetchObject err = %v, want context.Canceled", ferr)
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatalf("FetchAsset did not return after cancel")
+		t.Fatalf("FetchObject did not return after cancel")
 	}
-	if vC.HasLocalAsset(ctx, bigRec.SHA256) {
-		t.Fatalf("cancelled fetch stored partial asset")
+	if vC.HasLocalObject(ctx, bigRec.SHA256) {
+		t.Fatalf("cancelled fetch stored partial object")
 	}
 	entries, _ := os.ReadDir(filepath.Join(vC.RuntimeDir(), "tmp"))
 	for _, e := range entries {
@@ -432,43 +436,43 @@ func TestLazyAssetThresholdConfigSyncAllOfflineAndCancellation(t *testing.T) {
 	}
 }
 
-func TestCorruptRemoteAssetIsRejectedBySha256Verification(t *testing.T) {
+func TestCorruptRemoteObjectIsRejectedBySha256Verification(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
-	data := []byte("expected asset payload for digest verification")
-	rec, err := f.vault.StoreBlobAsset(ctx, "verify.pdf", "application/pdf", data)
+	data := []byte("expected object payload for digest verification")
+	rec, err := f.vault.StoreBlobObject(ctx, "verify.pdf", "application/pdf", data)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	if _, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Verify",
-		Blob: &vault.NodeBlob{AssetID: rec.SHA256, Filename: "verify.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "verify.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
 	}); err != nil {
 		t.Fatalf("CreateNode: %v", err)
 	}
-	if res := f.sync(t, websync.TriggerManual); res.AssetsUploaded != 1 {
+	if res := f.sync(t, websync.TriggerManual); res.ObjectsUploaded != 1 {
 		t.Fatalf("upload result = %+v", res)
 	}
-	// Corrupt the remote asset while keeping the expected content-addressed path.
-	f.server.SetFile(assetRelPath(rec.SHA256, "pdf"), []byte("corrupted bytes"))
+	// Corrupt the remote object while keeping the expected content-addressed path.
+	f.server.SetFile(objectRelPath(rec.SHA256, "pdf"), []byte("corrupted bytes"))
 
 	vB, engB := openPeerEngine(t, f.vault, f.server.URL())
 	res, err := engB.Sync(ctx, websync.TriggerManual)
-	if err == nil || !errors.Is(err, vault.ErrAssetChecksumMismatch) {
-		t.Fatalf("peer sync corrupt asset err = %v result=%+v, want ErrAssetChecksumMismatch", err, res)
+	if err == nil || !errors.Is(err, vault.ErrObjectChecksumMismatch) {
+		t.Fatalf("peer sync corrupt object err = %v result=%+v, want ErrObjectChecksumMismatch", err, res)
 	}
-	if vB.HasLocalAsset(ctx, rec.SHA256) {
-		t.Fatalf("corrupt remote asset was stored locally")
+	if vB.HasLocalObject(ctx, rec.SHA256) {
+		t.Fatalf("corrupt remote object was stored locally")
 	}
-	if _, err := engB.FetchAsset(ctx, rec.SHA256, nil); !errors.Is(err, vault.ErrAssetChecksumMismatch) {
-		t.Fatalf("FetchAsset corrupt err = %v, want ErrAssetChecksumMismatch", err)
+	if _, err := engB.FetchObject(ctx, rec.SHA256, nil); !errors.Is(err, vault.ErrObjectChecksumMismatch) {
+		t.Fatalf("FetchObject corrupt err = %v, want ErrObjectChecksumMismatch", err)
 	}
-	if vB.HasLocalAsset(ctx, rec.SHA256) {
-		t.Fatalf("corrupt FetchAsset stored local asset")
+	if vB.HasLocalObject(ctx, rec.SHA256) {
+		t.Fatalf("corrupt FetchObject stored local object")
 	}
 }
 
-func TestStreamingAssetTransferWithConfiguredVaultCipherFallback(t *testing.T) {
+func TestStreamingObjectTransferWithConfiguredVaultCipherFallback(t *testing.T) {
 	ctx := context.Background()
 	srv := webtest.New()
 	t.Cleanup(srv.Close)
@@ -490,14 +494,14 @@ func TestStreamingAssetTransferWithConfiguredVaultCipherFallback(t *testing.T) {
 	if _, err := engA.BindRemote(ctx, false); err != nil {
 		t.Fatalf("BindRemote A: %v", err)
 	}
-	data := []byte("cipher-stream-asset-payload")
-	rec, err := vA.StoreBlobAsset(ctx, "secret.pdf", "application/pdf", data)
+	data := []byte("cipher-stream-object-payload")
+	rec, err := vA.StoreBlobObject(ctx, "secret.pdf", "application/pdf", data)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	node, err := vA.CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Secret",
-		Blob: &vault.NodeBlob{AssetID: rec.SHA256, Filename: "secret.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "secret.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode: %v", err)
@@ -505,17 +509,17 @@ func TestStreamingAssetTransferWithConfiguredVaultCipherFallback(t *testing.T) {
 	if _, err := engA.Sync(ctx, websync.TriggerManual); err != nil {
 		t.Fatalf("Sync A: %v", err)
 	}
-	rawRemote, ok := srv.Data(assetRelPath(rec.SHA256, "pdf"))
+	rawRemote, ok := srv.Data(objectRelPath(rec.SHA256, "pdf"))
 	if !ok || bytes.Equal(rawRemote, data) {
-		t.Fatalf("remote encrypted asset missing or plaintext: exists=%v", ok)
+		t.Fatalf("remote encrypted object missing or plaintext: exists=%v", ok)
 	}
 	vB, engB := openPeerEngineWithCipher(t, vA, srv.URL(), cipher)
 	res, err := engB.Sync(ctx, websync.TriggerManual)
-	if err != nil || res.Pulled != 1 || res.AssetsDeferred != 0 {
+	if err != nil || res.Pulled != 1 || res.ObjectsDeferred != 0 {
 		t.Fatalf("peer cipher sync = %+v err=%v", res, err)
 	}
-	if _, got, err := vB.ReadAssetBytes(ctx, rec.SHA256); err != nil || !bytes.Equal(got, data) {
-		t.Fatalf("peer decrypted asset mismatch err=%v", err)
+	if _, got, err := vB.ReadObjectBytes(ctx, rec.SHA256); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("peer decrypted object mismatch err=%v", err)
 	}
 	if _, err := vB.GetNode(ctx, node.ID); err != nil {
 		t.Fatalf("peer node missing: %v", err)
