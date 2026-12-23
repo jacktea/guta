@@ -6,6 +6,7 @@ import type {
 } from "../conflictMerge.ts";
 import type { KdocDiffMergeDecisions } from "@docfabric/kdoc-editor-bundle/diff";
 import type { LinkSearchResult } from "../documentLinkPicker.ts";
+import type { ThemeDefinition } from "../theme.ts";
 import type {
   AckSavedPayload,
   GotaViewMode,
@@ -110,6 +111,11 @@ export type PluginConflictResult =
 export interface HostPreferences {
   locale: string;
   themeMode: string;
+  themeId?: string;
+  theme?: ThemeDefinition;
+  lightTheme?: ThemeDefinition;
+  darkTheme?: ThemeDefinition;
+  effectiveThemeMode?: "light" | "dark";
 }
 
 export interface PluginHostContext {
@@ -117,6 +123,10 @@ export interface PluginHostContext {
   readonly locale: string;
   /** Active native theme mode: system | light | dark. */
   readonly themeMode: string;
+  /** Resolved effective theme definition matching themeMode + system appearance. */
+  readonly theme?: ThemeDefinition;
+  /** Resolved effective light/dark mode for third-party components. */
+  readonly effectiveThemeMode?: "light" | "dark";
   /** Host-owned shortcuts that plugins must not handle themselves. */
   readonly shortcuts: readonly string[];
   /** Raw bridge call to HostBridge methods for host-specific operations. */

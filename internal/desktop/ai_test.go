@@ -750,15 +750,15 @@ func TestDesktopAISidebarNativeUIModelAndHostBridge(t *testing.T) {
 		t.Fatalf("Click AI 设置: %v", err)
 	}
 	tt.Frame()
-	if !f.state.AIProviderDialogOpen.Peek() || !tt.HasText("AI 模型服务设置") {
-		t.Fatalf("AI provider settings dialog did not open; open=%v texts=%v", f.state.AIProviderDialogOpen.Peek(), tt.Texts())
+	if !f.state.SettingsOpen.Peek() || f.state.SettingsTab.Peek() != desktop.SettingsTabAI || !tt.HasText("AI 模型服务设置") {
+		t.Fatalf("AI settings tab did not open inside Settings; open=%v tab=%q texts=%v", f.state.SettingsOpen.Peek(), f.state.SettingsTab.Peek(), tt.Texts())
 	}
 	if err := tt.Click("关闭"); err != nil {
 		t.Fatalf("Click 关闭: %v", err)
 	}
 	tt.Frame()
-	if f.state.AIProviderDialogOpen.Peek() {
-		t.Fatal("AI provider settings dialog did not close")
+	if f.state.SettingsOpen.Peek() {
+		t.Fatal("Settings dialog did not close")
 	}
 
 	// Sending from the native UI launches a turn and streams into the message list.

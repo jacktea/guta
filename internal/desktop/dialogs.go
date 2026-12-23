@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 // Settings tab keys.
 const (
 	SettingsTabVault      = "vault"
+	SettingsTabAI         = "ai"
 	SettingsTabSync       = "sync"
 	SettingsTabExport     = "export"
 	SettingsTabGC         = "gc"
@@ -141,7 +144,7 @@ func paletteDialogView(st *ShellState) {
 // settingsDialogView renders the Obsidian-style two-column categorized Settings modal
 // with a bounded height and scrollable right pane so it never clips on laptop screens.
 func settingsDialogView(st *ShellState) {
-	ui.Column().Style(s.Width(s.Fill), s.Height(500), s.Gap(0)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(560), s.Gap(0)).Children(func() {
 		ui.Dynamic(func() {
 			t := st.T()
 			activeTab := st.SettingsTab.Get()
@@ -165,10 +168,11 @@ func settingsDialogView(st *ShellState) {
 							label string
 						}{
 							{SettingsTabVault, t.SettingsNavVault},
+							{SettingsTabAppearance, t.SettingsNavAppearance},
+							{SettingsTabAI, t.SettingsNavAI},
 							{SettingsTabSync, t.SettingsNavSync},
 							{SettingsTabExport, t.SettingsNavExport},
 							{SettingsTabGC, t.SettingsNavGC},
-							{SettingsTabAppearance, t.SettingsNavAppearance},
 						}
 						for _, item := range navItems {
 							it := item
@@ -197,6 +201,9 @@ func settingsDialogView(st *ShellState) {
 					ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 						ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(18, 22), s.Gap(12)).Children(func() {
 							switch activeTab {
+							case SettingsTabAI:
+								aiSettingsContentView(st)
+
 							case SettingsTabSync:
 								ui.Text(t.WebDAVSectionTitle).Style(s.FontSize(15), s.FontWeight(s.Semibold))
 								ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
@@ -301,9 +308,200 @@ func settingsDialogView(st *ShellState) {
 									})
 								})
 
+								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(s.Palette.Border))
+
+								ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+									ui.Text(t.ThemeGalleryTitle).Style(fieldLabelSt)
+									ui.Text(t.ThemeGalleryDesc).Style(fieldHintSt)
+									themes := st.AvailableThemes.Get()
+									curLocale := st.Locale.Get()
+									curMode := st.ThemeMode.Get()
+									curThemeID := st.ThemeID.Get()
+									lightPair := st.LightThemeID.Get()
+									darkPair := st.DarkThemeID.Get()
+
+									ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+										if curMode == ThemeModeSystem {
+											lightName := st.resolveThemeByID(lightPair, ThemeModeLight).DisplayName(curLocale)
+											darkName := st.resolveThemeByID(darkPair, ThemeModeDark).DisplayName(curLocale)
+											ui.Text(fmt.Sprintf(t.ThemeSystemPairHintFmt, lightName, darkName)).Style(
+												s.FontSize(12),
+												s.TextColor(s.Palette.TextMuted),
+												s.Padding(6, 10),
+												s.Radius(6),
+												s.Background(s.Palette.Surface),
+												s.BorderWidth(1),
+												s.BorderColor(s.Palette.Border),
+											)
+										}
+										for _, th := range themes {
+											item := th
+											isSingleActive := curMode != ThemeModeSystem && curThemeID == item.ID
+											isLightPair := curMode == ThemeModeSystem && item.ID == lightPair
+											isDarkPair := curMode == ThemeModeSystem && item.ID == darkPair
+											cardSt := s.Of(
+												s.Width(s.Fill),
+												s.Padding(8, 10),
+												s.Gap(10),
+												s.Align(s.Center),
+												s.Radius(8),
+												s.Background(s.Palette.Surface),
+												s.BorderWidth(1),
+												s.BorderColor(s.Palette.Border),
+											)
+											// Only highlight a single card when explicitly active so two
+											// paired system themes never look simultaneously "enabled".
+											if isSingleActive {
+												cardSt = s.Of(cardSt, s.BorderColor(s.Palette.Accent))
+											}
+											ui.Row().Style(cardSt).Children(func() {
+												// Color swatch dots.
+												ui.Row().Style(s.Gap(3), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+													for _, col := range []string{
+														item.Tokens.Background,
+														item.Tokens.Surface,
+														item.Tokens.Text,
+														item.Tokens.Accent,
+													} {
+														ui.Box().Style(
+															s.Width(14),
+															s.Height(14),
+															s.Radius(7),
+															s.Background(styleColor(col, "#888888")),
+															s.BorderWidth(1),
+															s.BorderColor(s.Palette.Border),
+														)
+													}
+												})
+
+												ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+													ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
+														ui.Text(item.DisplayName(curLocale)).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
+														badge := t.ThemeBuiltinBadge
+														if !item.Builtin {
+															badge = t.ThemeCustomBadge
+														}
+														ui.Text(badge).Style(s.FontSize(10), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.Background), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+														if isSingleActive {
+															ui.Text(t.ThemeActiveBadge).Style(s.FontSize(10), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+														} else if isLightPair {
+															ui.Text(t.ThemeLightPairBadge).Style(s.FontSize(10), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.Background), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+														} else if isDarkPair {
+															ui.Text(t.ThemeDarkPairBadge).Style(s.FontSize(10), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.Background), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+														}
+													})
+													modeTag := t.ThemeLight
+													if item.Mode == ThemeModeDark {
+														modeTag = t.ThemeDark
+													}
+													ui.Text(modeTag + " · " + item.ID).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+												})
+
+												ui.Row().Style(s.Gap(4), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+													if !isSingleActive {
+														ui.Button(t.AIProviderUse).Style(compactChipSt).OnClick(func() {
+															_ = st.SelectTheme(item.ID)
+														})
+													}
+													if curMode == ThemeModeSystem {
+														if item.Mode == ThemeModeLight && !isLightPair {
+															ui.Button(t.ThemeSetLightPair).Style(compactChipSt).OnClick(func() {
+																_ = st.SelectThemeForMode(item.ID)
+															})
+														} else if item.Mode == ThemeModeDark && !isDarkPair {
+															ui.Button(t.ThemeSetDarkPair).Style(compactChipSt).OnClick(func() {
+																_ = st.SelectThemeForMode(item.ID)
+															})
+														}
+													}
+													if !item.Builtin {
+														ui.Button(t.ThemeDeleteBtn).Style(s.Of(compactChipSt, s.TextColor(s.Palette.Danger))).OnClick(func() {
+															_ = st.DeleteCustomTheme(item.ID)
+														})
+													}
+												})
+											})
+										}
+									})
+								})
+
+								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(s.Palette.Border))
+
+								ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+									ui.Text(t.ThemeCustomSection).Style(fieldLabelSt)
+									ui.Text(t.ThemeCustomDesc).Style(fieldHintSt)
+									if dir := st.CustomThemesDir(); dir != "" {
+										ui.Text(fmt.Sprintf(t.ThemeDirLabelFmt, dir)).Style(fieldHintSt)
+									}
+									ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+										ui.PrimaryButton(t.ThemeImportBtn).OnClick(st.ImportCustomThemeWithPicker)
+										ui.Button(t.ThemeExportTplBtn).OnClick(st.ExportThemeTemplateWithPicker)
+										ui.Button(t.ThemeOpenDirBtn).OnClick(st.OpenThemesDir)
+										ui.Button(t.ThemeReloadBtn).OnClick(st.ReloadThemes)
+									})
+									if warn := st.ThemeWarning.Get(); warn != "" {
+										ui.Text(warn).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
+									}
+								})
+
 							default: // SettingsTabVault
 								ui.Text(t.SettingsNavVault).Style(s.FontSize(15), s.FontWeight(s.Semibold))
 								ui.Text(t.VaultSectionDesc).Style(fieldHintSt)
+
+								ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+									ui.PrimaryButton(t.VaultOpenOtherBtn).OnClick(st.OpenVaultWithPicker)
+									ui.Button(t.VaultCreateOtherBtn).OnClick(st.CreateVaultWithPicker)
+								})
+
+								ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+									ui.Text(t.VaultRecentTitle).Style(fieldLabelSt)
+									activePath := filepath.Clean(strings.TrimSpace(st.VaultPath.Get()))
+									vaults := st.RecentVaults.Get()
+									if len(vaults) == 0 {
+										ui.Text(t.VaultRecentEmpty).Style(fieldHintSt)
+									} else {
+										for _, v := range vaults {
+											entry := v
+											isActive := activePath != "" && activePath != "." && filepath.Clean(entry.Root) == activePath
+											rowSt := s.Of(
+												s.Width(s.Fill),
+												s.Padding(8, 10),
+												s.Gap(8),
+												s.Align(s.Center),
+												s.Radius(6),
+												s.Background(s.Palette.Surface),
+												s.BorderWidth(1),
+												s.BorderColor(s.Palette.Border),
+											)
+											if isActive {
+												rowSt = s.Of(rowSt, s.BorderColor(s.Palette.Accent))
+											}
+											ui.Row().Style(rowSt).Children(func() {
+												ui.Icon(icons().vault).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(s.Palette.Accent))
+												ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+													ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+														ui.Text(entry.Name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
+														if isActive {
+															ui.Text(t.VaultActiveBadge).Style(s.FontSize(10), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+														}
+													})
+													ui.Text(entry.Root).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+												})
+												if !isActive {
+													ui.Button(t.VaultSwitchBtn).Style(compactChipSt).OnClick(func() {
+														st.SwitchVaultFromUI(entry.Root)
+													})
+												}
+												ui.Button(t.VaultRemoveBtn).Style(s.Of(compactChipSt, s.TextColor(s.Palette.TextMuted))).OnClick(func() {
+													_ = st.RemoveRecentVault(entry.Root)
+												})
+											})
+										}
+									}
+								})
+
+								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(s.Palette.Border))
+
 								ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 									ui.Text(t.VaultPathLabel).Style(fieldLabelSt)
 									ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -482,33 +680,6 @@ func proposalDiffDialogView(st *ShellState) {
 				ui.Button(t.AcceptProposal).OnClick(func() { st.AcceptProposalFromUI(panel.ProposalID) })
 				ui.Button(t.Reject).OnClick(func() { st.RejectProposalFromUI(panel.ProposalID) })
 				ui.Button(t.Cancel).OnClick(st.CancelProposalDiffFromUI)
-			})
-		})
-	})
-}
-
-func trashDialogView(st *ShellState) {
-	ui.Column().Style(s.Width(460), s.Gap(10)).Children(func() {
-		ui.Dynamic(func() {
-			t := st.T()
-			ui.Text(t.TrashTitle).Style(s.FontSize(15), s.FontWeight(s.Semibold))
-			ui.Text(t.TrashDesc).Style(mutedSt)
-			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(260)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-					ui.For(st.TrashItems, func(item TrashItem) string { return item.ID }, func(item TrashItem) {
-						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.Text(item.Title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-							ui.Button(t.RestorePrefix + item.Title).Style(compactChipSt).OnClick(func() {
-								st.RequestRestoreFromTrash(item.ID)
-							})
-						})
-					})
-				})
-			})
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(t.EmptyTrash).OnClick(st.EmptyTrashFromUI)
-				ui.Button(t.PurgeExpired).OnClick(st.PurgeExpiredTrashFromUI)
-				ui.PrimaryButton(t.Close).OnClick(func() { st.TrashOpen.Set(false) })
 			})
 		})
 	})

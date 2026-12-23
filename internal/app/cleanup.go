@@ -67,6 +67,30 @@ func (a *App) PurgeExpiredTrash(ctx context.Context) (vault.PurgeResult, error) 
 	return a.purgeTrashNodes(ctx, v, ids)
 }
 
+// PurgeTrashNodes physically purges the specified soft-deleted nodes locally
+// and, when WebDAV sync is configured, sends remote DELETE first so failed
+// remote deletions never resurrect local nodes on the next sync.
+func (a *App) PurgeTrashNodes(ctx context.Context, ids []string) (vault.PurgeResult, error) {
+	v, err := a.requireVault()
+	if err != nil {
+		return vault.PurgeResult{}, err
+	}
+	seen := make(map[string]struct{}, len(ids))
+	clean := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		clean = append(clean, id)
+	}
+	return a.purgeTrashNodes(ctx, v, clean)
+}
+
 func (a *App) purgeTrashNodes(ctx context.Context, v *vault.Vault, ids []string) (vault.PurgeResult, error) {
 	if len(ids) == 0 {
 		return vault.PurgeResult{PurgedIDs: []string{}}, nil

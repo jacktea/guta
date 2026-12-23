@@ -47,6 +47,7 @@ export interface DocumentAiModalProps {
   previewHost: ComponentProps<typeof KdocEditor>["previewHost"];
   onApply: (nextKdoc: Record<string, unknown>, mode: "replace" | "append") => void;
   onClose: () => void;
+  theme?: "light" | "dark" | "auto";
 }
 
 type ModalStatus = "idle" | "streaming" | "ready" | "error";
@@ -63,6 +64,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
     previewHost,
     onApply,
     onClose,
+    theme = "auto",
   } = props;
 
   const [action, setAction] = useState<KdocAiAction>(initialAction);
@@ -472,7 +474,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                       value: previewDoc,
                       editable: false,
                       mode: "preview",
-                      theme: "auto",
+                      theme,
                       imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
                       allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
                       resourceAdapter,
@@ -502,7 +504,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                       allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
                       allowLoopbackHttp: false,
                       previewHost,
-                      theme: "auto",
+                      theme,
                       locale: "zh",
                     }),
               ),

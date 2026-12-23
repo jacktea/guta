@@ -13,6 +13,7 @@ import (
 	"github.com/jacktea/gota/internal/app"
 	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/llm"
+	"github.com/jacktea/gota/internal/platform"
 	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
@@ -60,10 +61,18 @@ type ShellState struct {
 	VaultPath         *ui.Signal[string]
 	VaultID           *ui.Signal[string]
 	TreeItems         *ui.Signal[[]TreeItem]
-	TrashItems        *ui.Signal[[]TrashItem]
-	SelectedNodeID    *ui.Signal[string]
-	TrashOpen         *ui.Signal[bool]
-	SettingsOpen      *ui.Signal[bool]
+	TrashItems            *ui.Signal[[]TrashItem]
+	SelectedNodeID        *ui.Signal[string]
+	TrashOpen             *ui.Signal[bool]
+	TrashSelectedIDs      *ui.Signal[[]string]
+	TrashSearchQuery      *ui.Signal[string]
+	TrashTypeFilter       *ui.Signal[string]
+	TrashConfirmOpen      *ui.Signal[bool]
+	TrashConfirmAction    *ui.Signal[string]
+	TrashConfirmIDs       *ui.Signal[[]string]
+	TrashBatchRestoreOpen *ui.Signal[bool]
+	TrashBatchRestoreIDs  *ui.Signal[[]string]
+	SettingsOpen          *ui.Signal[bool]
 	VaultPathInput    *ui.Signal[string]
 	NewItemTitle      *ui.Signal[string]
 	NodeTitleInput    *ui.Signal[string]
@@ -122,9 +131,15 @@ type ShellState struct {
 	AssetGCSafetyDaysInput *ui.Signal[string]
 	AssetGCReport          *ui.Signal[string]
 
-	// Obsidian-style workspace layout & i18n state.
+	// Obsidian-style workspace layout, multi-theme & i18n state.
 	Locale            *ui.Signal[string]
 	ThemeMode         *ui.Signal[string]
+	ThemeID           *ui.Signal[string]
+	LightThemeID      *ui.Signal[string]
+	DarkThemeID       *ui.Signal[string]
+	AvailableThemes   *ui.Signal[[]ThemeDefinition]
+	ThemeWarning      *ui.Signal[string]
+	RecentVaults      *ui.Signal[[]platform.VaultEntry]
 	SettingsTab       *ui.Signal[string]
 	ExpandedToolCards *ui.Signal[[]string]
 	LeftSidebarOpen   *ui.Signal[bool]
@@ -168,6 +183,14 @@ type ShellState struct {
 	AIProviderTemperatureInput *ui.Signal[string]
 	AIProviderMaxTokensInput   *ui.Signal[string]
 	AIProviderAPIKeyInput      *ui.Signal[string]
+	AISettingsFeedback         *ui.Signal[string]
+
+	prefsMu            sync.Mutex
+	prefsState         *resolvedPreferences
+	prefsSaver         func(platform.DesktopPreferences) error
+	windowBgSetter     func(string)
+	customThemesDir    string
+	vaultRegistrySaver func(platform.VaultRegistry) error
 
 	aiMu                  sync.Mutex
 	aiService             *agent.Service
@@ -201,6 +224,8 @@ type ShellState struct {
 	docTitleMu          sync.Mutex
 	docTitleDocID       string
 	docTitleLastApplied string
+	docTitleSyncPending bool
+	docTitleStaleInput  string
 	docTitleTimer       *time.Timer
 	docTitleGen         uint64
 	docTitleFocusSeen   int
@@ -248,10 +273,18 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		VaultPath:           ui.NewSignal(""),
 		VaultID:             ui.NewSignal(""),
 		TreeItems:           ui.NewSignalFunc([]TreeItem(nil), slices.Equal[[]TreeItem]),
-		TrashItems:          ui.NewSignalFunc([]TrashItem(nil), slices.Equal[[]TrashItem]),
-		SelectedNodeID:      ui.NewSignal(""),
-		TrashOpen:           ui.NewSignal(false),
-		SettingsOpen:        ui.NewSignal(false),
+		TrashItems:            ui.NewSignalFunc([]TrashItem(nil), slices.Equal[[]TrashItem]),
+		SelectedNodeID:        ui.NewSignal(""),
+		TrashOpen:             ui.NewSignal(false),
+		TrashSelectedIDs:      ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		TrashSearchQuery:      ui.NewSignal(""),
+		TrashTypeFilter:       ui.NewSignal(TrashFilterAll),
+		TrashConfirmOpen:      ui.NewSignal(false),
+		TrashConfirmAction:    ui.NewSignal(""),
+		TrashConfirmIDs:       ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		TrashBatchRestoreOpen: ui.NewSignal(false),
+		TrashBatchRestoreIDs:  ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
+		SettingsOpen:          ui.NewSignal(false),
 		VaultPathInput:      ui.NewSignal(""),
 		NewItemTitle:        ui.NewSignal(""),
 		NodeTitleInput:      ui.NewSignal(""),
@@ -312,6 +345,12 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 
 		Locale:            ui.NewSignal(LocaleZH),
 		ThemeMode:         ui.NewSignal(ThemeModeSystem),
+		ThemeID:           ui.NewSignal(ThemeIDObsidianLight),
+		LightThemeID:      ui.NewSignal(ThemeIDObsidianLight),
+		DarkThemeID:       ui.NewSignal(ThemeIDObsidianDark),
+		AvailableThemes:   ui.NewSignalFunc(BuiltinThemes(), themesEqual),
+		ThemeWarning:      ui.NewSignal(""),
+		RecentVaults:      ui.NewSignalFunc([]platform.VaultEntry(nil), vaultEntriesEqual),
 		SettingsTab:       ui.NewSignal(SettingsTabVault),
 		ExpandedToolCards: ui.NewSignalFunc([]string(nil), slices.Equal[[]string]),
 		LeftSidebarOpen:   ui.NewSignal(true),
@@ -349,6 +388,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		AIProviderTemperatureInput: ui.NewSignal("0.7"),
 		AIProviderMaxTokensInput:   ui.NewSignal("2048"),
 		AIProviderAPIKeyInput:      ui.NewSignal(""),
+		AISettingsFeedback:         ui.NewSignal(""),
 		secretStore:                a.SecretStore(),
 	}
 	st.app.SetSyncGuard(st, st)
@@ -473,9 +513,14 @@ var (
 // main workspace (single reused ui.WebView), and on-demand right AI sidebar.
 func ShellView(st *ShellState) func() {
 	return func() {
-		applyObsidianTheme(st.ThemeMode.Peek())
+		applyShellTheme(st)
 		ui.Effect(func() {
-			applyObsidianTheme(st.ThemeMode.Get())
+			_ = st.ThemeMode.Get()
+			_ = st.ThemeID.Get()
+			_ = st.LightThemeID.Get()
+			_ = st.DarkThemeID.Get()
+			_ = st.AvailableThemes.Get()
+			applyShellTheme(st)
 		})
 		st.BindUI(ui.Current().Post)
 		if _, err := st.ensureAIService(); err != nil {
@@ -486,28 +531,36 @@ func ShellView(st *ShellState) func() {
 			ui.Shortcut(spec.Mods, spec.Key, func() { st.TriggerShortcut(id) })
 		}
 
-		ui.Row().Style(shellFill, s.Background(s.Palette.Background)).Children(func() {
-			activityRibbonView(st)
-			ui.Split(
-				st.LeftSidebarWidth,
-				func() { fileExplorerView(st) },
-				func() {
-					ui.Split(
-						st.AISidebarWidth,
-						func() { mainWorkspaceView(st) },
-						func() { aiSidebarView(st) },
-					).
-						Second().
-						Collapsed(func() bool { return !st.AISidebarOpen.Get() }).
-						Reset(300).
-						Limits(ui.SplitLimits{FirstMin: 320, SecondMin: 260, SecondMax: 480}).
-						Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0))
-				},
-			).
-				Collapsed(func() bool { return !st.LeftSidebarOpen.Get() }).
-				Reset(240).
-				Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 420, SecondMin: 320}).
-				Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0))
+		ui.Column().Style(shellFill, s.Background(s.Palette.Background)).Children(func() {
+			titleBarView(st)
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch)).Children(func() {
+				activityRibbonView(st)
+				ui.Show(func() bool { return st.TrashOpen.Get() },
+					func() { trashView(st) },
+					func() {
+						ui.Split(
+							st.LeftSidebarWidth,
+							func() { fileExplorerView(st) },
+							func() {
+								ui.Split(
+									st.AISidebarWidth,
+									func() { mainWorkspaceView(st) },
+									func() { aiSidebarView(st) },
+								).
+									Second().
+									Collapsed(func() bool { return !st.AISidebarOpen.Get() }).
+									Reset(300).
+									Limits(ui.SplitLimits{FirstMin: 320, SecondMin: 260, SecondMax: 480}).
+									Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0))
+							},
+						).
+							Collapsed(func() bool { return !st.LeftSidebarOpen.Get() }).
+							Reset(240).
+							Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 420, SecondMin: 320}).
+							Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0))
+					},
+				)
+			})
 		})
 
 		ui.Dialog(st.AIProviderDialogOpen, func(panel ui.Element) {
@@ -526,7 +579,14 @@ func ShellView(st *ShellState) func() {
 		ui.Dialog(st.ConflictMergeOpen, func(ui.Element) { conflictMergeDialogView(st) })
 		ui.Dialog(st.ProposalsOpen, func(ui.Element) { proposalsDialogView(st) })
 		ui.Dialog(st.ProposalDiffOpen, func(ui.Element) { proposalDiffDialogView(st) })
-		ui.Dialog(st.TrashOpen, func(ui.Element) { trashDialogView(st) })
+		ui.Dialog(st.TrashConfirmOpen, func(panel ui.Element) {
+			panel.Style(s.Width(460), s.MaxWidth(460), s.Padding(0))
+			trashConfirmDialogView(st)
+		})
+		ui.Dialog(st.TrashBatchRestoreOpen, func(panel ui.Element) {
+			panel.Style(s.Width(460), s.MaxWidth(460), s.Padding(0))
+			trashBatchRestoreDialogView(st)
+		})
 		ui.Dialog(st.ImportDialogOpen, func(ui.Element) { importDialogView(st) })
 		ui.Dialog(st.ExportDialogOpen, func(ui.Element) { exportDialogView(st) })
 		ui.Dialog(st.RestoreDialogOpen, func(ui.Element) { restoreDialogView(st) })

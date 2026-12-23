@@ -686,3 +686,378 @@ func TestHostBridgeDirtyProbeAndFlushContract(t *testing.T) {
 		t.Fatalf("flushed rev = %d, want 2", node.Rev)
 	}
 }
+
+func TestTabBarEqualWidthSqueezedIconClickAndClose(t *testing.T) {
+	ctx, state, _, docA, docB := setupTabState(t)
+	shortDoc, err := state.CreateDocument(ctx, "", "A", testDocMap("Short"))
+	if err != nil {
+		t.Fatalf("CreateDocument(short): %v", err)
+	}
+	longDoc, err := state.CreateDocument(ctx, "", "Very Long Document Title That Normally Stretches Wide", testDocMap("Long"))
+	if err != nil {
+		t.Fatalf("CreateDocument(long): %v", err)
+	}
+
+	if _, err := state.OpenTab(ctx, shortDoc.ID); err != nil {
+		t.Fatalf("OpenTab(short): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, longDoc.ID); err != nil {
+		t.Fatalf("OpenTab(long): %v", err)
+	}
+
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 720)
+	tt.Frame()
+	tt.Frame() // allow tabArea.Size() reactive update
+
+	// 1. When tabs fit comfortably: initial default width (180px), no scroll arrows,
+	// and "+" sits immediately after the last tab.
+	shortInfo, ok := tt.AccessByRole(ui.RoleTab, "A")
+	if !ok {
+		t.Fatalf("missing short tab A; all=%+v", tt.AccessAll())
+	}
+	longInfo, ok := tt.AccessByRole(ui.RoleTab, "Very Long Document Title That Normally Stretches Wide")
+	if !ok {
+		t.Fatalf("missing long tab; all=%+v", tt.AccessAll())
+	}
+	if shortInfo.Bounds.W < 179 || shortInfo.Bounds.W > 181 {
+		t.Fatalf("initial short tab width = %v, want 180", shortInfo.Bounds.W)
+	}
+	if diff := shortInfo.Bounds.W - longInfo.Bounds.W; diff < -1 || diff > 1 {
+		t.Fatalf("tabs are not equal width: short=%v long=%v", shortInfo.Bounds.W, longInfo.Bounds.W)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "向左滚动标签"); ok {
+		t.Fatalf("unexpected left scroll arrow when tabs fit")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "向右滚动标签"); ok {
+		t.Fatalf("unexpected right scroll arrow when tabs fit")
+	}
+	plusInfo, ok := tt.AccessByRole(ui.RoleButton, "新建标签")
+	if !ok {
+		t.Fatalf("missing 新建标签 button")
+	}
+	if gap := plusInfo.Bounds.X - (longInfo.Bounds.X + longInfo.Bounds.W); gap < 0 || gap > 10 {
+		t.Fatalf("expected + right after last tab, gap=%v (long end=%v plus x=%v)", gap, longInfo.Bounds.X+longInfo.Bounds.W, plusInfo.Bounds.X)
+	}
+
+	// 2. When cumulative default width exceeds available width (still >= min width):
+	// tabs shrink proportionally with equal width, no scroll arrows yet.
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("OpenTab(A): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, docB.ID); err != nil {
+		t.Fatalf("OpenTab(B): %v", err)
+	}
+	docC, err := state.CreateDocument(ctx, "", "Doc C", testDocMap("C"))
+	if err != nil {
+		t.Fatalf("CreateDocument(C): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, docC.ID); err != nil {
+		t.Fatalf("OpenTab(C): %v", err)
+	}
+	tt.Resize(960, 640)
+	tt.Frame()
+	tt.Frame()
+
+	shortInfo, _ = tt.AccessByRole(ui.RoleTab, "A")
+	longInfo, _ = tt.AccessByRole(ui.RoleTab, "Very Long Document Title That Normally Stretches Wide")
+	if shortInfo.Bounds.W >= 180 || shortInfo.Bounds.W <= 96 {
+		t.Fatalf("shrunk tab width = %v, want strictly between 96 and 180", shortInfo.Bounds.W)
+	}
+	if diff := shortInfo.Bounds.W - longInfo.Bounds.W; diff < -1 || diff > 1 {
+		t.Fatalf("shrunk tabs are not equal width: short=%v long=%v", shortInfo.Bounds.W, longInfo.Bounds.W)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "向左滚动标签"); ok {
+		t.Fatalf("unexpected left scroll arrow before hitting min width")
+	}
+
+	// 3. When tabs hit minimum width in a narrow window: tabs clamp to 96px,
+	// left/right scroll arrows appear, and "+" stays locked on the right.
+	for i := 0; i < 5; i++ {
+		extra, err := state.CreateDocument(ctx, "", "Extra Tab "+string(rune('1'+i)), testDocMap("Extra"))
+		if err != nil {
+			t.Fatalf("CreateDocument(extra %d): %v", i, err)
+		}
+		if _, err := state.OpenTab(ctx, extra.ID); err != nil {
+			t.Fatalf("OpenTab(extra %d): %v", i, err)
+		}
+	}
+	tt.Resize(640, 480)
+	tt.Frame()
+	tt.Frame()
+
+	shortInfo, ok = tt.AccessByRole(ui.RoleTab, "A")
+	if !ok {
+		t.Fatalf("missing squeezed tab A after resize")
+	}
+	longInfo, ok = tt.AccessByRole(ui.RoleTab, "Very Long Document Title That Normally Stretches Wide")
+	if !ok {
+		t.Fatalf("missing squeezed long tab after resize")
+	}
+	if shortInfo.Bounds.W < 95 || shortInfo.Bounds.W > 97 {
+		t.Fatalf("minimum tab width = %v, want 96", shortInfo.Bounds.W)
+	}
+	if diff := shortInfo.Bounds.W - longInfo.Bounds.W; diff < -1 || diff > 1 {
+		t.Fatalf("squeezed tabs are not equal width: short=%v long=%v", shortInfo.Bounds.W, longInfo.Bounds.W)
+	}
+	leftArrow, hasLeft := tt.AccessByRole(ui.RoleButton, "向左滚动标签")
+	rightArrow, hasRight := tt.AccessByRole(ui.RoleButton, "向右滚动标签")
+	if !hasLeft || !hasRight {
+		t.Fatalf("expected scroll arrows at min width: left=%v right=%v", hasLeft, hasRight)
+	}
+	plusInfo, _ = tt.AccessByRole(ui.RoleButton, "新建标签")
+	menuInfo, ok := tt.AccessNamed("打开的标签页")
+	if !ok {
+		t.Fatalf("missing 打开的标签页 button")
+	}
+	if !(leftArrow.Bounds.X < shortInfo.Bounds.X && rightArrow.Bounds.X < plusInfo.Bounds.X && plusInfo.Bounds.X < menuInfo.Bounds.X) {
+		t.Fatalf("unexpected overflow tab bar order: left=%v tabA=%v right=%v plus=%v menu=%v",
+			leftArrow.Bounds.X, shortInfo.Bounds.X, rightArrow.Bounds.X, plusInfo.Bounds.X, menuInfo.Bounds.X)
+	}
+
+	// Clicking right scroll arrow shifts tab A left.
+	beforeX := shortInfo.Bounds.X
+	if err := tt.Click("向右滚动标签"); err != nil {
+		t.Fatalf("Click 向右滚动标签: %v", err)
+	}
+	tt.Frame()
+	if scrolledA, ok := tt.AccessByRole(ui.RoleTab, "A"); ok && scrolledA.Bounds.X >= beforeX {
+		t.Fatalf("expected scrolling right to shift tab A left: before=%v after=%v", beforeX, scrolledA.Bounds.X)
+	}
+	if err := tt.Click("向左滚动标签"); err != nil {
+		t.Fatalf("Click 向左滚动标签: %v", err)
+	}
+	tt.Frame()
+
+	// Click strictly on the leftmost icon zone of the inactive tab "A".
+	shortInfo, _ = tt.AccessByRole(ui.RoleTab, "A")
+	iconPoint := ui.Point{
+		X: shortInfo.Bounds.X + 10,
+		Y: shortInfo.Bounds.Y + shortInfo.Bounds.H/2,
+	}
+	tt.ClickAt(iconPoint)
+	eventually(t, 2*time.Second, "clicking squeezed tab icon switches active tab", func() bool {
+		tt.Frame()
+		tabs, _ := state.ListTabs(ctx)
+		for _, tab := range tabs {
+			if tab.Active {
+				return tab.DocID == shortDoc.ID
+			}
+		}
+		return false
+	})
+
+	// Scroll right so inactive tab "Doc A" is fully inside the viewport, then
+	// click its close button and verify the active tab remains "A".
+	if err := tt.Click("向右滚动标签"); err != nil {
+		t.Fatalf("Click 向右滚动标签 to reveal Doc A: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("关闭 Doc A"); err != nil {
+		t.Fatalf("Click 关闭 Doc A: %v", err)
+	}
+	eventually(t, 2*time.Second, "closing inactive tab leaves active tab intact", func() bool {
+		tt.Frame()
+		tabs, _ := state.ListTabs(ctx)
+		activeDoc := ""
+		for _, tab := range tabs {
+			if tab.DocID == docA.ID {
+				return false
+			}
+			if tab.Active {
+				activeDoc = tab.DocID
+			}
+		}
+		return activeDoc == shortDoc.ID
+	})
+
+	// 4. Widening the window restores default width, hides arrows, and puts "+" back after last tab.
+	tt.Resize(2400, 720)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "向左滚动标签"); ok {
+		t.Fatalf("expected scroll arrows hidden after widening window")
+	}
+	if got, _ := tt.AccessByRole(ui.RoleTab, "A"); got.Bounds.W < 179 || got.Bounds.W > 181 {
+		t.Fatalf("restored tab width = %v, want 180", got.Bounds.W)
+	}
+}
+
+func TestTabBarDropdownMenuSwitchCloseOtherAndCloseAll(t *testing.T) {
+	ctx, state, rt, docA, docB := setupTabState(t)
+	docC, err := state.CreateDocument(ctx, "", "Doc C", testDocMap("Gamma"))
+	if err != nil {
+		t.Fatalf("CreateDocument(C): %v", err)
+	}
+	state.SetAutosaveDelay(5 * time.Second)
+
+	tt := ui.NewTester(desktop.ShellView(state), 960, 640)
+	tt.Frame()
+
+	// Persistent dropdown button exists even when no tabs are open.
+	if err := tt.Click("打开的标签页"); err != nil {
+		t.Fatalf("Click tab list menu (empty): %v", err)
+	}
+	tt.Frame()
+	if menu := tt.Menu(); len(menu) != 1 || menu[0] != "暂无打开的标签页" {
+		t.Fatalf("empty tab menu = %v, want [暂无打开的标签页]", menu)
+	}
+	tt.CloseMenu()
+
+	tabA, err := state.OpenTab(ctx, docA.ID)
+	if err != nil {
+		t.Fatalf("OpenTab A: %v", err)
+	}
+	tt.Frame()
+	if _, err := state.OpenTab(ctx, docB.ID); err != nil {
+		t.Fatalf("OpenTab B: %v", err)
+	}
+	tt.Frame()
+	if _, err := state.OpenTab(ctx, docC.ID); err != nil {
+		t.Fatalf("OpenTab C: %v", err)
+	}
+	tt.Frame()
+
+	// Switch from C to A via dropdown menu.
+	if err := tt.Click("打开的标签页"); err != nil {
+		t.Fatalf("Click tab list menu: %v", err)
+	}
+	tt.Frame()
+	menu := tt.Menu()
+	if len(menu) < 5 {
+		t.Fatalf("tab menu items = %v, want quick actions + 3 tabs", menu)
+	}
+	if err := tt.ChooseMenuItem("Doc A"); err != nil {
+		t.Fatalf("ChooseMenuItem Doc A: %v", err)
+	}
+	eventually(t, 2*time.Second, "dropdown menu activates Doc A", func() bool {
+		tt.Frame()
+		return state.ActiveTabID.Peek() == tabA.ID
+	})
+	tt.Frame()
+
+	// Close other tabs via dropdown menu.
+	if err := tt.Click("打开的标签页"); err != nil {
+		t.Fatalf("Click tab list menu for close others: %v", err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("关闭其他标签页"); err != nil {
+		t.Fatalf("ChooseMenuItem 关闭其他标签页: %v", err)
+	}
+	eventually(t, 2*time.Second, "close other tabs keeps only Doc A", func() bool {
+		tt.Frame()
+		tabs, _ := state.ListTabs(ctx)
+		return len(tabs) == 1 && tabs[0].DocID == docA.ID && tabs[0].Active
+	})
+
+	// Open B, make B dirty, then close all tabs via dropdown menu and verify flush + clear.
+	if _, err := state.OpenTab(ctx, docB.ID); err != nil {
+		t.Fatalf("OpenTab B again: %v", err)
+	}
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID: docB.ID, Dirty: true, EditSeq: 1, Kdoc: testDocMapFor("p1", "CloseAll flushed"),
+	})
+	tt.Frame()
+	if err := tt.Click("打开的标签页"); err != nil {
+		t.Fatalf("Click tab list menu for close all: %v", err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem("全部关闭"); err != nil {
+		t.Fatalf("ChooseMenuItem 全部关闭: %v", err)
+	}
+	eventually(t, 2*time.Second, "close all tabs clears all tabs", func() bool {
+		tt.Frame()
+		tabs, _ := state.ListTabs(ctx)
+		return len(tabs) == 0 && state.ActiveTabID.Peek() == ""
+	})
+	nodeB, err := state.App().GetNode(ctx, docB.ID)
+	if err != nil {
+		t.Fatalf("GetNode B: %v", err)
+	}
+	if nodeB.Rev != 2 || kdocTextMap(nodeB.Kdoc, "p1") != "CloseAll flushed" {
+		t.Fatalf("CloseAll did not flush dirty active tab B: rev=%d text=%q", nodeB.Rev, kdocTextMap(nodeB.Kdoc, "p1"))
+	}
+	if rt.activeDocument().HasDocument {
+		t.Fatalf("expected runtime cleared after CloseAll, got %+v", rt.activeDocument())
+	}
+}
+
+func TestRapidTabSwitchesDoNotOverwriteDocTitles(t *testing.T) {
+	ctx, state, _, docA, docB := setupTabState(t)
+	longDoc, err := state.CreateDocument(ctx, "", "Original Long Title", testDocMap("Long"))
+	if err != nil {
+		t.Fatalf("CreateDocument(long): %v", err)
+	}
+	docC, err := state.CreateDocument(ctx, "", "Doc C", testDocMap("Gamma"))
+	if err != nil {
+		t.Fatalf("CreateDocument(C): %v", err)
+	}
+
+	tt := ui.NewTester(desktop.ShellView(state), 960, 640)
+	tt.Frame()
+
+	// Populate DocTitleInput with longDoc's title on the UI thread.
+	if _, err := state.OpenTab(ctx, longDoc.ID); err != nil {
+		t.Fatalf("OpenTab(long): %v", err)
+	}
+	tt.Frame()
+	if got := state.DocTitleInput.Peek(); got != "Original Long Title" {
+		t.Fatalf("DocTitleInput = %q, want Original Long Title", got)
+	}
+
+	// Switch tabs rapidly without running intermediate UI frames so the posted
+	// DocTitleInput.Set calls are still pending when flushPendingDocTitle runs.
+	if _, err := state.OpenTab(ctx, docA.ID); err != nil {
+		t.Fatalf("OpenTab(A): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, docB.ID); err != nil {
+		t.Fatalf("OpenTab(B): %v", err)
+	}
+	if _, err := state.OpenTab(ctx, docC.ID); err != nil {
+		t.Fatalf("OpenTab(C): %v", err)
+	}
+	tt.Frame()
+
+	tabs, err := state.ListTabs(ctx)
+	if err != nil {
+		t.Fatalf("ListTabs: %v", err)
+	}
+	wantTitles := map[string]string{
+		longDoc.ID: "Original Long Title",
+		docA.ID:    "Doc A",
+		docB.ID:    "Doc B",
+		docC.ID:    "Doc C",
+	}
+	for _, tab := range tabs {
+		if want, ok := wantTitles[tab.DocID]; ok && tab.Title != want {
+			t.Fatalf("tab %s title = %q, want %q", tab.DocID, tab.Title, want)
+		}
+		node, err := state.App().GetNode(ctx, tab.DocID)
+		if err != nil {
+			t.Fatalf("GetNode(%s): %v", tab.DocID, err)
+		}
+		if want := wantTitles[tab.DocID]; node.Title != want {
+			t.Fatalf("node %s title = %q, want %q", tab.DocID, node.Title, want)
+		}
+	}
+	if got := state.DocTitleInput.Peek(); got != "Doc C" {
+		t.Fatalf("DocTitleInput after frame = %q, want Doc C", got)
+	}
+
+	// A genuine edit immediately after switching (before the next frame) still commits.
+	if _, err := state.ActivateTab(ctx, "tab_"+docA.ID); err != nil {
+		t.Fatalf("ActivateTab(A): %v", err)
+	}
+	state.DocTitleInput.Set("Doc A Renamed")
+	state.CommitDocTitleNow()
+	tt.Frame()
+	nodeA, err := state.App().GetNode(ctx, docA.ID)
+	if err != nil {
+		t.Fatalf("GetNode(A): %v", err)
+	}
+	if nodeA.Title != "Doc A Renamed" {
+		t.Fatalf("nodeA.Title = %q, want Doc A Renamed", nodeA.Title)
+	}
+	if got := state.DocTitleInput.Peek(); got != "Doc A Renamed" {
+		t.Fatalf("DocTitleInput = %q, want Doc A Renamed", got)
+	}
+}

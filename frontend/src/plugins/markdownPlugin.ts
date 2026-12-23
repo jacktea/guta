@@ -16,7 +16,7 @@ import {
   indentWithTab,
 } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { isValidSha256AssetId } from "../editorConfig.ts";
 import { isConflictViewMode } from "../editorHost.ts";
 import type { LinkSearchResult } from "../documentLinkPicker.ts";
@@ -59,6 +59,67 @@ interface ConflictTexts {
   left: string;
   right: string;
 }
+
+const gotaCodeMirrorTheme = EditorView.theme({
+  "&": {
+    color: "var(--gota-fg, #222222)",
+    backgroundColor: "var(--gota-bg, #ffffff)",
+  },
+  ".cm-content": {
+    caretColor: "var(--gota-accent, #7c3aed)",
+  },
+  ".cm-cursor, .cm-dropCursor": {
+    borderLeftColor: "var(--gota-accent, #7c3aed)",
+  },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
+    backgroundColor: "var(--gota-accent-soft, rgba(124, 58, 237, 0.16))",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "var(--gota-bg-secondary, rgba(127, 127, 127, 0.08))",
+  },
+  ".cm-gutters": {
+    backgroundColor: "var(--gota-bg-secondary, #f6f6f6)",
+    color: "var(--gota-muted, #6b7280)",
+    borderRight: "1px solid var(--gota-border, #e4e4e4)",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "var(--gota-surface-hover, rgba(127, 127, 127, 0.14))",
+    color: "var(--gota-fg, #222222)",
+  },
+});
+
+const COLOR_VAR_BY_DEFAULT_HEX: Record<string, string> = {
+  "#404740": "var(--kdoc-tok-com)",
+  "#708": "var(--kdoc-tok-kw)",
+  "#219": "var(--kdoc-tok-num)",
+  "#164": "var(--kdoc-tok-str)",
+  "#a11": "var(--kdoc-tok-str)",
+  "#e40": "var(--kdoc-tok-str)",
+  "#00f": "var(--kdoc-tok-fn)",
+  "#30a": "var(--kdoc-tok-fn)",
+  "#085": "var(--kdoc-tok-key)",
+  "#167": "var(--kdoc-tok-key)",
+  "#256": "var(--kdoc-tok-fn)",
+  "#00c": "var(--kdoc-tok-key)",
+  "#940": "var(--kdoc-tok-com)",
+  "#f00": "var(--gota-danger)",
+};
+
+const gotaHighlightStyle = HighlightStyle.define(
+  defaultHighlightStyle.specs.map((spec) => {
+    const color = typeof spec.color === "string" ? COLOR_VAR_BY_DEFAULT_HEX[spec.color] : undefined;
+    if (!color) {
+      // Preserve bold/italic/underline for headings, emphasis, strong, links.
+      const tags = Array.isArray(spec.tag) ? spec.tag : [spec.tag];
+      const hasHeading = tags.some((tg) => tg && "name" in tg && (tg as { name?: string }).name === "heading");
+      const hasLink = tags.some((tg) => tg && "name" in tg && (tg as { name?: string }).name === "link");
+      if (hasHeading) return { ...spec, color: "var(--kdoc-tok-fn)" };
+      if (hasLink) return { ...spec, color: "var(--kdoc-link)" };
+      return spec;
+    }
+    return { ...spec, color };
+  }),
+);
 
 const setMarkdownHighlight = StateEffect.define<DecorationSet | null>();
 const markdownHighlightField = StateField.define<DecorationSet>({
@@ -218,7 +279,8 @@ export async function mountMarkdownPlugin(
         highlightActiveLine(),
         EditorView.lineWrapping,
         markdown(),
-        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        gotaCodeMirrorTheme,
+        syntaxHighlighting(gotaHighlightStyle, { fallback: true }),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorState.lineSeparator.of(sep),
         markdownHighlightField,
@@ -1045,6 +1107,10 @@ export async function mountMarkdownPlugin(
       }
     },
     getViewState,
+    applyHostPreferences() {
+      renderChrome();
+      if (view === "document" && mode !== "source") renderPreview();
+    },
     scrollToAnchor,
     async renderConflict(next) {
       const nested = next.payload as

@@ -40,7 +40,7 @@ export interface DrawingDesignerElementLike {
     listener: (event: Event) => void,
   ) => void;
   toSvg?: (options?: { preserveDimensions?: boolean }) => Promise<string>;
-  setTheme?: (theme: { mode: string }) => void;
+  setTheme?: (theme: { mode?: string; accentColor?: string | null }) => void;
   hasUnsavedChanges?: boolean;
   remove?: () => void;
 }
@@ -113,11 +113,15 @@ export function parseSvgDimensions(svgText: string): {
 export function buildDesignerConfig(
   themeMode: "light" | "dark" | string,
   locale = "zh-CN",
+  accentColor?: string,
 ) {
   return {
     locale: locale === "en-US" ? "en-US" : "zh-CN",
     initialViewport: { fit: "content" as const, maxScale: 1 },
-    theme: { mode: themeMode === "dark" ? "dark" : "light" },
+    theme: {
+      mode: themeMode === "dark" ? "dark" : "light",
+      ...(accentColor ? { accentColor } : {}),
+    },
     features: {
       saveCommand: false,
       modeSwitch: false,

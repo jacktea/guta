@@ -53,6 +53,23 @@ func main() {
 		}
 		return platform.SaveActiveVaultPath(root)
 	})
+	// Wire local-only appearance/theme preferences and multi-vault history.
+	if themesDir, err := platform.CustomThemesDir(); err == nil {
+		shellState.SetCustomThemesDir(themesDir)
+	}
+	if prefs, err := platform.LoadDesktopPreferences(); err == nil {
+		shellState.ApplyDesktopPreferences(prefs)
+	} else {
+		log.Printf("load desktop preferences: %v", err)
+	}
+	shellState.SetPreferencesPersistence(platform.SaveDesktopPreferences)
+	if reg, err := platform.LoadVaultRegistry(); err == nil {
+		shellState.LoadVaultRegistry(reg)
+	} else {
+		log.Printf("load vault registry: %v", err)
+	}
+	shellState.SetVaultRegistryPersistence(platform.SaveVaultRegistry)
+
 	offscreenPDF := desktop.NewOffscreenPDFTextExtractor()
 	shellState.App().SetPDFPageExtractor(offscreenPDF)
 	defer shellState.StopSync()
@@ -101,13 +118,21 @@ func main() {
 
 	app.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Gota",
-			Width:     1200,
-			Height:    780,
-			MinWidth:  720,
-			MinHeight: 480,
-			Hidden:    *spikeVerify || *spikeDrawingBoard,
-			Content:   ui.View(desktop.ShellView(shellState)),
+			Title:           "Gota",
+			Width:           1200,
+			Height:          780,
+			MinWidth:        720,
+			MinHeight:       480,
+			TitleBarStyle:   mygo.TitleBarHiddenInset,
+			TitleBarHeight:  36,
+			BackgroundColor: shellState.ActiveThemeBackground(),
+			Hidden:          *spikeVerify || *spikeDrawingBoard,
+			Content:         ui.View(desktop.ShellView(shellState)),
+		})
+		shellState.SetWindowBackgroundCallback(func(bg string) {
+			if bg != "" {
+				_ = win.SetBackgroundColor(bg)
+			}
 		})
 
 		// Wire native OS directory/file pickers for vault selection and offline import/export.

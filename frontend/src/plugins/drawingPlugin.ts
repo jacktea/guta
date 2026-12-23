@@ -12,6 +12,13 @@ import type {
   SaveAckPayload,
 } from "./types.ts";
 import {
+  DEFAULT_DARK_THEME,
+  DEFAULT_LIGHT_THEME,
+  applyThemeToDrawingDesigner,
+  resolveEffectiveTheme,
+  syncDrawingDesignerShadowTheme,
+} from "../theme.ts";
+import {
   buildDesignerConfig,
   normalizeDrawingSchema,
   parseDrawingSchemaJson,
@@ -265,14 +272,24 @@ async function mountDrawingPlugin(
     }
   };
 
+  const currentThemeDef = () =>
+    host.theme ??
+    resolveEffectiveTheme({
+      themeMode: host.themeMode,
+      lightTheme: DEFAULT_LIGHT_THEME,
+      darkTheme: DEFAULT_DARK_THEME,
+    });
+
   const injectStandaloneChromeStyle = (el: DrawingDesignerElementLike) => {
     const shadow = el.shadowRoot;
     if (!shadow) return;
-    if (shadow.querySelector?.('style[data-gota-drawing-standalone="1"]')) return;
-    const style = doc.createElement("style");
-    style.setAttribute("data-gota-drawing-standalone", "1");
-    style.textContent = STANDALONE_DESIGNER_CHROME_CSS;
-    shadow.appendChild(style);
+    if (!shadow.querySelector?.('style[data-gota-drawing-standalone="1"]')) {
+      const style = doc.createElement("style");
+      style.setAttribute("data-gota-drawing-standalone", "1");
+      style.textContent = STANDALONE_DESIGNER_CHROME_CSS;
+      shadow.appendChild(style);
+    }
+    syncDrawingDesignerShadowTheme(el, doc, currentThemeDef());
   };
 
   const markDirty = () => {
@@ -581,7 +598,13 @@ async function mountDrawingPlugin(
     }
     el.modelElements = [];
     el.viewSchema = initialSchema;
-    el.config = buildDesignerConfig(host.themeMode, host.locale);
+    const initialThemeDef = currentThemeDef();
+    el.config = buildDesignerConfig(
+      initialThemeDef.mode,
+      host.locale,
+      initialThemeDef.tokens.accent,
+    );
+    applyThemeToDrawingDesigner(el, initialThemeDef);
     el.addEventListener?.("schema-change", (event: Event) => {
       const detail = (event as CustomEvent<{ schema?: Record<string, unknown>; reason?: string }>).detail;
       if (detail?.schema && typeof detail.schema === "object") {
@@ -689,13 +712,20 @@ async function mountDrawingPlugin(
     },
     applyHostPreferences(): void {
       if (!designer) return;
-      const themeMode = host.themeMode === "dark" ? "dark" : "light";
-      designer.config = buildDesignerConfig(themeMode, host.locale);
+      const themeDef = currentThemeDef();
+      const themeMode = themeDef.mode;
+      designer.config = buildDesignerConfig(
+        themeMode,
+        host.locale,
+        themeDef.tokens.accent,
+      );
       try {
-        designer.setTheme?.({ mode: themeMode });
+        designer.setTheme?.({ mode: themeMode, accentColor: themeDef.tokens.accent });
       } catch {
         // Older designer builds may not expose setTheme.
       }
+      applyThemeToDrawingDesigner(designer, themeDef);
+      syncDrawingDesignerShadowTheme(designer, doc, themeDef);
     },
     scrollToAnchor() {
       return false;

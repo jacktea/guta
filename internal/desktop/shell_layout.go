@@ -609,16 +609,28 @@ func (st *ShellState) requestDocTitleFocus() {
 }
 
 func (st *ShellState) syncDocTitleForTab(docID, title string) {
+	staleInput := st.DocTitleInput.Peek()
 	st.docTitleMu.Lock()
 	st.docTitleGen++
+	gen := st.docTitleGen
 	if st.docTitleTimer != nil {
 		st.docTitleTimer.Stop()
 		st.docTitleTimer = nil
 	}
 	st.docTitleDocID = docID
 	st.docTitleLastApplied = title
+	st.docTitleSyncPending = true
+	st.docTitleStaleInput = staleInput
 	st.docTitleMu.Unlock()
 	st.publish(func() {
+		st.docTitleMu.Lock()
+		if gen != st.docTitleGen || st.docTitleDocID != docID {
+			st.docTitleMu.Unlock()
+			return
+		}
+		st.docTitleSyncPending = false
+		st.docTitleStaleInput = ""
+		st.docTitleMu.Unlock()
 		st.DocTitleInput.Set(title)
 	})
 }
@@ -632,6 +644,8 @@ func (st *ShellState) OnDocTitleChanged(val string) {
 		st.docTitleMu.Unlock()
 		return
 	}
+	st.docTitleSyncPending = false
+	st.docTitleStaleInput = ""
 	st.docTitleGen++
 	gen := st.docTitleGen
 	if st.docTitleTimer != nil {
@@ -655,6 +669,7 @@ func (st *ShellState) CommitDocTitleNow() {
 }
 
 func (st *ShellState) flushPendingDocTitle(ctx context.Context) {
+	raw := st.DocTitleInput.Peek()
 	st.docTitleMu.Lock()
 	if st.docTitleTimer != nil {
 		st.docTitleTimer.Stop()
@@ -662,14 +677,19 @@ func (st *ShellState) flushPendingDocTitle(ctx context.Context) {
 	}
 	docID := st.docTitleDocID
 	lastApplied := st.docTitleLastApplied
+	// Skip when an asynchronous tab-sync publish has not yet updated DocTitleInput,
+	// so the previous document's stale text never overwrites the new document's title.
+	if docID == "" || (st.docTitleSyncPending && raw == st.docTitleStaleInput) {
+		st.docTitleMu.Unlock()
+		return
+	}
+	st.docTitleSyncPending = false
+	st.docTitleStaleInput = ""
 	st.docTitleGen++
 	gen := st.docTitleGen
 	st.docTitleMu.Unlock()
 
-	if docID == "" {
-		return
-	}
-	trimmed := strings.TrimSpace(st.DocTitleInput.Peek())
+	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		// Restore last valid title if the user left the title input blank.
 		if lastApplied != "" {
@@ -852,21 +872,82 @@ func (st *ShellState) BrowseExportPath() {
 
 // --- Obsidian workspace UI views ---
 
+// titleBarView renders the themed integrated window title bar when the host
+// window uses a hidden/inset title bar (e.g. macOS TitleBarHiddenInset). It
+// collapses cleanly to zero height in full screen and on standard windows.
+func titleBarView(st *ShellState) {
+	bar := ui.Current().TitleBar()
+	ui.Show(func() bool { return bar.Get().Height > 0 }, func() {
+		ui.Row().
+			DragWindow().
+			Style(
+				s.Width(s.Fill),
+				s.NoShrink(true),
+				s.Align(s.Center),
+				s.Background(s.Palette.Surface),
+				s.BorderWidth(0, 0, 1, 0),
+				s.BorderColor(s.Palette.Border),
+				s.Dynamic(func() s.Attr {
+					b := bar.Get()
+					h := b.Height
+					if h < 34 {
+						h = 34
+					}
+					return s.Of(
+						s.Height(h),
+						s.Padding(0, max(b.Right, float32(12)), 0, max(b.Left+10, float32(12))),
+					)
+				}),
+			).
+			Children(func() {
+				ui.Text("Gota").Style(
+					s.FontSize(12),
+					s.FontWeight(s.Semibold),
+					s.TextColor(s.Palette.TextMuted),
+					s.SingleLine(true),
+				)
+			})
+	})
+}
+
 // activityRibbonView renders the 40px vertical action strip on the far left.
 func activityRibbonView(st *ShellState) {
 	ic := icons()
 	ui.Column().Style(ribbonSt).Children(func() {
 		ui.Dynamic(func() {
 			t := st.T()
+			inTrash := st.TrashOpen.Get()
 			leftStyle := iconBtnBase
-			if st.LeftSidebarOpen.Get() {
+			if !inTrash && st.LeftSidebarOpen.Get() {
 				leftStyle = s.Of(iconBtnBase, iconBtnActive)
 			}
-			iconButton(ic.panelLeft, t.ToggleSidebar, leftStyle, 16, st.ToggleLeftSidebar)
+			iconButton(ic.panelLeft, t.ToggleSidebar, leftStyle, 16, func() {
+				if st.TrashOpen.Peek() {
+					st.CloseTrashView()
+					st.LeftSidebarOpen.Set(true)
+					return
+				}
+				st.ToggleLeftSidebar()
+			})
 			iconButton(ic.search, t.Search, iconBtnBase, 16, st.OpenPalette)
-			iconButton(ic.filePlus, t.NewNote, iconBtnBase, 16, st.CreateUntitledDocumentFromUI)
-			iconButton(ic.folderPlus, t.NewFolder, iconBtnBase, 16, st.CreateUntitledFolderFromUI)
-			iconButton(ic.drawing, t.NewDrawing, iconBtnBase, 16, st.CreateUntitledDrawingFromUI)
+			iconButton(ic.filePlus, t.NewNote, iconBtnBase, 16, func() {
+				if st.TrashOpen.Peek() {
+					st.CloseTrashView()
+				}
+				st.CreateUntitledDocumentFromUI()
+			})
+			iconButton(ic.folderPlus, t.NewFolder, iconBtnBase, 16, func() {
+				if st.TrashOpen.Peek() {
+					st.CloseTrashView()
+				}
+				st.CreateUntitledFolderFromUI()
+			})
+			iconButton(ic.drawing, t.NewDrawing, iconBtnBase, 16, func() {
+				if st.TrashOpen.Peek() {
+					st.CloseTrashView()
+				}
+				st.CreateUntitledDrawingFromUI()
+			})
 
 			ui.Divider().Style(s.Margin(4, 2))
 
@@ -893,12 +974,23 @@ func activityRibbonView(st *ShellState) {
 
 			ui.Spacer()
 
-			iconButton(ic.trash, t.Trash, iconBtnBase, 16, func() { st.TrashOpen.Set(true) })
+			trashStyle := iconBtnBase
+			if inTrash {
+				trashStyle = s.Of(iconBtnBase, iconBtnActive)
+			}
+			iconButton(ic.trash, t.Trash, trashStyle, 16, st.ToggleTrashView)
 			aiStyle := iconBtnBase
-			if st.AISidebarOpen.Get() {
+			if !inTrash && st.AISidebarOpen.Get() {
 				aiStyle = s.Of(iconBtnBase, iconBtnActive)
 			}
-			iconButton(ic.sparkles, t.AIChat, aiStyle, 16, st.ToggleAISidebarFromUI)
+			iconButton(ic.sparkles, t.AIChat, aiStyle, 16, func() {
+				if st.TrashOpen.Peek() {
+					st.CloseTrashView()
+					st.AISidebarOpen.Set(true)
+					return
+				}
+				st.ToggleAISidebarFromUI()
+			})
 			iconButton(ic.settings, t.VaultSettings, iconBtnBase, 16, func() {
 				st.OpenSettingsTab(SettingsTabVault)
 			})
@@ -917,6 +1009,61 @@ func documentTypeIcon(ic *iconSet, docType string) *ui.SVG {
 	default:
 		return ic.fileText
 	}
+}
+
+// treeNodeBadgeText returns an Obsidian-style short uppercase type/extension
+// badge for non-default document tree nodes. Folders and native KDoc notes
+// omit the badge to keep the explorer calm.
+func treeNodeBadgeText(it TreeItem) string {
+	if it.Kind == vault.NodeKindFolder {
+		return ""
+	}
+	switch it.DocType {
+	case "", string(vault.DocTypeKDoc):
+		return ""
+	case string(vault.DocTypeMarkdown):
+		return "MD"
+	case string(vault.DocTypeDrawing):
+		return "DRAW"
+	}
+	if name := strings.TrimSpace(it.Filename); name != "" {
+		ext := strings.ToUpper(strings.TrimPrefix(filepath.Ext(name), "."))
+		if ext != "" && len(ext) <= 8 {
+			return ext
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(it.MimeType)) {
+	case "application/pdf":
+		return "PDF"
+	case "image/svg+xml":
+		return "SVG"
+	case "image/png":
+		return "PNG"
+	case "image/jpeg":
+		return "JPG"
+	case "image/webp":
+		return "WEBP"
+	case "image/gif":
+		return "GIF"
+	case "text/plain":
+		return "TXT"
+	case "text/markdown":
+		return "MD"
+	case "application/json":
+		return "JSON"
+	case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+		return "DOCX"
+	case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+		return "PPTX"
+	case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+		return "XLSX"
+	case "application/zip":
+		return "ZIP"
+	}
+	if it.DocType == string(vault.DocTypeFile) {
+		return "FILE"
+	}
+	return ""
 }
 
 // fileExplorerView renders the collapsible left File Explorer sidebar.
@@ -989,11 +1136,12 @@ func fileExplorerView(st *ShellState) {
 						it := item
 						isFolder := it.Kind == vault.NodeKindFolder
 						isCollapsed := st.IsFolderCollapsed(it.ID)
-						isSelected := it.ID == selectedID || (activeDocID != "" && it.ID == activeDocID)
+						isActiveDoc := activeDocID != "" && it.ID == activeDocID
+						isSelectedNode := selectedID != "" && it.ID == selectedID && !isActiveDoc
 						isRenaming := renamingID != "" && it.ID == renamingID
 
 						rowStyle := s.Of(treeRowSt, s.PaddingLeft(float32(6+it.Depth*14)))
-						if isSelected {
+						if isActiveDoc {
 							rowStyle = s.Of(rowStyle, treeRowSelectedSt)
 						}
 
@@ -1114,8 +1262,13 @@ func fileExplorerView(st *ShellState) {
 									} else {
 										nodeIcon = ic.folderOpen
 									}
-								} else if activeDocID != "" && it.ID == activeDocID {
+									if isSelectedNode {
+										iconColor = s.Palette.Text
+									}
+								} else if isActiveDoc {
 									iconColor = s.Palette.Accent
+								} else if isSelectedNode {
+									iconColor = s.Palette.Text
 								}
 								ui.Icon(nodeIcon).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(iconColor))
 
@@ -1143,7 +1296,7 @@ func fileExplorerView(st *ShellState) {
 									title = "⚠ " + title
 								}
 								textWeight := s.Regular
-								if isSelected {
+								if isActiveDoc {
 									textWeight = s.Medium
 								}
 								ui.Text(title).Style(
@@ -1153,9 +1306,36 @@ func fileExplorerView(st *ShellState) {
 									s.FontWeight(textWeight),
 									s.SingleLine(true),
 								)
+								if badge := treeNodeBadgeText(it); badge != "" {
+									ui.Text(badge).Style(
+										s.FontSize(9.5),
+										s.FontWeight(s.Semibold),
+										s.Padding(1, 4),
+										s.Radius(3),
+										s.Background(s.Palette.Background),
+										s.BorderWidth(1),
+										s.BorderColor(s.Palette.Border),
+										s.TextColor(s.Palette.TextMuted),
+										s.NoShrink(true),
+									)
+								}
 							})
 
 							indent := float32(6 + it.Depth*14)
+							// Secondary focus outline for a selected folder/node that is not the
+							// currently open document, so it never collides visually with the
+							// filled active-document highlight.
+							ui.Show(func() bool {
+								return st.SelectedNodeID.Get() == it.ID && st.ActiveTabDocID() != it.ID && st.DraggingNodeID.Get() == ""
+							}, func() {
+								ui.Box().PassThrough(true).Style(
+									s.Position(s.Absolute),
+									s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+									s.Radius(5),
+									s.BorderWidth(1),
+									s.BorderColor(s.Palette.Focus),
+								)
+							})
 							ui.Show(func() bool {
 								return st.DraggingNodeID.Get() == it.ID
 							}, func() {
@@ -1217,33 +1397,101 @@ func fileExplorerView(st *ShellState) {
 			})
 		})
 
-		// Compact bottom Vault Switcher footer (Obsidian style).
+		// Compact bottom Vault Switcher footer (Obsidian style with multi-vault menu).
 		ui.Row().Style(explorerFooterSt).Children(func() {
 			ui.Dynamic(func() {
 				t := st.T()
-				ui.Row().
+				switcherBtn := ui.Row().
 					Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Padding(4, 6), s.Radius(5), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover))).
 					Role(ui.RoleButton).
 					Label(t.SwitchVault).
 					Tooltip(st.VaultPath).
-					OnClick(func() { st.OpenSettingsTab(SettingsTabVault) }).
-					Children(func() {
-						ui.Icon(ic.vault).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(s.Palette.Accent))
-						ui.Text(st.VaultDisplayName).Style(s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					Menu(func(m *ui.Menu) {
+						ct := st.T()
+						activePath := filepath.Clean(strings.TrimSpace(st.VaultPath.Peek()))
+						vaults := st.RecentVaults.Peek()
+						if len(vaults) > 0 {
+							for _, entry := range vaults {
+								v := entry
+								label := v.Name
+								if activePath != "" && activePath != "." && filepath.Clean(v.Root) == activePath {
+									label = "✓ " + v.Name
+								}
+								m.Item(label).OnClick(func() {
+									st.SwitchVaultFromUI(v.Root)
+								})
+							}
+							m.Separator()
+						}
+						m.Item(ct.VaultOpenOtherBtn).OnClick(st.OpenVaultWithPicker)
+						m.Item(ct.VaultCreateOtherBtn).OnClick(st.CreateVaultWithPicker)
+						m.Separator()
+						m.Item(ct.VaultManageBtn).OnClick(func() {
+							st.OpenSettingsTab(SettingsTabVault)
+						})
 					})
-				iconButton(ic.settings, t.VaultSettings, smallIconBtnSt, 14, func() {
-					st.OpenSettingsTab(SettingsTabVault)
+				switcherBtn.Children(func() {
+					ui.Icon(ic.vault).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(s.Palette.Accent))
+					ui.Text(st.VaultDisplayName).Style(s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					ui.Icon(ic.chevronsUpDown).Style(s.Width(12), s.Height(12), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 		})
 	})
 }
 
+const (
+	tabDefaultWidth  float32 = 180
+	tabMinWidth      float32 = 96
+	tabGap           float32 = 2
+	tabNewBtnWidth   float32 = 24
+	tabScrollBtnSize float32 = 24
+	tabScrollStep    float32 = 160
+)
+
+type tabBarLayout struct {
+	tabWidth   float32
+	showArrows bool
+	pinNewTab  bool
+}
+
+// computeTabBarLayout determines exact equal tab width, scroll-arrow
+// visibility, and whether the "+" button locks to the far right of the strip.
+func computeTabBarLayout(availWidth float32, tabCount int) tabBarLayout {
+	if tabCount <= 0 {
+		return tabBarLayout{tabWidth: tabDefaultWidth}
+	}
+	gaps := float32(tabCount-1) * tabGap
+	plusCost := tabNewBtnWidth + tabGap
+	totalDefault := float32(tabCount)*tabDefaultWidth + gaps
+	// Before the first layout frame reports a width, render at default width so
+	// titles are immediately visible instead of collapsing to icon-only.
+	if availWidth <= 0 || totalDefault+plusCost <= availWidth {
+		return tabBarLayout{tabWidth: tabDefaultWidth}
+	}
+	totalMin := float32(tabCount)*tabMinWidth + gaps
+	if totalMin+plusCost <= availWidth {
+		shrunk := (availWidth - plusCost - gaps) / float32(tabCount)
+		return tabBarLayout{
+			tabWidth:  shrunk,
+			pinNewTab: true,
+		}
+	}
+	return tabBarLayout{
+		tabWidth:   tabMinWidth,
+		showArrows: true,
+		pinNewTab:  true,
+	}
+}
+
 // mainWorkspaceView renders the zero-waste tab bar, full-bleed editor/empty state, and 24px status bar.
 func mainWorkspaceView(st *ShellState) {
 	ic := icons()
+	tabScroll := ui.NewScrollState()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Background(s.Palette.Background)).Children(func() {
-		// Obsidian-style compact tab bar.
+		// Obsidian-style compact tab bar with initial tab width, proportional shrink,
+		// left/right scroll arrows at minimum width, adaptive "+" placement, and a
+		// persistent right-side tab list dropdown.
 		ui.Row().Style(tabBarChromeSt).Children(func() {
 			ui.Show(func() bool { return !st.LeftSidebarOpen.Get() }, func() {
 				ui.Dynamic(func() {
@@ -1251,54 +1499,117 @@ func mainWorkspaceView(st *ShellState) {
 				})
 			})
 
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.Align(s.Center)).Children(func() {
-				ui.For(st.Tabs, func(tab TabInfo) string { return tab.ID }, func(tab TabInfo) {
-					t := tab
-					tabStyle := s.Of(
-						s.Height(28),
-						s.Padding(0, 8),
-						s.Gap(6),
+			tabArea := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(tabGap), s.Align(s.Center), s.Overflow(s.ClipX))
+			tabAreaSize := tabArea.Size()
+			layout := func() tabBarLayout {
+				return computeTabBarLayout(tabAreaSize.Get().Width, len(st.Tabs.Get()))
+			}
+			tabArea.Children(func() {
+				ui.Show(func() bool { return layout().showArrows }, func() {
+					ui.Dynamic(func() {
+						txt := st.T()
+						canLeft := tabScroll.X() > 0.5
+						btn := iconButton(ic.chevronLeft, txt.ScrollTabsLeft, smallIconBtnSt, 14, func() {
+							next := max(float32(0), tabScroll.X()-tabScrollStep)
+							tabScroll.ScrollTo(next, 0)
+						})
+						btn.Disabled(!canLeft)
+					})
+				})
+
+				ui.Row().
+					Role(ui.RoleTabList).
+					TrackScroll(tabScroll).
+					Scrollbars(false).
+					Style(
+						s.MinWidth(0),
+						s.Gap(tabGap),
 						s.Align(s.Center),
-						s.Radius(5),
-						s.MaxWidth(210),
-						s.Cursor(s.CursorPointer),
-						s.TextColor(s.Palette.TextMuted),
-						s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-					)
-					if t.Active {
-						tabStyle = s.Of(
-							tabStyle,
-							s.Background(s.Palette.Background),
-							s.TextColor(s.Palette.Text),
-							s.BorderWidth(1),
-							s.BorderColor(s.Palette.Border),
-						)
-					}
-					ui.Row().Style(tabStyle).Children(func() {
-						title := t.Title
-						if t.Dirty {
-							title += " •"
-						}
-						ui.Icon(documentTypeIcon(ic, t.DocType)).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
-						ui.Text(title).
-							Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
-							Role(ui.RoleButton).
-							OnClick(func() { st.ActivateTabFromUI(t.ID) })
-						ui.Dynamic(func() {
-							iconButton(ic.close, st.T().CloseTabPrefix+t.Title, s.Of(
-								s.Width(16),
-								s.Height(16),
+						s.Overflow(s.ScrollX),
+						s.Dynamic(func() s.Attr {
+							if layout().pinNewTab {
+								return s.Grow(1)
+							}
+							return s.Grow(0)
+						}),
+					).
+					Children(func() {
+						ui.For(st.Tabs, func(tab TabInfo) string { return tab.ID }, func(tab TabInfo) {
+							t := tab
+							title := t.Title
+							if t.Dirty {
+								title += " •"
+							}
+							tabStyle := s.Of(
 								s.NoShrink(true),
+								s.Height(28),
+								s.Padding(0, 8),
+								s.Gap(5),
 								s.Align(s.Center),
-								s.Justify(s.Center),
-								s.Radius(3),
+								s.Overflow(s.ClipX),
+								s.Radius(5),
 								s.Cursor(s.CursorPointer),
 								s.TextColor(s.Palette.TextMuted),
 								s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-							), 11, func() { st.CloseTabFromUI(t.ID) })
+								s.Dynamic(func() s.Attr {
+									return s.Width(layout().tabWidth)
+								}),
+							)
+							if t.Active {
+								tabStyle = s.Of(
+									tabStyle,
+									s.Background(s.Palette.Background),
+									s.TextColor(s.Palette.Text),
+									s.BorderWidth(1),
+									s.BorderColor(s.Palette.Border),
+								)
+							}
+							ui.Row().
+								Style(tabStyle).
+								Role(ui.RoleTab).
+								Label(title).
+								Tooltip(title).
+								AccessSelected(t.Active).
+								Focusable().
+								OnClick(func() { st.ActivateTabFromUI(t.ID) }).
+								ContextMenu(func(m *ui.Menu) {
+									ct := st.T()
+									m.Item(ct.Close).OnClick(func() { st.CloseTabFromUI(t.ID) })
+									m.Item(ct.CloseOtherTabs).Disabled(len(st.Tabs.Peek()) <= 1).OnClick(func() { st.CloseOtherTabsFromUI(t.ID) })
+									m.Item(ct.CloseAllTabs).OnClick(st.CloseAllTabsFromUI)
+								}).
+								Children(func() {
+									ui.Icon(documentTypeIcon(ic, t.DocType)).Style(s.Width(13), s.Height(13), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+									ui.Text(title).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+									ui.Dynamic(func() {
+										iconButton(ic.close, st.T().CloseTabPrefix+t.Title, s.Of(
+											s.Width(16),
+											s.Height(16),
+											s.NoShrink(true),
+											s.Align(s.Center),
+											s.Justify(s.Center),
+											s.Radius(3),
+											s.Cursor(s.CursorPointer),
+											s.TextColor(s.Palette.TextMuted),
+											s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+										), 11, func() { st.CloseTabFromUI(t.ID) })
+									})
+								})
 						})
 					})
+
+				ui.Show(func() bool { return layout().showArrows }, func() {
+					ui.Dynamic(func() {
+						txt := st.T()
+						canRight := tabScroll.X() < tabScroll.MaxX()-0.5
+						btn := iconButton(ic.chevronRight, txt.ScrollTabsRight, smallIconBtnSt, 14, func() {
+							next := min(tabScroll.MaxX(), tabScroll.X()+tabScrollStep)
+							tabScroll.ScrollTo(next, 0)
+						})
+						btn.Disabled(!canRight)
+					})
 				})
+
 				ui.Dynamic(func() {
 					iconButton(ic.plus, st.T().NewTab, smallIconBtnSt, 14, st.NewDocumentTabFromUI)
 				})
@@ -1306,6 +1617,36 @@ func mainWorkspaceView(st *ShellState) {
 
 			ui.Dynamic(func() {
 				txt := st.T()
+				ui.Box().Style(s.Width(1), s.Height(16), s.NoShrink(true), s.Background(s.Palette.Border), s.Margin(0, 2))
+				listBtn := iconButton(ic.chevronDown, txt.TabListMenu, smallIconBtnSt, 14, nil)
+				listBtn.Menu(func(m *ui.Menu) {
+					ct := st.T()
+					tabs := st.Tabs.Peek()
+					if len(tabs) == 0 {
+						m.Item(ct.NoOpenTabs).Disabled(true)
+						return
+					}
+					m.Item(ct.CloseOtherTabs).Disabled(len(tabs) <= 1).OnClick(func() {
+						if activeID := st.ActiveTabID.Peek(); activeID != "" {
+							st.CloseOtherTabsFromUI(activeID)
+						}
+					})
+					m.Item(ct.CloseAllTabs).OnClick(st.CloseAllTabsFromUI)
+					m.Separator()
+					for _, tab := range tabs {
+						item := tab
+						label := item.Title
+						if label == "" {
+							label = ct.UntitledNote
+						}
+						if item.Dirty {
+							label += " •"
+						}
+						m.Item(label).Checked(item.Active).OnClick(func() {
+							st.ActivateTabFromUI(item.ID)
+						})
+					}
+				})
 				aiToggleStyle := smallIconBtnSt
 				if st.AISidebarOpen.Get() {
 					aiToggleStyle = s.Of(smallIconBtnSt, iconBtnActive)

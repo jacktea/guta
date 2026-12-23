@@ -35,6 +35,7 @@ export interface DiffPanelProps {
   proposalMerge: ProposalMergePayload | null;
   proposalMergeDecisions: KdocDiffMergeDecisions;
   proposalMergeResult: ProposalMergeResultPayload | null;
+  theme?: "light" | "dark" | "auto";
 }
 
 type DiffDecisionHandler = {
@@ -77,6 +78,7 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
     proposalMerge,
     proposalMergeDecisions,
     proposalMergeResult,
+    theme = "auto",
   } = props;
   if (!showDiff) return null;
   const renderConflictDecision = makeConflictDecisionHandler({ controller, forceRender });
@@ -108,7 +110,7 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
           allowLoopbackHttp: false,
           previewHost,
           locale: "zh",
-          theme: "auto",
+          theme,
           className: "gota-conflict-diff",
         })
       : conflictMerge?.kind === "metadata"
@@ -148,7 +150,7 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
                 allowLoopbackHttp: false,
                 previewHost,
                 locale: "zh",
-                theme: "auto",
+                theme,
                 className: "gota-proposal-diff",
               }),
             )

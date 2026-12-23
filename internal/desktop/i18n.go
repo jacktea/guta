@@ -70,6 +70,12 @@ type UITexts struct {
 
 	// Tabs & Workspace
 	NewTab             string
+	ScrollTabsLeft     string
+	ScrollTabsRight    string
+	TabListMenu        string
+	CloseOtherTabs     string
+	CloseAllTabs       string
+	NoOpenTabs         string
 	ToggleView         string
 	ToggleAISidebar    string
 	CloseTabPrefix     string
@@ -112,12 +118,21 @@ type UITexts struct {
 	// Settings Dialog
 	SettingsTitle         string
 	SettingsNavVault      string
+	SettingsNavAI         string
 	SettingsNavSync       string
 	SettingsNavExport     string
 	SettingsNavGC         string
 	SettingsNavAppearance string
 
 	VaultSectionDesc     string
+	VaultRecentTitle     string
+	VaultRecentEmpty     string
+	VaultActiveBadge     string
+	VaultSwitchBtn       string
+	VaultRemoveBtn       string
+	VaultOpenOtherBtn    string
+	VaultCreateOtherBtn  string
+	VaultManageBtn       string
 	VaultPathLabel       string
 	VaultPathHint        string
 	CreateVaultBtn       string
@@ -152,6 +167,24 @@ type UITexts struct {
 	ThemeSystem            string
 	ThemeLight             string
 	ThemeDark              string
+	ThemeGalleryTitle      string
+	ThemeGalleryDesc       string
+	ThemeBuiltinBadge      string
+	ThemeCustomBadge       string
+	ThemeActiveBadge       string
+	ThemeLightPairBadge    string
+	ThemeDarkPairBadge     string
+	ThemeSystemPairHintFmt string
+	ThemeSetLightPair      string
+	ThemeSetDarkPair       string
+	ThemeCustomSection     string
+	ThemeCustomDesc        string
+	ThemeImportBtn         string
+	ThemeExportTplBtn      string
+	ThemeOpenDirBtn        string
+	ThemeReloadBtn         string
+	ThemeDeleteBtn         string
+	ThemeDirLabelFmt       string
 
 	// AI Sidebar & Provider Dialog
 	AITitle             string
@@ -200,6 +233,8 @@ type UITexts struct {
 	AIProviderDelete    string
 	AIAutoApplyOn       string
 	AIAutoApplyOff      string
+	AIProviderSavedMsg  string
+	AIProviderActiveTag string
 
 	// Other Dialogs
 	ConflictsTitle      string
@@ -215,11 +250,52 @@ type UITexts struct {
 	Rename              string
 	Move                string
 	SetSort             string
-	TrashTitle          string
-	TrashDesc           string
-	RestorePrefix       string
-	EmptyTrash          string
-	PurgeExpired        string
+	TrashTitle               string
+	TrashDesc                string
+	TrashBack                string
+	TrashSearchPlaceholder   string
+	TrashFilterAll           string
+	TrashFilterDoc           string
+	TrashFilterFolder        string
+	TrashFilterMarkdown      string
+	TrashFilterDrawing       string
+	TrashFilterFile          string
+	TrashColName             string
+	TrashColLocation         string
+	TrashColDeletedAt        string
+	TrashColActions          string
+	TrashRootLocation        string
+	TrashParentDeletedTag    string
+	TrashExpiredTag          string
+	TrashRemainingDaysFmt    string
+	TrashDeletedToday        string
+	TrashDeletedDaysAgoFmt   string
+	TrashSelectedCountFmt    string
+	TrashSelectAll           string
+	TrashSelectItemFmt       string
+	TrashRestoreSelected     string
+	TrashDeleteSelected      string
+	TrashClearSelection      string
+	TrashDeletePermanently   string
+	TrashEmptyState          string
+	TrashEmptyStateDesc      string
+	TrashNoMatch             string
+	TrashNoVault             string
+	TrashItemCountFmt        string
+	TrashConfirmDeleteTitle  string
+	TrashConfirmEmptyTitle   string
+	TrashConfirmExpiredTitle string
+	TrashConfirmCountFmt     string
+	TrashConfirmIrreversible string
+	TrashConfirmSyncWarn     string
+	TrashConfirmOrphanFmt    string
+	TrashConfirmBtn          string
+	TrashBatchRestoreTitle   string
+	TrashBatchRestoreDescFmt string
+	TrashRestoreBtn          string
+	RestorePrefix            string
+	EmptyTrash               string
+	PurgeExpired             string
 	ImportTitle         string
 	ImportDesc          string
 	ImportBtn           string
@@ -307,6 +383,12 @@ var zhCNTexts = UITexts{
 	CtxDelete:         "移至回收站",
 
 	NewTab:             "新建标签",
+	ScrollTabsLeft:     "向左滚动标签",
+	ScrollTabsRight:    "向右滚动标签",
+	TabListMenu:        "打开的标签页",
+	CloseOtherTabs:     "关闭其他标签页",
+	CloseAllTabs:       "全部关闭",
+	NoOpenTabs:         "暂无打开的标签页",
 	ToggleView:         "切换视图",
 	ToggleAISidebar:    "开关 AI 侧栏",
 	CloseTabPrefix:     "关闭 ",
@@ -345,13 +427,22 @@ var zhCNTexts = UITexts{
 
 	SettingsTitle:         "设置",
 	SettingsNavVault:      "仓库",
+	SettingsNavAI:         "AI 模型",
 	SettingsNavSync:       "WebDAV 同步",
 	SettingsNavExport:     "导出与 Typst",
 	SettingsNavGC:         "存储清理",
 	SettingsNavAppearance: "外观与语言",
 
-	VaultSectionDesc:     "创建新仓库，或切换当前唯一激活的本地仓库目录。",
-	VaultPathLabel:       "仓库目录路径",
+	VaultSectionDesc:     "管理多个本地仓库并随时一键切换；同时保持单个当前激活仓库作为检索、双链与同步边界。",
+	VaultRecentTitle:     "已打开的仓库",
+	VaultRecentEmpty:     "暂无历史仓库，请在下方打开或新建。",
+	VaultActiveBadge:     "当前",
+	VaultSwitchBtn:       "切换",
+	VaultRemoveBtn:       "移除",
+	VaultOpenOtherBtn:    "打开其他仓库...",
+	VaultCreateOtherBtn:  "新建仓库...",
+	VaultManageBtn:       "管理仓库...",
+	VaultPathLabel:       "手动输入仓库目录路径",
 	VaultPathHint:        "/path/to/your/vault",
 	CreateVaultBtn:       "新建仓库",
 	SwitchVaultBtn:       "切换仓库",
@@ -385,6 +476,24 @@ var zhCNTexts = UITexts{
 	ThemeSystem:            "跟随系统",
 	ThemeLight:             "浅色",
 	ThemeDark:              "深色",
+	ThemeGalleryTitle:      "主题配色",
+	ThemeGalleryDesc:       "切换后会即时应用到主界面、富文本编辑器、Markdown、画板与 PDF 预览组件。",
+	ThemeBuiltinBadge:      "内置",
+	ThemeCustomBadge:       "自定义",
+	ThemeActiveBadge:       "当前",
+	ThemeLightPairBadge:    "浅色配对",
+	ThemeDarkPairBadge:     "深色配对",
+	ThemeSystemPairHintFmt: "跟随系统：浅色用「%s」 · 深色用「%s」",
+	ThemeSetLightPair:      "设为浅色配对",
+	ThemeSetDarkPair:       "设为深色配对",
+	ThemeCustomSection:     "扩展自定义主题",
+	ThemeCustomDesc:        "可将 JSON 主题文件放入本地主题目录或直接导入；未填写的配色字段将自动继承默认浅色/深色主题。",
+	ThemeImportBtn:         "导入主题 JSON...",
+	ThemeExportTplBtn:      "导出示例模板...",
+	ThemeOpenDirBtn:        "打开主题目录",
+	ThemeReloadBtn:         "刷新列表",
+	ThemeDeleteBtn:         "删除",
+	ThemeDirLabelFmt:       "主题目录：%s",
 
 	AITitle:             "AI 助手",
 	AINewChat:           "新对话",
@@ -432,6 +541,8 @@ var zhCNTexts = UITexts{
 	AIProviderDelete:    "删除",
 	AIAutoApplyOn:       "已开启",
 	AIAutoApplyOff:      "已关闭",
+	AIProviderSavedMsg:  "已保存模型服务：%s",
+	AIProviderActiveTag: "当前启用",
 
 	ConflictsTitle:      "同步冲突",
 	ConflictsDesc:       "远端副本已暂存在 .vault/conflicts 下，本地文件保持未动。",
@@ -446,11 +557,52 @@ var zhCNTexts = UITexts{
 	Rename:              "重命名",
 	Move:                "移动",
 	SetSort:             "设置排序",
-	TrashTitle:          "回收站",
-	TrashDesc:           "已删除的内容将保留 30 天以便恢复。",
-	RestorePrefix:       "恢复 ",
-	EmptyTrash:          "清空回收站",
-	PurgeExpired:        "清理过期项",
+	TrashTitle:               "回收站",
+	TrashDesc:                "已删除的内容将保留 30 天以便恢复。",
+	TrashBack:                "返回工作区",
+	TrashSearchPlaceholder:   "按名称或原位置筛选...",
+	TrashFilterAll:           "全部",
+	TrashFilterDoc:           "文档",
+	TrashFilterFolder:        "文件夹",
+	TrashFilterMarkdown:      "Markdown",
+	TrashFilterDrawing:       "画板",
+	TrashFilterFile:          "文件",
+	TrashColName:             "名称",
+	TrashColLocation:         "原位置",
+	TrashColDeletedAt:        "删除时间 / 剩余保留",
+	TrashColActions:          "操作",
+	TrashRootLocation:        "根目录",
+	TrashParentDeletedTag:    "原目录已删除",
+	TrashExpiredTag:          "已过期",
+	TrashRemainingDaysFmt:    "剩 %d 天",
+	TrashDeletedToday:        "今天",
+	TrashDeletedDaysAgoFmt:   "%d 天前",
+	TrashSelectedCountFmt:    "已选 %d 项",
+	TrashSelectAll:           "全选当前列表",
+	TrashSelectItemFmt:       "选择 %s",
+	TrashRestoreSelected:     "恢复选中",
+	TrashDeleteSelected:      "彻底删除选中",
+	TrashClearSelection:      "取消选择",
+	TrashDeletePermanently:   "彻底删除",
+	TrashEmptyState:          "回收站为空",
+	TrashEmptyStateDesc:      "删除的笔记、文件夹和文件会暂存在这里。",
+	TrashNoMatch:             "没有符合当前筛选条件的项目",
+	TrashNoVault:             "请先打开或创建一个仓库",
+	TrashItemCountFmt:        "%d 项",
+	TrashConfirmDeleteTitle:  "确认彻底删除",
+	TrashConfirmEmptyTitle:   "确认清空回收站",
+	TrashConfirmExpiredTitle: "确认清理过期项",
+	TrashConfirmCountFmt:     "即将永久删除 %d 项内容：",
+	TrashConfirmIrreversible: "此操作不可撤销。",
+	TrashConfirmSyncWarn:     "已配置 WebDAV 同步，删除后远端副本也将同步移除。",
+	TrashConfirmOrphanFmt:    "注意：选中文件夹下还有 %d 个未选中的已删除子项，删除后子项在恢复时将归入根目录。",
+	TrashConfirmBtn:          "确认永久删除",
+	TrashBatchRestoreTitle:   "批量恢复选项",
+	TrashBatchRestoreDescFmt: "选中的 %d 项内容中，有 %d 项的原父目录仍在回收站。请选择恢复方式：",
+	TrashRestoreBtn:          "恢复",
+	RestorePrefix:            "恢复 ",
+	EmptyTrash:               "清空回收站",
+	PurgeExpired:             "清理过期项",
 	ImportTitle:         "离线导入",
 	ImportDesc:          "导入文件到当前选中节点（或仓库根目录）。默认保留原格式；勾选下方选项可转为 KDoc。",
 	ImportBtn:           "开始导入",
@@ -537,6 +689,12 @@ var enUSTexts = UITexts{
 	CtxDelete:         "Move to Trash",
 
 	NewTab:             "New Tab",
+	ScrollTabsLeft:     "Scroll Tabs Left",
+	ScrollTabsRight:    "Scroll Tabs Right",
+	TabListMenu:        "Open Tabs",
+	CloseOtherTabs:     "Close Other Tabs",
+	CloseAllTabs:       "Close All",
+	NoOpenTabs:         "No open tabs",
 	ToggleView:         "Toggle View",
 	ToggleAISidebar:    "Toggle AI Sidebar",
 	CloseTabPrefix:     "Close ",
@@ -575,13 +733,22 @@ var enUSTexts = UITexts{
 
 	SettingsTitle:         "Settings",
 	SettingsNavVault:      "Vault",
+	SettingsNavAI:         "AI",
 	SettingsNavSync:       "WebDAV Sync",
 	SettingsNavExport:     "Export & Typst",
 	SettingsNavGC:         "Storage GC",
 	SettingsNavAppearance: "Appearance",
 
-	VaultSectionDesc:     "Create a new vault or switch the single active local vault directory.",
-	VaultPathLabel:       "Vault path",
+	VaultSectionDesc:     "Manage multiple local vaults and switch quickly while keeping one active vault isolated for search, links, and sync.",
+	VaultRecentTitle:     "Known vaults",
+	VaultRecentEmpty:     "No recent vaults yet. Open or create one below.",
+	VaultActiveBadge:     "Active",
+	VaultSwitchBtn:       "Switch",
+	VaultRemoveBtn:       "Remove",
+	VaultOpenOtherBtn:    "Open another vault...",
+	VaultCreateOtherBtn:  "Create new vault...",
+	VaultManageBtn:       "Manage vaults...",
+	VaultPathLabel:       "Enter vault path manually",
 	VaultPathHint:        "/path/to/your/vault",
 	CreateVaultBtn:       "Create Vault",
 	SwitchVaultBtn:       "Switch Vault",
@@ -610,11 +777,29 @@ var enUSTexts = UITexts{
 	LanguageDesc:           "Switch the desktop UI language immediately.",
 	LanguageZH:             "简体中文",
 	LanguageEN:             "English",
-	ThemeLabel:             "Theme",
+	ThemeLabel:             "Theme mode",
 	ThemeDesc:              "Choose Light, Dark, or follow system appearance.",
 	ThemeSystem:            "System",
 	ThemeLight:             "Light",
 	ThemeDark:              "Dark",
+	ThemeGalleryTitle:      "Themes",
+	ThemeGalleryDesc:       "Applies immediately to the native shell, rich-text editor, Markdown, drawing board, and PDF viewer.",
+	ThemeBuiltinBadge:      "Built-in",
+	ThemeCustomBadge:       "Custom",
+	ThemeActiveBadge:       "Active",
+	ThemeLightPairBadge:    "Light Pair",
+	ThemeDarkPairBadge:     "Dark Pair",
+	ThemeSystemPairHintFmt: "System: Light \"%s\" · Dark \"%s\"",
+	ThemeSetLightPair:      "Pair Light",
+	ThemeSetDarkPair:       "Pair Dark",
+	ThemeCustomSection:     "Custom Theme Extensions",
+	ThemeCustomDesc:        "Place *.json theme files in the local themes folder or import directly. Omitted tokens inherit from the base light/dark theme.",
+	ThemeImportBtn:         "Import JSON...",
+	ThemeExportTplBtn:      "Export Template...",
+	ThemeOpenDirBtn:        "Open Folder",
+	ThemeReloadBtn:         "Reload",
+	ThemeDeleteBtn:         "Delete",
+	ThemeDirLabelFmt:       "Themes dir: %s",
 
 	AITitle:             "AI Assistant",
 	AINewChat:           "New Chat",
@@ -662,6 +847,8 @@ var enUSTexts = UITexts{
 	AIProviderDelete:    "Delete",
 	AIAutoApplyOn:       "ON",
 	AIAutoApplyOff:      "OFF",
+	AIProviderSavedMsg:  "Saved provider: %s",
+	AIProviderActiveTag: "Active",
 
 	ConflictsTitle:      "Sync Conflicts",
 	ConflictsDesc:       "Remote copies are staged under .vault/conflicts; local files stay untouched.",
@@ -676,11 +863,52 @@ var enUSTexts = UITexts{
 	Rename:              "Rename",
 	Move:                "Move",
 	SetSort:             "Set Sort",
-	TrashTitle:          "Trash",
-	TrashDesc:           "Deleted items remain recoverable for 30 days.",
-	RestorePrefix:       "Restore ",
-	EmptyTrash:          "Empty Trash",
-	PurgeExpired:        "Purge Expired",
+	TrashTitle:               "Trash",
+	TrashDesc:                "Deleted items remain recoverable for 30 days.",
+	TrashBack:                "Back to Workspace",
+	TrashSearchPlaceholder:   "Filter by name or original location...",
+	TrashFilterAll:           "All",
+	TrashFilterDoc:           "Docs",
+	TrashFilterFolder:        "Folders",
+	TrashFilterMarkdown:      "Markdown",
+	TrashFilterDrawing:       "Drawings",
+	TrashFilterFile:          "Files",
+	TrashColName:             "Name",
+	TrashColLocation:         "Original Location",
+	TrashColDeletedAt:        "Deleted / Retention",
+	TrashColActions:          "Actions",
+	TrashRootLocation:        "Root",
+	TrashParentDeletedTag:    "parent deleted",
+	TrashExpiredTag:          "Expired",
+	TrashRemainingDaysFmt:    "%d d left",
+	TrashDeletedToday:        "Today",
+	TrashDeletedDaysAgoFmt:   "%d d ago",
+	TrashSelectedCountFmt:    "%d selected",
+	TrashSelectAll:           "Select all visible",
+	TrashSelectItemFmt:       "Select %s",
+	TrashRestoreSelected:     "Restore Selected",
+	TrashDeleteSelected:      "Delete Permanently",
+	TrashClearSelection:      "Clear",
+	TrashDeletePermanently:   "Delete",
+	TrashEmptyState:          "Trash is empty",
+	TrashEmptyStateDesc:      "Deleted notes, folders, and files appear here.",
+	TrashNoMatch:             "No items match the current filter",
+	TrashNoVault:             "Open or create a vault first",
+	TrashItemCountFmt:        "%d items",
+	TrashConfirmDeleteTitle:  "Delete Permanently",
+	TrashConfirmEmptyTitle:   "Empty Trash",
+	TrashConfirmExpiredTitle: "Purge Expired Items",
+	TrashConfirmCountFmt:     "Permanently delete %d item(s):",
+	TrashConfirmIrreversible: "This action cannot be undone.",
+	TrashConfirmSyncWarn:     "WebDAV sync is configured; remote copies will also be deleted.",
+	TrashConfirmOrphanFmt:    "Note: %d unselected deleted child item(s) belong to selected folder(s) and will attach to Root if restored later.",
+	TrashConfirmBtn:          "Delete Permanently",
+	TrashBatchRestoreTitle:   "Restore Options",
+	TrashBatchRestoreDescFmt: "%d of %d selected item(s) have a deleted parent folder. Choose how to restore them:",
+	TrashRestoreBtn:          "Restore",
+	RestorePrefix:            "Restore ",
+	EmptyTrash:               "Empty Trash",
+	PurgeExpired:             "Purge Expired",
 	ImportTitle:         "Offline Import",
 	ImportDesc:          "Import files into the selected node (or vault root). Original format is preserved by default; enable the option below to convert to KDoc.",
 	ImportBtn:           "Import",
@@ -731,12 +959,12 @@ func (st *ShellState) T() UITexts {
 // SetLocale updates the active UI language ("zh-CN" or "en-US") and pushes
 // the change to the mounted Document Plugin host.
 func (st *ShellState) SetLocale(locale string) {
-	if locale == LocaleEN {
-		st.Locale.Set(LocaleEN)
-	} else {
-		st.Locale.Set(LocaleZH)
+	if locale != LocaleEN {
+		locale = LocaleZH
 	}
-	st.notifyHostPreferencesChanged()
+	cur := st.currentResolvedPreferences()
+	cur.locale = locale
+	st.publishPreferencesState(cur, true)
 }
 
 // SetThemeMode updates the active appearance mode ("system", "light", or
@@ -744,9 +972,15 @@ func (st *ShellState) SetLocale(locale string) {
 func (st *ShellState) SetThemeMode(mode string) {
 	switch mode {
 	case ThemeModeLight, ThemeModeDark:
-		st.ThemeMode.Set(mode)
 	default:
-		st.ThemeMode.Set(ThemeModeSystem)
+		mode = ThemeModeSystem
 	}
-	st.notifyHostPreferencesChanged()
+	cur := st.currentResolvedPreferences()
+	cur.mode = mode
+	if mode == ThemeModeDark {
+		cur.theme = cur.dark
+	} else {
+		cur.theme = cur.light
+	}
+	st.publishPreferencesState(cur, true)
 }

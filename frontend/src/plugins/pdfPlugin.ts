@@ -6,6 +6,12 @@ import {
 } from "./pdfResources.ts";
 import type { ConflictMergePayload } from "../conflictMerge.ts";
 import {
+  DEFAULT_DARK_THEME,
+  DEFAULT_LIGHT_THEME,
+  applyThemeToPdfViewer,
+  resolveEffectiveTheme,
+} from "../theme.ts";
+import {
   applyAnnotationConflictChoices,
   buildPdfDataFromViewer,
   emptyPdfData,
@@ -531,11 +537,20 @@ async function mountPdfPlugin(
 
   const applyTheme = () => {
     if (!viewer) return;
+    const resolvedMode = resolvePdfTheme(host);
     const config = buildPdfViewerConfig(host, {
-      theme: resolvePdfTheme(host),
+      theme: resolvedMode,
       source: currentSourceName || undefined,
     });
     viewer.setConfig?.(config);
+    const themeDef =
+      host.theme ??
+      resolveEffectiveTheme({
+        themeMode: resolvedMode,
+        lightTheme: DEFAULT_LIGHT_THEME,
+        darkTheme: DEFAULT_DARK_THEME,
+      });
+    applyThemeToPdfViewer(viewer as unknown as HTMLElement, themeDef);
   };
 
   const setupThemeWatcher = () => {

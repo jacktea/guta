@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/gota/internal/desktop"
+	"github.com/jacktea/gota/internal/vault"
 )
 
 func TestShellNativeSidebarFocusAndHostShortcuts(t *testing.T) {
@@ -510,4 +511,94 @@ func TestTreeDragReorderSameLevelNoFlicker(t *testing.T) {
 	waitForCondition(t, tt, "IPTV moved inside 目录A", func() bool {
 		return slices.Equal(siblingIDs(state, folder.ID), []string{child2.ID, child1.ID, iptv.ID})
 	})
+}
+
+func TestSingleSettingsButtonAndTreeBadgesAndSelectionCoexistence(t *testing.T) {
+	ui.TakeTurn(t)
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	folder, err := state.CreateFolder(ctx, "", "资料")
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	doc, err := state.CreateUntitledDocument(ctx, folder.ID)
+	if err != nil {
+		t.Fatalf("CreateUntitledDocument: %v", err)
+	}
+
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+
+	// 1. Only a single bottom Settings button should exist (inside the left ribbon),
+	// not a duplicate gear button in the explorer footer.
+	var footerSettings []ui.AccessInfo
+	for _, info := range tt.AccessAll() {
+		if info.Name == "设置" && info.Role == ui.RoleButton && info.Bounds.Y > 700 {
+			footerSettings = append(footerSettings, info)
+		}
+	}
+	if len(footerSettings) != 1 {
+		t.Fatalf("bottom settings buttons = %d (%+v), want 1", len(footerSettings), footerSettings)
+	}
+	if footerSettings[0].Bounds.X >= 40 {
+		t.Fatalf("expected sole bottom settings button in 40px ribbon, got bounds=%+v", footerSettings[0].Bounds)
+	}
+
+	// 2. Document tree renders Obsidian-style uppercase type/extension badges on the right
+	// for non-default document types, while omitting badges for folders and KDoc notes.
+	state.TreeItems.Set([]desktop.TreeItem{
+		{ID: folder.ID, Kind: vault.NodeKindFolder, Title: "资料", HasChildren: true},
+		{ID: doc.DocID, Kind: vault.NodeKindDocument, DocType: "kdoc", Title: "原生文档", ParentID: folder.ID, Depth: 1},
+		{ID: "pdf-1", Kind: vault.NodeKindDocument, DocType: "file", Filename: "模型驱动软件开发.pdf", MimeType: "application/pdf", Title: "模型驱动软件开发", ParentID: folder.ID, Depth: 1},
+		{ID: "svg-1", Kind: vault.NodeKindDocument, DocType: "file", Filename: "流程图.svg", MimeType: "image/svg+xml", Title: "流程图", ParentID: folder.ID, Depth: 1},
+		{ID: "md-1", Kind: vault.NodeKindDocument, DocType: "markdown", Filename: "README.md", MimeType: "text/markdown", Title: "说明", ParentID: folder.ID, Depth: 1},
+		{ID: "draw-1", Kind: vault.NodeKindDocument, DocType: "drawing", Filename: "board.drawing.json", MimeType: "application/vnd.docfabric.drawing+json", Title: "画板 12", ParentID: folder.ID, Depth: 1},
+	})
+	tt.Frame()
+	for _, badge := range []string{"PDF", "SVG", "MD", "DRAW"} {
+		if !tt.HasExactText(badge) {
+			t.Fatalf("expected tree badge %q; texts=%v", badge, tt.Texts())
+		}
+	}
+	if tt.HasExactText("KDOC") || tt.HasExactText("JSON") {
+		t.Fatalf("unexpected badge KDOC/JSON in tree; texts=%v", tt.Texts())
+	}
+
+	// 3. Selecting a folder while a document tab is active keeps both states distinct
+	// (no duplicate solid active highlight; SelectedNodeID remains the folder).
+	state.SelectNode(folder.ID)
+	tt.Frame()
+	if state.SelectedNodeID.Peek() != folder.ID {
+		t.Fatalf("SelectedNodeID = %q, want %q", state.SelectedNodeID.Peek(), folder.ID)
+	}
+	if state.ActiveTabDocID() != doc.DocID {
+		t.Fatalf("ActiveTabDocID = %q, want %q", state.ActiveTabDocID(), doc.DocID)
+	}
+	// Clicking folder row toggles without disturbing the active document tab.
+	imgBefore := tt.Image()
+	if imgBefore == nil {
+		t.Fatal("expected rendered image")
+	}
+	folderRect, ok := tt.Find("资料")
+	if !ok {
+		t.Fatal("folder row 资料 not found")
+	}
+	docRect, ok := tt.Find("原生文档")
+	if !ok {
+		t.Fatal("doc row 原生文档 not found")
+	}
+	// Sample interior background pixels away from text/icons on the right edge of each row:
+	// active doc uses filled Selection background, selected folder uses neutral Surface fill.
+	fx := int(folderRect.X + folderRect.W - 8)
+	fy := int(folderRect.Y + folderRect.H/2)
+	dx := int(docRect.X + docRect.W - 8)
+	dy := int(docRect.Y + docRect.H/2)
+	fc := imgBefore.RGBAAt(fx, fy)
+	dc := imgBefore.RGBAAt(dx, dy)
+	if fc == dc {
+		t.Fatalf("selected folder fill %+v must differ from active doc fill %+v", fc, dc)
+	}
 }

@@ -27,137 +27,190 @@
   --console-ink: #1f2328;
   --console-secondary: #424a53;
   --console-muted: #59636e;
-  --console-accent: #2563eb;
-  --console-accent-strong: #1d4ed8;
-  --console-accent-channels: 37 99 235;
+  --console-accent: #7c3aed;
+  --console-accent-strong: #6d28d9;
+  --console-accent-channels: 124 58 237;
   --console-on-accent: #ffffff;
-  --primary: #2563eb;
-  --ring: #2563eb;
+  --primary: #7c3aed;
+  --ring: #7c3aed;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --gota-bg: #1e1e1e;
-    --gota-bg-secondary: #262626;
-    --gota-border: #363636;
-    --gota-fg: #dadada;
-    --gota-muted: #999999;
-    --gota-accent: #60a5fa;
-    --gota-accent-soft: rgba(96, 165, 250, 0.22);
-    --gota-scrollbar-thumb: rgba(228, 228, 231, 0.22);
-    --gota-scrollbar-thumb-hover: rgba(228, 228, 231, 0.38);
+/* Override DocFabric's theme.css (especially `[data-kdoc-editor-theme="light"]`,
+   which otherwise replaces all `--kdoc-editor-*` and `.kdoc-body` tokens with
+   hardcoded pure white + green `#eef2ef`/`#e1efe7`/`#1a5e48` literals). Using
+   `html[data-gota-theme-id]` ensures every built-in and custom theme controls
+   the editor page, tables, inline code, block handles, portals, and diffs. */
+html[data-gota-theme-id] [data-kdoc-editor],
+html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="light"],
+html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="dark"],
+html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="auto"],
+html[data-gota-theme-id] [data-kdoc-editor-portal],
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="light"],
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="dark"],
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"],
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="light"] .kdoc-ui-dialog-content,
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="dark"] .kdoc-ui-dialog-content,
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"] .kdoc-ui-dialog-content,
+html[data-gota-theme-id] .kdoc-editor-portals,
+html[data-gota-theme-id] .document-editor,
+html[data-gota-theme-id] .snippet-body-preview,
+html[data-gota-theme-id] .kdoc-diff,
+html[data-gota-theme-id] .editor-workspace {
+  --kdoc-editor-page: var(--gota-bg);
+  --kdoc-editor-surface: var(--gota-bg);
+  --kdoc-editor-surface-channels: var(--gota-surface-channels, 255 255 255);
+  --kdoc-editor-recessed: var(--gota-bg-secondary);
+  --kdoc-editor-subtle: var(--gota-canvas, var(--gota-bg-secondary));
+  --kdoc-editor-hover: var(--gota-surface-hover, var(--gota-bg-secondary));
+  --kdoc-editor-selected: var(--gota-accent-soft);
+  --kdoc-editor-selection-border: var(--gota-border-strong, var(--gota-border));
 
-    --console-surface: #1e1e1e;
-    --console-surface-channels: 30 30 30;
-    --console-sidebar: #252527;
-    --console-canvas: #18181a;
-    --console-hover: #2c2c30;
-    --console-selected: #1d3557;
-    --console-selection-line: #2f5589;
-    --console-line: #36363a;
-    --console-control-line: #4b4b52;
-    --console-ink: #e4e4e7;
-    --console-secondary: #c4c4cc;
-    --console-muted: #9a9aa4;
-    --console-accent: #60a5fa;
-    --console-accent-strong: #3b82f6;
-    --console-accent-channels: 96 165 250;
-    --console-on-accent: #0f172a;
-    --primary: #60a5fa;
-    --ring: #60a5fa;
-  }
+  --kdoc-editor-border: var(--gota-border);
+  --kdoc-editor-control-border: var(--gota-border-strong, var(--gota-border));
+
+  --kdoc-editor-text: var(--gota-fg);
+  --kdoc-editor-secondary: var(--gota-fg);
+  --kdoc-editor-muted: var(--gota-muted);
+  --kdoc-editor-placeholder: var(--gota-muted);
+
+  --kdoc-editor-accent: var(--gota-accent);
+  --kdoc-editor-accent-strong: var(--gota-accent-hover, var(--gota-accent));
+  --kdoc-editor-accent-channels: var(--gota-accent-channels, 124 58 237);
+  --kdoc-editor-accent-fg: var(--gota-accent-fg, #ffffff);
+  --kdoc-editor-link: var(--gota-link, var(--gota-accent));
+
+  --kdoc-editor-inline-code-bg: var(--gota-bg-secondary);
+  --kdoc-editor-inline-code-border: var(--gota-border);
+
+  --kdoc-editor-quote-border: var(--gota-quote-border, var(--gota-accent));
+  --kdoc-editor-quote-bg: var(--gota-quote-bg, var(--gota-bg-secondary));
+
+  --kdoc-editor-step-bg: var(--gota-accent-soft);
+  --kdoc-editor-step-color: var(--gota-accent);
+  --kdoc-editor-step-border: var(--gota-border-strong, var(--gota-border));
+  --kdoc-editor-step-line: var(--gota-border-strong, var(--gota-border));
+
+  --kdoc-editor-tabs-bg: var(--gota-bg);
+  --kdoc-editor-tabs-bar-bg: var(--gota-bg-secondary);
+  --kdoc-editor-tabs-border: var(--gota-border);
+  --kdoc-editor-tabs-text: var(--gota-muted);
+  --kdoc-editor-tabs-hover-bg: var(--gota-surface-hover, var(--gota-bg-secondary));
+  --kdoc-editor-tabs-active-bg: var(--gota-bg);
+  --kdoc-editor-tabs-active-color: var(--gota-accent);
+  --kdoc-editor-tabs-active-indicator: var(--gota-accent);
+
+  --kdoc-editor-details-bg: var(--gota-bg);
+  --kdoc-editor-details-border: var(--gota-border);
+  --kdoc-editor-details-summary-hover: var(--gota-accent);
+
+  --kdoc-editor-snippet-bg: var(--gota-bg-secondary);
+  --kdoc-editor-snippet-border: var(--gota-border);
+  --kdoc-editor-snippet-label-color: var(--gota-muted);
+  --kdoc-editor-snippet-badge-bg: var(--gota-accent-soft);
+  --kdoc-editor-snippet-badge-fg: var(--gota-accent);
+  --kdoc-editor-snippet-action-bg: var(--gota-bg);
+  --kdoc-editor-snippet-action-border: var(--gota-border-strong, var(--gota-border));
+  --kdoc-editor-snippet-action-fg: var(--gota-fg);
+
+  --kdoc-editor-ref-bg: var(--gota-bg);
+  --kdoc-editor-ref-border: var(--gota-border);
+  --kdoc-editor-ref-badge-bg: var(--gota-accent-soft);
+  --kdoc-editor-ref-badge-fg: var(--gota-accent);
+
+  --kdoc-editor-attachment-bg: var(--gota-bg);
+  --kdoc-editor-attachment-border: var(--gota-border);
+
+  --kdoc-editor-table-header-bg: var(--gota-code-bar, var(--gota-bg-secondary));
+  --kdoc-editor-table-border: var(--gota-border);
+
+  --kdoc-editor-math-hover-bg: var(--gota-surface-hover, var(--gota-bg-secondary));
+  --kdoc-editor-anchor-highlight-bg: var(--gota-accent-soft);
 }
 
-/* Override KDoc content/code-block tokens so standalone `.kdoc-body` surfaces,
-   editor blocks, and diff previews never fall back to purple defaults. */
+/* Map KDoc content/code-block/table tokens from the active root theme variables
+   so every built-in and custom theme flows cleanly into editors, portals, and diffs. */
 .kdoc-body,
 [data-kdoc-editor] .kdoc-body,
 [data-kdoc-editor-portal] .kdoc-body,
+html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="light"] .kdoc-body,
+html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="dark"] .kdoc-body,
+html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="auto"] .kdoc-body,
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="light"] .kdoc-body,
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="dark"] .kdoc-body,
+html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"] .kdoc-body,
 .kdoc-diff .kdoc-body,
 .kdoc-diff-body.kdoc-body {
-  --kdoc-text: #1f2328;
-  --kdoc-muted: #59636e;
-  --kdoc-border: #d8dee4;
-  --kdoc-container: #f6f8fa;
-  --kdoc-page: #ffffff;
-  --kdoc-brand: #2563eb;
-  --kdoc-link: #1d4ed8;
-  --kdoc-inline-bg: #f1f3f5;
-  --kdoc-inline-border: #d8dee4;
-  --kdoc-code-bg: #f6f8fa;
-  --kdoc-code-bar: #eef1f4;
-  --kdoc-code-border: #d0d7de;
-  --kdoc-code-text: #1f2328;
-  --kdoc-code-muted: #59636e;
-  --kdoc-code-badge-bg: rgba(31, 35, 40, 0.06);
-  --kdoc-code-btn-hover: rgba(31, 35, 40, 0.08);
-  --kdoc-code-btn-active-bg: rgba(37, 99, 235, 0.12);
-  --kdoc-code-btn-active-fg: #1d4ed8;
-  --kdoc-code-copied-fg: #1a7f37;
-  --kdoc-quote-border: #93b4f5;
-  --kdoc-quote-bg: #f6f8fa;
-  --kdoc-anchor-highlight-bg: rgba(37, 99, 235, 0.1);
-  --kdoc-tok-kw: #cf222e;
-  --kdoc-tok-str: #0a3069;
-  --kdoc-tok-num: #0550ae;
-  --kdoc-tok-com: #6e7781;
-  --kdoc-tok-fn: #1d4ed8;
-  --kdoc-tok-key: #116329;
-  --kdoc-tok-pun: #24292f;
-}
-
-@media (prefers-color-scheme: dark) {
-  .kdoc-body,
-  [data-kdoc-editor][data-kdoc-editor-theme="auto"] .kdoc-body,
-  [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"] .kdoc-body,
-  .kdoc-diff[data-kdoc-diff-theme="auto"] .kdoc-body,
-  .kdoc-diff-body.kdoc-body {
-    --kdoc-text: #e4e4e7;
-    --kdoc-muted: #9a9aa4;
-    --kdoc-border: #36363a;
-    --kdoc-container: #252527;
-    --kdoc-page: #1e1e1e;
-    --kdoc-brand: #60a5fa;
-    --kdoc-link: #60a5fa;
-    --kdoc-inline-bg: rgba(148, 163, 184, 0.14);
-    --kdoc-inline-border: rgba(148, 163, 184, 0.26);
-    --kdoc-code-bg: #161b22;
-    --kdoc-code-bar: #1f242c;
-    --kdoc-code-border: #30363d;
-    --kdoc-code-text: #e6edf3;
-    --kdoc-code-muted: #8b949e;
-    --kdoc-code-badge-bg: rgba(255, 255, 255, 0.08);
-    --kdoc-code-btn-hover: rgba(255, 255, 255, 0.1);
-    --kdoc-code-btn-active-bg: rgba(96, 165, 250, 0.18);
-    --kdoc-code-btn-active-fg: #60a5fa;
-    --kdoc-code-copied-fg: #3fb950;
-    --kdoc-quote-border: #60a5fa;
-    --kdoc-quote-bg: rgba(148, 163, 184, 0.08);
-    --kdoc-anchor-highlight-bg: rgba(96, 165, 250, 0.16);
-    --kdoc-tok-kw: #ff7b72;
-    --kdoc-tok-str: #a5d6ff;
-    --kdoc-tok-num: #79c0ff;
-    --kdoc-tok-com: #8b949e;
-    --kdoc-tok-fn: #79c0ff;
-    --kdoc-tok-key: #7ee787;
-    --kdoc-tok-pun: #c9d1d9;
-  }
+  --kdoc-text: var(--gota-fg);
+  --kdoc-muted: var(--gota-muted);
+  --kdoc-border: var(--gota-border);
+  --kdoc-container: var(--gota-bg-secondary);
+  --kdoc-page: var(--gota-bg);
+  --kdoc-brand: var(--gota-accent);
+  --kdoc-link: var(--gota-link, var(--gota-accent));
+  --kdoc-inline-bg: var(--gota-bg-secondary);
+  --kdoc-inline-border: var(--gota-border);
+  --kdoc-table-header-bg: var(--gota-code-bar, var(--gota-bg-secondary));
+  --kdoc-table-border: var(--gota-border);
+  --kdoc-step-bg: var(--gota-accent-soft);
+  --kdoc-step-color: var(--gota-accent);
+  --kdoc-step-border: var(--gota-border-strong, var(--gota-border));
+  --kdoc-step-line: var(--gota-border-strong, var(--gota-border));
+  --kdoc-tabs-bg: var(--gota-bg);
+  --kdoc-tabs-bar-bg: var(--gota-bg-secondary);
+  --kdoc-tabs-border: var(--gota-border);
+  --kdoc-tabs-text: var(--gota-muted);
+  --kdoc-tabs-hover-bg: var(--gota-surface-hover, var(--gota-bg-secondary));
+  --kdoc-tabs-active-bg: var(--gota-bg);
+  --kdoc-tabs-active-color: var(--gota-accent);
+  --kdoc-tabs-active-indicator: var(--gota-accent);
+  --kdoc-details-bg: var(--gota-bg);
+  --kdoc-details-border: var(--gota-border);
+  --kdoc-details-summary-hover: var(--gota-accent);
+  --kdoc-snippet-bg: var(--gota-bg-secondary);
+  --kdoc-snippet-border: var(--gota-border);
+  --kdoc-snippet-label-color: var(--gota-muted);
+  --kdoc-ref-bg: var(--gota-bg);
+  --kdoc-ref-border: var(--gota-border);
+  --kdoc-ref-badge-bg: var(--gota-accent-soft);
+  --kdoc-ref-badge-fg: var(--gota-accent);
+  --kdoc-attachment-bg: var(--gota-bg);
+  --kdoc-attachment-border: var(--gota-border);
+  --kdoc-code-bg: var(--gota-code-bg, var(--gota-bg-secondary));
+  --kdoc-code-bar: var(--gota-code-bar, var(--gota-surface-hover, var(--gota-bg-secondary)));
+  --kdoc-code-border: var(--gota-code-border, var(--gota-border));
+  --kdoc-code-text: var(--gota-code-text, var(--gota-fg));
+  --kdoc-code-muted: var(--gota-code-muted, var(--gota-muted));
+  --kdoc-code-badge-bg: var(--gota-surface-hover, rgba(31, 35, 40, 0.06));
+  --kdoc-code-btn-hover: var(--gota-surface-hover, rgba(31, 35, 40, 0.08));
+  --kdoc-code-btn-active-bg: var(--gota-accent-soft);
+  --kdoc-code-btn-active-fg: var(--gota-accent);
+  --kdoc-code-copied-fg: var(--gota-success, #16a34a);
+  --kdoc-quote-border: var(--gota-quote-border, var(--gota-accent));
+  --kdoc-quote-bg: var(--gota-quote-bg, var(--gota-bg-secondary));
+  --kdoc-anchor-highlight-bg: var(--gota-accent-soft);
+  --kdoc-tok-kw: var(--gota-tok-kw, #cf222e);
+  --kdoc-tok-str: var(--gota-tok-str, #0a3069);
+  --kdoc-tok-num: var(--gota-tok-num, #0550ae);
+  --kdoc-tok-com: var(--gota-tok-com, #6e7781);
+  --kdoc-tok-fn: var(--gota-tok-fn, #6d28d9);
+  --kdoc-tok-key: var(--gota-tok-key, #116329);
+  --kdoc-tok-pun: var(--gota-tok-pun, #24292f);
 }
 
 .kdoc-diff-code,
 .kdoc-diff-source-scroll {
-  --kdoc-code-bg: #161b22;
-  --kdoc-code-bar: #1f242c;
-  --kdoc-code-border: #30363d;
-  --kdoc-code-text: #e6edf3;
-  --kdoc-code-muted: #8b949e;
-  --kdoc-tok-kw: #ff7b72;
-  --kdoc-tok-str: #a5d6ff;
-  --kdoc-tok-num: #79c0ff;
-  --kdoc-tok-com: #8b949e;
-  --kdoc-tok-fn: #79c0ff;
-  --kdoc-tok-key: #7ee787;
-  --kdoc-tok-pun: #c9d1d9;
+  --kdoc-code-bg: var(--gota-code-bg, var(--gota-bg-secondary));
+  --kdoc-code-bar: var(--gota-code-bar, var(--gota-surface-hover, var(--gota-bg-secondary)));
+  --kdoc-code-border: var(--gota-code-border, var(--gota-border));
+  --kdoc-code-text: var(--gota-code-text, var(--gota-fg));
+  --kdoc-code-muted: var(--gota-code-muted, var(--gota-muted));
+  --kdoc-tok-kw: var(--gota-tok-kw, #cf222e);
+  --kdoc-tok-str: var(--gota-tok-str, #0a3069);
+  --kdoc-tok-num: var(--gota-tok-num, #0550ae);
+  --kdoc-tok-com: var(--gota-tok-com, #6e7781);
+  --kdoc-tok-fn: var(--gota-tok-fn, #6d28d9);
+  --kdoc-tok-key: var(--gota-tok-key, #116329);
+  --kdoc-tok-pun: var(--gota-tok-pun, #24292f);
 }
 
 html,
@@ -308,7 +361,7 @@ body,
 .gota-link-picker-option:hover,
 .gota-link-picker-option.is-selected,
 .gota-links-entry:hover {
-  background: rgba(59, 130, 246, 0.12);
+  background: var(--gota-accent-soft);
 }
 
 .gota-link-picker-title,
@@ -322,12 +375,12 @@ body,
 .gota-link-picker-status,
 .gota-link-picker-error {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--gota-muted);
 }
 
 .gota-link-picker-error,
 .gota-links-error {
-  color: #b91c1c;
+  color: var(--gota-danger, #dc2626);
 }
 
 .gota-links-toggle-wrap {
@@ -378,12 +431,12 @@ body,
 .gota-links-section h4 {
   margin: 10px 0 4px;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--gota-muted);
 }
 
 .gota-links-empty {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--gota-muted);
   padding: 4px 0;
 }
 
@@ -635,7 +688,7 @@ body,
 .gota-doc-ai-btn.is-primary {
   border-color: var(--gota-accent);
   background: var(--gota-accent);
-  color: #ffffff;
+  color: var(--gota-accent-fg, #ffffff);
   font-weight: 600;
 }
 
@@ -1056,7 +1109,7 @@ body,
 .gota-markdown-diff-btn.is-selected {
   border-color: var(--gota-accent);
   background: var(--gota-accent);
-  color: #ffffff;
+  color: var(--gota-accent-fg, #ffffff);
   font-weight: 600;
 }
 

@@ -7,64 +7,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Obsidian-inspired light & dark themes mapped to mygo/ui Theme tokens.
-// Light neutrals mirror Obsidian's --color-base-* palette; accent mirrors
-// HSL(258, 88%, 66%) violet.
+// Obsidian-inspired default light & dark themes mapped to mygo/ui Theme tokens.
+// Definitions live in theme_registry.go so the native shell and WebView plugins
+// share a single source of truth.
 func ObsidianLightTheme() *ui.Theme {
-	return &ui.Theme{
-		Background:      s.Hex("#ffffff"), // --color-base-00
-		Surface:         s.Hex("#f6f6f6"), // --color-base-20
-		SurfaceHover:    s.Hex("#eaeaea"), // --color-base-25
-		SurfacePressed:  s.Hex("#e0e0e0"), // --color-base-30
-		Border:          s.Hex("#e4e4e4"), // --color-base-30
-		Text:            s.Hex("#222222"), // --color-base-100
-		TextMuted:       s.Hex("#707070"), // --color-base-60
-		Accent:          s.Hex("#7c3aed"), // obsidian violet
-		AccentHover:     s.Hex("#6d28d9"),
-		AccentPressed:   s.Hex("#5b21b6"),
-		AccentText:      s.Hex("#ffffff"),
-		InactiveAccent:  s.Hex("#8b8b8b"),
-		Danger:          s.Hex("#dc2626"),
-		Warning:         s.Hex("#d97706"),
-		Success:         s.Hex("#16a34a"),
-		Selection:       s.RGBA(124, 58, 237, 0.16),
-		Focus:           s.RGBA(124, 58, 237, 0.48),
-		FocusRingWidth:  2,
-		FocusRingOffset: 0,
-		Scrollbar:       s.RGBA(0, 0, 0, 0.22),
-		Radius:          6,
-		FontSize:        13,
-		Spacing:         4,
-	}
+	return BuiltinThemes()[0].ToUITheme()
 }
 
 func ObsidianDarkTheme() *ui.Theme {
-	return &ui.Theme{
-		Dark:            true,
-		Background:      s.Hex("#1e1e1e"), // --color-base-00
-		Surface:         s.Hex("#262626"), // --color-base-20
-		SurfaceHover:    s.Hex("#303030"), // --color-base-25
-		SurfacePressed:  s.Hex("#383838"), // --color-base-30
-		Border:          s.Hex("#363636"), // --color-base-30
-		Text:            s.Hex("#dadada"), // --color-base-100
-		TextMuted:       s.Hex("#999999"), // --color-base-60
-		Accent:          s.Hex("#8b5cf6"), // hsl(258, 88%, 66%)
-		AccentHover:     s.Hex("#a78bfa"),
-		AccentPressed:   s.Hex("#7c3aed"),
-		AccentText:      s.Hex("#ffffff"),
-		InactiveAccent:  s.Hex("#6e6e6e"),
-		Danger:          s.Hex("#ef4444"),
-		Warning:         s.Hex("#f59e0b"),
-		Success:         s.Hex("#22c55e"),
-		Selection:       s.RGBA(139, 92, 246, 0.28),
-		Focus:           s.RGBA(139, 92, 246, 0.55),
-		FocusRingWidth:  2,
-		FocusRingOffset: 0,
-		Scrollbar:       s.RGBA(255, 255, 255, 0.22),
-		Radius:          6,
-		FontSize:        13,
-		Spacing:         4,
-	}
+	return BuiltinThemes()[1].ToUITheme()
 }
 
 var (
@@ -72,6 +23,41 @@ var (
 	iconsOnce sync.Once
 	uiIcons   *iconSet
 )
+
+func applyShellTheme(st *ShellState) {
+	c := ui.Current()
+	if c == nil {
+		return
+	}
+	mode := ThemeModeSystem
+	if st != nil {
+		mode = st.ThemeMode.Peek()
+	}
+	switch mode {
+	case ThemeModeLight:
+		if st != nil {
+			c.SetTheme(st.resolveThemeByID(st.LightThemeID.Peek(), ThemeModeLight).ToUITheme())
+		} else {
+			c.SetTheme(ObsidianLightTheme())
+		}
+	case ThemeModeDark:
+		if st != nil {
+			c.SetTheme(st.resolveThemeByID(st.DarkThemeID.Peek(), ThemeModeDark).ToUITheme())
+		} else {
+			c.SetTheme(ObsidianDarkTheme())
+		}
+	default:
+		if st != nil {
+			c.SetThemes(
+				st.resolveThemeByID(st.LightThemeID.Peek(), ThemeModeLight).ToUITheme(),
+				st.resolveThemeByID(st.DarkThemeID.Peek(), ThemeModeDark).ToUITheme(),
+			)
+		} else {
+			c.SetThemes(ObsidianLightTheme(), ObsidianDarkTheme())
+		}
+	}
+	themeOnce.Do(func() {})
+}
 
 func applyObsidianTheme(mode string) {
 	c := ui.Current()
@@ -102,6 +88,7 @@ type iconSet struct {
 	markdown       *ui.SVG
 	drawing        *ui.SVG
 	file           *ui.SVG
+	chevronLeft    *ui.SVG
 	chevronRight   *ui.SVG
 	chevronDown    *ui.SVG
 	chevronsUpDown *ui.SVG
@@ -120,6 +107,7 @@ type iconSet struct {
 	columns        *ui.SVG
 	broom          *ui.SVG
 	link           *ui.SVG
+	arrowLeft      *ui.SVG
 }
 
 func svgIcon(inner string) *ui.SVG {
@@ -145,6 +133,7 @@ func icons() *iconSet {
 			markdown:       svgIcon(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 15V9l3 3 3-3v6"/><path d="M18 13v4"/><path d="m16 15 2 2 2-2"/>`),
 			drawing:        svgIcon(`<path d="M12 19l7-7 2 2-7 7-2-2Z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5Z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/>`),
 			file:           svgIcon(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>`),
+			chevronLeft:    svgIcon(`<path d="m15 18-6-6 6-6"/>`),
 			chevronRight:   svgIcon(`<path d="m9 18 6-6-6-6"/>`),
 			chevronDown:    svgIcon(`<path d="m6 9 6 6 6-6"/>`),
 			chevronsUpDown: svgIcon(`<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>`),
@@ -163,6 +152,7 @@ func icons() *iconSet {
 			columns:        svgIcon(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>`),
 			broom:          svgIcon(`<path d="m13 11 9-9"/><path d="M14.6 12.6c.8.8.9 2.1.2 3L10 22l-8-8 6.4-4.8c.9-.7 2.2-.6 3 .2Z"/><path d="m6.8 10.4 6.8 6.8"/>`),
 			link:           svgIcon(`<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`),
+			arrowLeft:      svgIcon(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`),
 		}
 	})
 	return uiIcons

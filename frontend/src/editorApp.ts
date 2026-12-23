@@ -42,6 +42,14 @@ import type {
   PluginHostContext,
 } from "./plugins/types.ts";
 import { LazyAssetFetchView } from "./plugins/lazyAssetView.ts";
+import {
+  DEFAULT_DARK_THEME,
+  DEFAULT_LIGHT_THEME,
+  applyThemeToDocument,
+  resolveEffectiveTheme,
+  type HostPreferencesPayload,
+  type ThemeDefinition,
+} from "./theme.ts";
 
 type RawBridge = {
   call?: <T = unknown>(method: string, ...args: unknown[]) => Promise<T>;
@@ -124,27 +132,64 @@ export function App() {
   const mountingRef = useRef<Promise<DocumentPluginInstanceWithHooks | null> | null>(null);
   const hostContextRef = useRef<PluginHostContext | null>(null);
   const hostApiRef = useRef<EditorHostController | null>(null);
-  const hostPreferencesRef = useRef<{ locale: string; themeMode: string }>({
+  const hostPreferencesRef = useRef<{
+    locale: string;
+    themeMode: string;
+    themeId: string;
+    theme: ThemeDefinition;
+    lightTheme: ThemeDefinition;
+    darkTheme: ThemeDefinition;
+    effectiveThemeMode: "light" | "dark";
+  }>({
     locale: "zh-CN",
     themeMode: "system",
+    themeId: DEFAULT_LIGHT_THEME.id,
+    theme: DEFAULT_LIGHT_THEME,
+    lightTheme: DEFAULT_LIGHT_THEME,
+    darkTheme: DEFAULT_DARK_THEME,
+    effectiveThemeMode: "light",
   });
-  const applyHostPreferences = (next: {
-    locale?: unknown;
-    themeMode?: unknown;
-  }) => {
+  const applyHostPreferences = (
+    next: HostPreferencesPayload,
+    forceReapply = false,
+  ) => {
     const prev = hostPreferencesRef.current;
     const rawLocale =
       typeof next.locale === "string" ? next.locale.trim() : prev.locale;
     const locale = rawLocale === "en-US" ? "en-US" : "zh-CN";
     const rawTheme =
-      typeof next.themeMode === "string"
-        ? next.themeMode.trim().toLowerCase()
+      typeof (next.theme_mode ?? next.themeMode) === "string"
+        ? String(next.theme_mode ?? next.themeMode).trim().toLowerCase()
         : prev.themeMode;
     const themeMode =
       rawTheme === "light" || rawTheme === "dark" ? rawTheme : "system";
-    if (locale === prev.locale && themeMode === prev.themeMode) return;
-    const updated = { locale, themeMode };
+    const lightTheme = (next.light_theme ?? next.lightTheme) || prev.lightTheme;
+    const darkTheme = (next.dark_theme ?? next.darkTheme) || prev.darkTheme;
+    const incomingTheme = next.theme ?? null;
+    const effective = resolveEffectiveTheme({
+      themeMode,
+      theme: incomingTheme,
+      lightTheme,
+      darkTheme,
+    });
+    const changed =
+      forceReapply ||
+      locale !== prev.locale ||
+      themeMode !== prev.themeMode ||
+      effective.id !== prev.theme.id ||
+      JSON.stringify(effective.tokens) !== JSON.stringify(prev.theme.tokens);
+    const updated = {
+      locale,
+      themeMode,
+      themeId: effective.id,
+      theme: effective,
+      lightTheme,
+      darkTheme,
+      effectiveThemeMode: effective.mode,
+    };
     hostPreferencesRef.current = updated;
+    applyThemeToDocument(effective);
+    if (!changed) return;
     try {
       activeInstanceRef.current?.applyHostPreferences?.(updated);
     } catch {
@@ -181,6 +226,12 @@ export function App() {
       },
       get themeMode() {
         return hostPreferencesRef.current.themeMode;
+      },
+      get theme() {
+        return hostPreferencesRef.current.theme;
+      },
+      get effectiveThemeMode() {
+        return hostPreferencesRef.current.effectiveThemeMode;
       },
       shortcuts: ["Mod-p", "Mod-s", "Mod-w", "Mod-t", "Mod-Shift-f"],
       bridgeCall,
@@ -441,7 +492,11 @@ export function App() {
   if (!hostApiRef.current) {
     const api: EditorHostController & {
       probeDirtyPayload?: () => Record<string, unknown>;
+      applyHostPreferences?: (prefs: HostPreferencesPayload) => void;
     } = {
+      applyHostPreferences(prefs: HostPreferencesPayload): void {
+        applyHostPreferences(prefs);
+      },
       probe(): DirtyProbe {
         const inst = activeInstanceRef.current;
         const payload = activePayloadRef.current;
@@ -653,19 +708,16 @@ export function App() {
     }
     let cancelled = false;
     const loadInitialState = async () => {
+      // Apply initial theme immediately (before async IPC returns).
+      applyHostPreferences({}, true);
       const bridge = (window as unknown as { mygo?: RawBridge }).mygo;
       if (bridge?.call) {
         try {
-          const prefs = await bridge.call<{
-            locale?: string;
-            theme_mode?: string;
-            themeMode?: string;
-          }>("HostBridge.GetHostPreferences");
+          const prefs = await bridge.call<HostPreferencesPayload>(
+            "HostBridge.GetHostPreferences",
+          );
           if (!cancelled && prefs && typeof prefs === "object") {
-            applyHostPreferences({
-              locale: prefs.locale,
-              themeMode: prefs.theme_mode ?? prefs.themeMode,
-            });
+            applyHostPreferences(prefs);
           }
         } catch {
           // Older hosts may not expose GetHostPreferences; keep defaults.
@@ -705,14 +757,26 @@ export function App() {
     void loadInitialState();
 
     const onHostPreferences = (ev: Event) => {
-      const detail = (ev as CustomEvent<Record<string, unknown>>).detail;
+      const detail = (ev as CustomEvent<HostPreferencesPayload>).detail;
       if (!detail || typeof detail !== "object") return;
-      applyHostPreferences({
-        locale: detail.locale,
-        themeMode: detail.theme_mode ?? detail.themeMode,
-      });
+      applyHostPreferences(detail);
     };
     window.addEventListener("gota:host-preferences", onHostPreferences);
+
+    let schemeMedia: MediaQueryList | null = null;
+    const onSchemeChange = () => {
+      if (hostPreferencesRef.current.themeMode === "system") {
+        applyHostPreferences({}, true);
+      }
+    };
+    if (typeof window.matchMedia === "function") {
+      try {
+        schemeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+        schemeMedia.addEventListener?.("change", onSchemeChange);
+      } catch {
+        schemeMedia = null;
+      }
+    }
 
     const onWindowBlur = () => {
       void (window as unknown as { mygo?: RawBridge }).mygo
@@ -727,6 +791,7 @@ export function App() {
       cancelled = true;
       mountGenRef.current += 1;
       window.removeEventListener("gota:host-preferences", onHostPreferences);
+      schemeMedia?.removeEventListener?.("change", onSchemeChange);
       window.removeEventListener("blur", onWindowBlur);
       if ((window as unknown as { __gotaHost?: unknown }).__gotaHost === api) {
         delete (window as unknown as { __gotaHost?: unknown }).__gotaHost;

@@ -625,6 +625,7 @@ func (st *ShellState) SaveAIProviderFromInput(ctx context.Context) (llm.Provider
 	st.publish(func() {
 		st.AIProviderAPIKeyInput.Set("")
 		st.AIProviderDialogOpen.Set(false)
+		st.AISettingsFeedback.Set(fmt.Sprintf(textsForLocale(st.Locale.Peek()).AIProviderSavedMsg, cfg.Name))
 	})
 	return cfg, nil
 }
@@ -640,7 +641,8 @@ func (st *ShellState) ToggleAISidebarFromUI() {
 
 func (st *ShellState) OpenAIProviderDialogFromUI() {
 	st.ResetAIProviderForm()
-	st.publish(func() { st.AIProviderDialogOpen.Set(true) })
+	st.publish(func() { st.AISettingsFeedback.Set("") })
+	st.OpenSettingsTab(SettingsTabAI)
 }
 
 func (st *ShellState) NewAIProviderFromUI() {
@@ -1086,6 +1088,126 @@ func aiSidebarView(st *ShellState) {
 	})
 }
 
+func aiSettingsContentView(st *ShellState) {
+	t := st.T()
+	activeID := st.AIActiveProviderID.Get()
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(10)).Children(func() {
+		ui.Text(t.AIProviderTitle).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Text(t.AIProviderDesc).Style(fieldHintSt)
+		if feedback := st.AISettingsFeedback.Get(); feedback != "" {
+			ui.Text(feedback).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
+		}
+		if errText := st.AIError.Get(); errText != "" {
+			ui.Text(errText).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		}
+
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			ui.Text(t.AIProviderName).Style(fieldLabelSt)
+			ui.TextInput(st.AIProviderNameInput).Style(s.Width(s.Fill))
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			ui.Text(t.AIProviderType + ": " + st.AIProviderTypeInput.Get()).Style(fieldHintSt)
+			ui.Row().Style(s.Gap(6)).Children(func() {
+				curType := st.AIProviderTypeInput.Get()
+				oaSt := compactChipSt
+				if curType != string(llm.ProviderAnthropic) {
+					oaSt = s.Of(compactChipSt, s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
+				}
+				anSt := compactChipSt
+				if curType == string(llm.ProviderAnthropic) {
+					anSt = s.Of(compactChipSt, s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
+				}
+				ui.Button("OpenAI-Compatible").Style(s.Of(oaSt, s.Padding(5, 10), s.FontSize(12))).OnClick(func() {
+					st.SetAIProviderTypeFromUI(string(llm.ProviderOpenAICompatible))
+				})
+				ui.Button("Anthropic").Style(s.Of(anSt, s.Padding(5, 10), s.FontSize(12))).OnClick(func() {
+					st.SetAIProviderTypeFromUI(string(llm.ProviderAnthropic))
+				})
+			})
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			ui.Text(t.AIProviderBaseURL).Style(fieldLabelSt)
+			ui.TextInput(st.AIProviderBaseURLInput).Style(s.Width(s.Fill))
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			ui.Text(t.AIProviderModel).Style(fieldLabelSt)
+			ui.TextInput(st.AIProviderModelInput).Style(s.Width(s.Fill))
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(t.AIProviderTemp).Style(fieldLabelSt)
+				ui.TextInput(st.AIProviderTemperatureInput).Style(s.Width(s.Fill))
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(t.AIProviderMaxTokens).Style(fieldLabelSt)
+				ui.TextInput(st.AIProviderMaxTokensInput).Style(s.Width(s.Fill))
+			})
+		})
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+			ui.Text(t.AIProviderAPIKey).Style(fieldLabelSt)
+			ui.TextInput(st.AIProviderAPIKeyInput).Password(true).Style(s.Width(s.Fill))
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.PrimaryButton(t.AIProviderSave).OnClick(st.SaveAIProviderFromUI)
+			ui.Button(t.AIProviderNew).OnClick(st.NewAIProviderFromUI)
+			autoLabel := t.AIProviderAutoApply + ": " + t.AIAutoApplyOff
+			autoSt := compactChipSt
+			if st.AIAutoApply.Get() {
+				autoLabel = t.AIProviderAutoApply + ": " + t.AIAutoApplyOn
+				autoSt = s.Of(compactChipSt, s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
+			}
+			ui.Button(autoLabel).Style(s.Of(autoSt, s.Padding(6, 10), s.FontSize(12))).OnClick(st.ToggleAIAutoApplyFromUI)
+		})
+
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(s.Palette.Border))
+		ui.Text(t.AIProviderListTitle).Style(fieldLabelSt)
+		providers := st.AIProviders.Get()
+		if len(providers) == 0 {
+			ui.Text(t.AINoProvider).Style(fieldHintSt)
+		} else {
+			for _, p := range providers {
+				provider := p
+				isActive := activeID == provider.ID
+				rowSt := s.Of(
+					s.Width(s.Fill),
+					s.Padding(8, 10),
+					s.Gap(8),
+					s.Align(s.Center),
+					s.Radius(6),
+					s.Background(s.Palette.Surface),
+					s.BorderWidth(1),
+					s.BorderColor(s.Palette.Border),
+				)
+				if isActive {
+					rowSt = s.Of(rowSt, s.BorderColor(s.Palette.Accent))
+				}
+				ui.Row().Style(rowSt).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+							ui.Text(provider.Name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
+							if isActive {
+								ui.Text(t.AIProviderActiveTag).Style(s.FontSize(10), s.Padding(1, 6), s.Radius(4), s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+							}
+						})
+						ui.Textf("%s · %s", provider.Model, provider.BaseURL).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+					})
+					ui.Button(t.AIProviderEdit).Style(compactChipSt).OnClick(func() {
+						st.EditAIProviderFromUI(provider.ID)
+					})
+					if !isActive {
+						ui.Button(t.AIProviderUse).Style(compactChipSt).OnClick(func() {
+							st.SetActiveAIProviderFromUI(provider.ID)
+						})
+					}
+					ui.Button(t.AIProviderDelete).Style(s.Of(compactChipSt, s.TextColor(s.Palette.Danger))).OnClick(func() {
+						st.DeleteAIProviderFromUI(provider.ID)
+					})
+				})
+			}
+		}
+	})
+}
+
 func aiProviderDialogView(st *ShellState) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(500), s.Gap(0)).Children(func() {
 		ui.Dynamic(func() {
@@ -1097,62 +1219,9 @@ func aiProviderDialogView(st *ShellState) {
 				})
 				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(16, 18), s.Gap(8)).Children(func() {
-						ui.Text(t.AIProviderDesc).Style(fieldHintSt)
-						ui.Text(t.AIProviderName).Style(fieldLabelSt)
-						ui.TextInput(st.AIProviderNameInput).Style(s.Width(s.Fill))
-						ui.Text(t.AIProviderType + ": " + st.AIProviderTypeInput.Get()).Style(fieldHintSt)
-						ui.Row().Style(s.Gap(6)).Children(func() {
-							ui.Button("OpenAI-Compatible").Style(compactChipSt).OnClick(func() {
-								st.SetAIProviderTypeFromUI(string(llm.ProviderOpenAICompatible))
-							})
-							ui.Button("Anthropic").Style(compactChipSt).OnClick(func() {
-								st.SetAIProviderTypeFromUI(string(llm.ProviderAnthropic))
-							})
-						})
-						ui.Text(t.AIProviderBaseURL).Style(fieldLabelSt)
-						ui.TextInput(st.AIProviderBaseURLInput).Style(s.Width(s.Fill))
-						ui.Text(t.AIProviderModel).Style(fieldLabelSt)
-						ui.TextInput(st.AIProviderModelInput).Style(s.Width(s.Fill))
-						ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-								ui.Text(t.AIProviderTemp).Style(fieldLabelSt)
-								ui.TextInput(st.AIProviderTemperatureInput).Style(s.Width(s.Fill))
-							})
-							ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-								ui.Text(t.AIProviderMaxTokens).Style(fieldLabelSt)
-								ui.TextInput(st.AIProviderMaxTokensInput).Style(s.Width(s.Fill))
-							})
-						})
-						ui.Text(t.AIProviderAPIKey).Style(fieldLabelSt)
-						ui.TextInput(st.AIProviderAPIKeyInput).Password(true).Style(s.Width(s.Fill))
-						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.PrimaryButton(t.AIProviderSave).OnClick(st.SaveAIProviderFromUI)
-							ui.Button(t.AIProviderNew).OnClick(st.NewAIProviderFromUI)
-							autoLabel := t.AIProviderAutoApply + ": " + t.AIAutoApplyOff
-							if st.AIAutoApply.Get() {
-								autoLabel = t.AIProviderAutoApply + ": " + t.AIAutoApplyOn
-							}
-							ui.Button(autoLabel).Style(compactChipSt).OnClick(st.ToggleAIAutoApplyFromUI)
-							ui.Spacer()
+						aiSettingsContentView(st)
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 							ui.Button(t.Close).OnClick(func() { st.AIProviderDialogOpen.Set(false) })
-						})
-
-						ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(6, 0), s.Background(s.Palette.Border))
-						ui.Text(t.AIProviderListTitle).Style(fieldLabelSt)
-						ui.For(st.AIProviders, func(p llm.ProviderConfig) string { return p.ID }, func(p llm.ProviderConfig) {
-							provider := p
-							ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-								ui.Textf("%s · %s", provider.Name, provider.Model).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-								ui.Button(t.AIProviderEdit).Style(compactChipSt).OnClick(func() {
-									st.EditAIProviderFromUI(provider.ID)
-								})
-								ui.Button(t.AIProviderUse).Style(compactChipSt).OnClick(func() {
-									st.SetActiveAIProviderFromUI(provider.ID)
-								})
-								ui.Button(t.AIProviderDelete).Style(compactChipSt).OnClick(func() {
-									st.DeleteAIProviderFromUI(provider.ID)
-								})
-							})
 						})
 					})
 				})

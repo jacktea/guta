@@ -492,7 +492,7 @@ test("global file drop is routed by the host to Go import bridge", async () => {
 
 test("App wires host preferences into plugin host context and live updates", async () => {
   const captured: { host: PluginHostContext | null } = { host: null };
-  const preferenceUpdates: Array<{ locale: string; themeMode: string }> = [];
+  const preferenceUpdates: Array<{ locale: string; themeMode: string; effectiveThemeMode?: string }> = [];
   registerDocumentPlugin({
     id: "prefs-probe",
     match: (node) => (node.doc_type ?? "") === "prefs-probe",
@@ -558,7 +558,10 @@ test("App wires host preferences into plugin host context and live updates", asy
     });
     assert.equal(captured.host.locale, "zh-CN");
     assert.equal(captured.host.themeMode, "light");
-    assert.deepEqual(preferenceUpdates, [{ locale: "zh-CN", themeMode: "light" }]);
+    assert.equal(preferenceUpdates.length, 1);
+    assert.equal(preferenceUpdates[0].locale, "zh-CN");
+    assert.equal(preferenceUpdates[0].themeMode, "light");
+    assert.equal(preferenceUpdates[0].effectiveThemeMode, "light");
   } finally {
     await act(async () => {
       root.unmount();

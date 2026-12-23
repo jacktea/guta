@@ -867,6 +867,106 @@ func (st *ShellState) CloseActiveTab(ctx context.Context) (TabInfo, error) {
 	return st.CloseTab(ctx, activeID)
 }
 
+// CloseAllTabs closes every open tab after synchronously flushing the active tab.
+func (st *ShellState) CloseAllTabs(ctx context.Context) error {
+	if st == nil || st.app == nil {
+		return errors.New("desktop: missing shell state")
+	}
+	st.flushPendingDocTitle(ctx)
+
+	st.flushMu.Lock()
+	defer st.flushMu.Unlock()
+
+	st.tabMu.Lock()
+	hasTabs := len(st.tabs) > 0
+	hasActive := st.activeTabID != ""
+	st.tabMu.Unlock()
+	if !hasTabs {
+		return nil
+	}
+	if hasActive {
+		if _, err := st.flushActiveLocked(ctx); err != nil {
+			return err
+		}
+	}
+
+	st.tabMu.Lock()
+	st.tabs = nil
+	st.activeTabID = ""
+	st.autosaveStopLocked()
+	st.tabMu.Unlock()
+
+	st.clearAISelectionForDoc("")
+	st.syncDocTitleForTab("", "")
+	st.publishFileCard(nil)
+	st.publishTabs()
+	if rt := st.EditorRuntime(); rt != nil {
+		if err := rt.Clear(ctx); err != nil {
+			st.setStatusError(err)
+			return err
+		}
+	}
+	return nil
+}
+
+// CloseOtherTabs closes every tab except keepTabID, activating keepTabID if it
+// is not already active and flushing the outgoing active tab first.
+func (st *ShellState) CloseOtherTabs(ctx context.Context, keepTabID string) (TabInfo, error) {
+	if st == nil || st.app == nil {
+		return TabInfo{}, errors.New("desktop: missing shell state")
+	}
+	st.flushPendingDocTitle(ctx)
+
+	st.flushMu.Lock()
+	defer st.flushMu.Unlock()
+
+	st.tabMu.Lock()
+	keep := st.findTabCopyByIDLocked(keepTabID)
+	activeID := st.activeTabID
+	st.tabMu.Unlock()
+	if keep == nil {
+		err := fmt.Errorf("desktop: tab %q not found", keepTabID)
+		st.setStatusError(err)
+		return TabInfo{}, err
+	}
+	needSwitch := activeID != keep.ID
+	if needSwitch && activeID != "" {
+		if _, err := st.flushActiveLocked(ctx); err != nil {
+			return TabInfo{}, err
+		}
+	}
+
+	st.tabMu.Lock()
+	rec := st.findTabByIDLocked(keep.ID)
+	if rec == nil {
+		st.tabMu.Unlock()
+		err := fmt.Errorf("desktop: tab %q not found", keepTabID)
+		st.setStatusError(err)
+		return TabInfo{}, err
+	}
+	st.tabs = []*tabRecord{rec}
+	st.activeTabID = rec.ID
+	if needSwitch {
+		st.autosaveStopLocked()
+		rec.Dirty = false
+	}
+	info := rec.info(st.activeTabID)
+	st.tabMu.Unlock()
+
+	if needSwitch {
+		st.clearAISelectionForDoc(info.DocID)
+		st.syncDocTitleForTab(info.DocID, info.Title)
+		st.publishTabsAndSelect(info.DocID)
+		if err := st.applyActiveRuntime(ctx); err != nil {
+			st.setStatusError(err)
+			return info, err
+		}
+		return info, nil
+	}
+	st.publishTabs()
+	return info, nil
+}
+
 // NewDocumentTab creates a new untitled document at the vault root and opens
 // it in a tab (used by the Mod-t shortcut and the tab bar "+" button).
 func (st *ShellState) NewDocumentTab(ctx context.Context) (TabInfo, error) {
@@ -1666,13 +1766,31 @@ func (st *ShellState) syncRenamedTab(docID, title string, rev int64) {
 		st.publishTabs()
 	}
 	if isActive {
+		staleInput := st.DocTitleInput.Peek()
 		st.docTitleMu.Lock()
 		matchesDoc := st.docTitleDocID == docID
 		hasPendingTimer := st.docTitleTimer != nil
-		st.docTitleLastApplied = title
+		var syncGen uint64
+		if matchesDoc {
+			st.docTitleLastApplied = title
+			if !hasPendingTimer {
+				st.docTitleGen++
+				syncGen = st.docTitleGen
+				st.docTitleSyncPending = true
+				st.docTitleStaleInput = staleInput
+			}
+		}
 		st.docTitleMu.Unlock()
 		if matchesDoc && !hasPendingTimer {
 			st.publish(func() {
+				st.docTitleMu.Lock()
+				if syncGen != st.docTitleGen || st.docTitleDocID != docID {
+					st.docTitleMu.Unlock()
+					return
+				}
+				st.docTitleSyncPending = false
+				st.docTitleStaleInput = ""
+				st.docTitleMu.Unlock()
 				if st.DocTitleInput.Peek() != title {
 					st.DocTitleInput.Set(title)
 				}
@@ -1790,6 +1908,20 @@ func (st *ShellState) ActivateTabFromUI(tabID string) {
 func (st *ShellState) CloseTabFromUI(tabID string) {
 	st.dispatchTabAction(func() {
 		_, _ = st.CloseTab(context.Background(), tabID)
+	})
+}
+
+// CloseAllTabsFromUI closes all open tabs from the native UI.
+func (st *ShellState) CloseAllTabsFromUI() {
+	st.dispatchTabAction(func() {
+		_ = st.CloseAllTabs(context.Background())
+	})
+}
+
+// CloseOtherTabsFromUI closes all tabs except keepTabID from the native UI.
+func (st *ShellState) CloseOtherTabsFromUI(keepTabID string) {
+	st.dispatchTabAction(func() {
+		_, _ = st.CloseOtherTabs(context.Background(), keepTabID)
 	})
 }
 

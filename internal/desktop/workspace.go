@@ -33,9 +33,16 @@ type TreeItem struct {
 type TrashItem struct {
 	ID             string         `json:"id"`
 	Kind           vault.NodeKind `json:"kind"`
+	DocType        string         `json:"doc_type,omitempty"`
+	MimeType       string         `json:"mime_type,omitempty"`
+	Filename       string         `json:"filename,omitempty"`
 	Title          string         `json:"title"`
 	ParentID       string         `json:"parent_id,omitempty"`
+	ParentTitle    string         `json:"parent_title,omitempty"`
+	ParentDeleted  bool           `json:"parent_deleted,omitempty"`
 	DeletedAt      time.Time      `json:"deleted_at"`
+	ExpiresAt      time.Time      `json:"expires_at,omitempty"`
+	Expired        bool           `json:"expired,omitempty"`
 	DeletedBatchID string         `json:"deleted_batch_id"`
 	Rev            int64          `json:"rev"`
 }
@@ -149,7 +156,7 @@ func (st *ShellState) loadSnapshot(ctx context.Context) (vaultSnapshot, error) {
 		path:  v.Root(),
 		id:    v.Meta().VaultID,
 		tree:  buildTreeItems(v, nodes, conflictNodes),
-		trash: buildTrashItems(trash),
+		trash: buildTrashItems(v, nodes, trash),
 	}, nil
 }
 
@@ -218,30 +225,60 @@ func buildTreeItems(v *vault.Vault, nodes []vault.Node, conflictNodes map[string
 	return items
 }
 
-func buildTrashItems(nodes []vault.Node) []TrashItem {
-	if len(nodes) == 0 {
+func buildTrashItems(v *vault.Vault, activeNodes, deletedNodes []vault.Node) []TrashItem {
+	if len(deletedNodes) == 0 {
 		return nil
 	}
-	out := make([]TrashItem, 0, len(nodes))
-	for _, n := range nodes {
+	titleByID := make(map[string]string, len(activeNodes)+len(deletedNodes))
+	deletedSet := make(map[string]bool, len(deletedNodes))
+	for _, n := range activeNodes {
+		titleByID[n.ID] = n.Title
+	}
+	for _, n := range deletedNodes {
+		titleByID[n.ID] = n.Title
+		deletedSet[n.ID] = true
+	}
+	retention := vault.DefaultTrashRetention
+	if v != nil {
+		retention = v.TrashRetention()
+	}
+	now := time.Now().UTC()
+	out := make([]TrashItem, 0, len(deletedNodes))
+	for _, n := range deletedNodes {
 		parentID := ""
+		parentTitle := ""
+		parentDeleted := false
 		if n.ParentID != nil {
 			parentID = *n.ParentID
+			parentTitle = titleByID[parentID]
+			parentDeleted = deletedSet[parentID]
 		}
 		deletedAt := time.Time{}
+		expiresAt := time.Time{}
+		expired := false
 		if n.DeletedAt != nil {
 			deletedAt = *n.DeletedAt
+			expiresAt = deletedAt.Add(retention)
+			expired = !expiresAt.After(now)
 		}
 		batch := ""
 		if n.DeletedBatchID != nil {
 			batch = *n.DeletedBatchID
 		}
+		meta := tabMetaForNode(v, &n)
 		out = append(out, TrashItem{
 			ID:             n.ID,
 			Kind:           n.Kind,
+			DocType:        meta.DocType,
+			MimeType:       meta.MimeType,
+			Filename:       meta.Filename,
 			Title:          n.Title,
 			ParentID:       parentID,
+			ParentTitle:    parentTitle,
+			ParentDeleted:  parentDeleted,
 			DeletedAt:      deletedAt,
+			ExpiresAt:      expiresAt,
+			Expired:        expired,
 			DeletedBatchID: batch,
 			Rev:            n.Rev,
 		})
@@ -255,6 +292,24 @@ func (st *ShellState) applySnapshot(snap vaultSnapshot, selectID, status string)
 		st.VaultID.Set(snap.id)
 		st.TreeItems.Set(snap.tree)
 		st.TrashItems.Set(snap.trash)
+		if st.TrashSelectedIDs != nil {
+			curSel := st.TrashSelectedIDs.Peek()
+			if len(curSel) > 0 {
+				present := make(map[string]struct{}, len(snap.trash))
+				for _, it := range snap.trash {
+					present[it.ID] = struct{}{}
+				}
+				kept := make([]string, 0, len(curSel))
+				for _, id := range curSel {
+					if _, ok := present[id]; ok {
+						kept = append(kept, id)
+					}
+				}
+				if len(kept) != len(curSel) {
+					st.TrashSelectedIDs.Set(kept)
+				}
+			}
+		}
 		if selectID != "" {
 			st.SelectedNodeID.Set(selectID)
 		} else if selected := st.SelectedNodeID.Peek(); selected != "" && !treeContains(snap.tree, selected) {
@@ -316,6 +371,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 		return vault.Meta{}, err
 	}
 	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
+	st.recordRecentVault(v.Root())
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
 	_ = st.refreshProposals(ctx)
@@ -343,12 +399,13 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 	st.publish(func() {
 		st.RestorePrompt.Set(nil)
 		st.RestoreDialogOpen.Set(false)
-		st.TrashOpen.Set(false)
+		st.resetTrashViewState()
 	})
 	if err := st.refresh(ctx, "", "Vault opened: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
 	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
+	st.recordRecentVault(v.Root())
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
 	_ = st.refreshProposals(ctx)
@@ -378,6 +435,7 @@ func (st *ShellState) CloseVault() error {
 		st.SelectedNodeID.Set("")
 		st.RestorePrompt.Set(nil)
 		st.RestoreDialogOpen.Set(false)
+		st.resetTrashViewState()
 		st.StatusMessage.Set("Vault closed")
 		st.SyncState.Set("unconfigured")
 		st.SyncStatusText.Set("Sync: not configured")
@@ -531,6 +589,22 @@ func (st *ShellState) PurgeExpiredTrash(ctx context.Context) (vault.PurgeResult,
 		return vault.PurgeResult{}, err
 	}
 	if err := st.refresh(ctx, "", fmt.Sprintf("Expired trash purged: %d node(s)", res.Count)); err != nil {
+		return vault.PurgeResult{}, err
+	}
+	return res, nil
+}
+
+// PurgeTrashNodes physically purges the selected soft-deleted nodes.
+func (st *ShellState) PurgeTrashNodes(ctx context.Context, ids []string) (vault.PurgeResult, error) {
+	if len(ids) == 0 {
+		return vault.PurgeResult{PurgedIDs: []string{}}, nil
+	}
+	res, err := st.app.PurgeTrashNodes(ctx, ids)
+	if err != nil {
+		st.setStatusError(err)
+		return vault.PurgeResult{}, err
+	}
+	if err := st.refresh(ctx, "", fmt.Sprintf("Permanently deleted: %d node(s)", res.Count)); err != nil {
 		return vault.PurgeResult{}, err
 	}
 	return res, nil

@@ -4,6 +4,13 @@ import type {
 } from "@docfabric/kdoc-editor-bundle/editor/core";
 import type { PluginHostContext } from "./types.ts";
 import {
+  DEFAULT_DARK_THEME,
+  DEFAULT_LIGHT_THEME,
+  applyThemeToDrawingDesigner,
+  resolveEffectiveTheme,
+  syncDrawingDesignerShadowTheme,
+} from "../theme.ts";
+import {
   EMBEDDED_DESIGNER_CHROME_CSS,
   buildDesignerConfig,
   createDesignerCloseIcon,
@@ -282,6 +289,14 @@ export function openEmbeddedDrawingEditor(
       finish(null);
     };
 
+    const activeModalTheme = () =>
+      host.theme ??
+      resolveEffectiveTheme({
+        themeMode: host.themeMode,
+        lightTheme: DEFAULT_LIGHT_THEME,
+        darkTheme: DEFAULT_DARK_THEME,
+      });
+
     const applyDesignerCustomChrome = (el: DrawingDesignerElementLike) => {
       const root = el.shadowRoot;
       if (!root) return;
@@ -292,6 +307,7 @@ export function openEmbeddedDrawingEditor(
         styleEl.textContent = EMBEDDED_DESIGNER_CHROME_CSS;
         root.appendChild(styleEl);
       }
+      syncDrawingDesignerShadowTheme(el, doc, activeModalTheme());
 
       const commandBar = root.querySelector(".command-bar") as HTMLElement | null;
       if (!commandBar) return;
@@ -422,7 +438,13 @@ export function openEmbeddedDrawingEditor(
         }
         el.modelElements = [];
         el.viewSchema = normalized;
-        el.config = buildDesignerConfig(host.themeMode, host.locale);
+        const themeDef = activeModalTheme();
+        el.config = buildDesignerConfig(
+          themeDef.mode,
+          host.locale,
+          themeDef.tokens.accent,
+        );
+        applyThemeToDrawingDesigner(el, themeDef);
         el.addEventListener?.("schema-change", (event: Event) => {
           const detail = (
             event as CustomEvent<{ schema?: Record<string, unknown>; reason?: string }>

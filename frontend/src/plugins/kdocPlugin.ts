@@ -628,7 +628,7 @@ function KdocPluginView({
       createElement(KdocEditor, {
         key: host.initialAssetId ?? "kdoc",
         ref: editorRef as never,
-        theme: "auto",
+        theme: host.effectiveThemeMode ?? "auto",
         defaultValue: host.initialDocument ?? EMPTY_EDITOR_KDOC,
         imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
         allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
@@ -675,6 +675,7 @@ function KdocPluginView({
       proposalMerge,
       proposalMergeDecisions,
       proposalMergeResult,
+      theme: host.effectiveThemeMode ?? "auto",
     }),
     linksPanelOpen
       ? renderDocumentLinksPanel({
@@ -706,6 +707,7 @@ function KdocPluginView({
         setDocAiState((prev) => ({ ...prev, open: false }));
       },
       onClose: () => setDocAiState((prev) => ({ ...prev, open: false })),
+      theme: host.effectiveThemeMode ?? "auto",
     }),
   );
 }
