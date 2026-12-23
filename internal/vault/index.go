@@ -10,8 +10,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
 // documentIndex is the complete derived FTS/backlink payload for one node.
@@ -29,11 +27,11 @@ type documentIndex struct {
 	ContentHash string
 	UpdatedAt   time.Time
 	Tags        []string
-	Blocks      []kdoc.ExtractedBlock
-	Headings    []kdoc.HeadingItem
-	DocLinks    []kdoc.DocumentLinkRef
+	Blocks      []ExtractedBlock
+	Headings    []ExtractedHeading
+	DocLinks    []ExtractedDocumentLink
 	ObjectIDs   []string
-	DrawingRefs []kdoc.DrawingRef
+	DrawingRefs []ExtractedDrawingRef
 
 	BlockPages         map[string]int
 	NoTextLayer        bool
@@ -241,7 +239,7 @@ func (v *Vault) trySyncPDFNodeIndexLocked(ctx context.Context, node *Node) (bool
 		if page > 0 {
 			extracted.BlockPages[b.BlockID] = page
 		}
-		extracted.Blocks = append(extracted.Blocks, kdoc.ExtractedBlock{
+		extracted.Blocks = append(extracted.Blocks, ExtractedBlock{
 			BlockID:         b.BlockID,
 			TopLevelBlockID: b.TopLevelBlockID,
 			BlockType:       b.BlockType,
@@ -293,9 +291,6 @@ func (v *Vault) extractNodeContent(ctx context.Context, node *Node) (ExtractedCo
 	if v == nil || node == nil || node.Kind != NodeKindDocument {
 		return ExtractedContent{}, nil
 	}
-	if v.extractors == nil {
-		return ExtractedContent{}, nil
-	}
 	attach := func(c context.Context, objectID string) ([]byte, error) {
 		if c != nil && c.Err() != nil {
 			return nil, c.Err()
@@ -324,7 +319,7 @@ func (v *Vault) extractNodeContent(ctx context.Context, node *Node) (ExtractedCo
 			return attach(c, node.Payload.ObjectID)
 		},
 	}
-	return v.extractors.Extract(ctx, node.EffectiveDocType(), input)
+	return v.extractWithAdapter(ctx, node.EffectiveDocType(), input)
 }
 
 func (v *Vault) recordIndexWarning(docID string, err error) {

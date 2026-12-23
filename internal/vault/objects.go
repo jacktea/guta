@@ -274,8 +274,9 @@ func resolveBlobObjectMeta(filename, mediaTypeHint string, sniff []byte) (ext, m
 	return "bin", mediaType
 }
 
-// attachObjectReader binds a lock-free reader to node so ReferencedObjectIDs can
-// inspect KDoc and Markdown payloads without acquiring v.mu or querying index.db.
+// attachObjectReader binds a lock-free reader and inline reference scanner to
+// node so ReferencedObjectIDs can inspect payloads without acquiring v.mu or
+// querying index.db.
 func (v *Vault) attachObjectReader(node *Node) {
 	if v == nil || node == nil {
 		return
@@ -285,6 +286,14 @@ func (v *Vault) attachObjectReader(node *Node) {
 	maxBytes := v.MaxObjectBytes()
 	node.objectReader = func(objectID string) ([]byte, error) {
 		return readObjectBytesDirect(objectsDir, cipher, maxBytes, objectID)
+	}
+	adapters := v.adapters
+	node.inlineScanner = func(docType DocType, raw []byte) []string {
+		ids, ok, err := effectiveScanInlineObjectIDs(adapters, docType, raw)
+		if !ok || err != nil {
+			return nil
+		}
+		return ids
 	}
 }
 

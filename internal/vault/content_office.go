@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
 )
@@ -66,13 +65,80 @@ func blockPlainText(block map[string]any) string {
 	if block == nil {
 		return ""
 	}
-	mini := kdoc.Document{
-		"schema":  "kdoc",
-		"version": float64(1),
-		"type":    "document",
-		"content": []any{block},
+	var out strings.Builder
+	collectBlockPlainText(block, &out)
+	return strings.TrimSpace(out.String())
+}
+
+func collectBlockPlainText(node map[string]any, out *strings.Builder) {
+	if node == nil {
+		return
 	}
-	return strings.TrimSpace(kdoc.ExtractIndex(mini).PlainText)
+	typ, _ := node["type"].(string)
+	switch typ {
+	case "text":
+		if text, ok := node["text"].(string); ok {
+			out.WriteString(text)
+		}
+		return
+	case "hardBreak":
+		out.WriteByte('\n')
+		return
+	case "inlineMath", "mathBlock":
+		if attrs, ok := node["attrs"].(map[string]any); ok {
+			if latex, ok := attrs["latex"].(string); ok && latex != "" {
+				out.WriteString(latex)
+				if typ == "mathBlock" {
+					out.WriteByte('\n')
+				}
+			}
+		}
+		return
+	case "mermaidBlock":
+		if attrs, ok := node["attrs"].(map[string]any); ok {
+			if code, ok := attrs["code"].(string); ok && code != "" {
+				out.WriteString(code)
+				out.WriteByte('\n')
+			}
+		}
+		return
+	case "image":
+		if attrs, ok := node["attrs"].(map[string]any); ok {
+			if alt, ok := attrs["altText"].(string); ok && alt != "" {
+				out.WriteString(alt)
+				out.WriteByte('\n')
+			}
+		}
+		return
+	case "divider", "snippetRef", "documentRef", "apiRef", "embed", "attachment", "mention":
+		return
+	case "tab":
+		if attrs, ok := node["attrs"].(map[string]any); ok {
+			if label, ok := attrs["label"].(string); ok && label != "" {
+				out.WriteString(label)
+				out.WriteByte('\n')
+			}
+		}
+	case "details":
+		if attrs, ok := node["attrs"].(map[string]any); ok {
+			if summary, ok := attrs["summary"].(string); ok && summary != "" {
+				out.WriteString(summary)
+				out.WriteByte('\n')
+			}
+		}
+	}
+	if content, ok := node["content"].([]any); ok {
+		for _, raw := range content {
+			child, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			collectBlockPlainText(child, out)
+		}
+		if typ == "paragraph" || typ == "heading" || typ == "codeBlock" {
+			out.WriteByte('\n')
+		}
+	}
 }
 
 func blockHeadingLevel(block map[string]any) int {
@@ -93,14 +159,14 @@ func blockHeadingLevel(block map[string]any) int {
 	return 0
 }
 
-func sectionsFromKDocBlockList(body map[string]any) ([]kdoc.ExtractedBlock, []kdoc.HeadingItem, string) {
+func sectionsFromKDocBlockList(body map[string]any) ([]ExtractedBlock, []ExtractedHeading, string) {
 	if body == nil {
 		return nil, nil, ""
 	}
 	content, _ := body["content"].([]any)
 	var (
-		blocks   []kdoc.ExtractedBlock
-		headings []kdoc.HeadingItem
+		blocks   []ExtractedBlock
+		headings []ExtractedHeading
 		plain    []string
 
 		curParts    []string
@@ -124,7 +190,7 @@ func sectionsFromKDocBlockList(body map[string]any) ([]kdoc.ExtractedBlock, []kd
 		}
 		idx := len(blocks) + 1
 		id := fmt.Sprintf("sec_%d", idx)
-		blocks = append(blocks, kdoc.ExtractedBlock{
+		blocks = append(blocks, ExtractedBlock{
 			BlockID:         id,
 			TopLevelBlockID: id,
 			BlockType:       "section",
@@ -132,7 +198,7 @@ func sectionsFromKDocBlockList(body map[string]any) ([]kdoc.ExtractedBlock, []kd
 			Text:            text,
 		})
 		if level > 0 && heading != "" {
-			headings = append(headings, kdoc.HeadingItem{BlockID: id, Level: level, Text: heading})
+			headings = append(headings, ExtractedHeading{BlockID: id, Level: level, Text: heading})
 		}
 		plain = append(plain, text)
 	}
@@ -374,7 +440,7 @@ func extractPPTXContent(ctx context.Context, input ContentExtractionInput) (Extr
 		return ExtractedContent{Warnings: []string{err.Error()}}, nil
 	}
 	var (
-		blocks   []kdoc.ExtractedBlock
+		blocks   []ExtractedBlock
 		plain    []string
 		warnings []string
 	)
@@ -425,7 +491,7 @@ func extractPPTXContent(ctx context.Context, input ContentExtractionInput) (Extr
 			text = text[:maxOfficeExtractedTextLen]
 		}
 		blockID := fmt.Sprintf("slide_%d", slideNum)
-		blocks = append(blocks, kdoc.ExtractedBlock{
+		blocks = append(blocks, ExtractedBlock{
 			BlockID:         blockID,
 			TopLevelBlockID: blockID,
 			BlockType:       "slide",

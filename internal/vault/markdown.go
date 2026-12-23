@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
 // MarkdownSection is one lightweight section shard of a native Markdown
@@ -181,7 +179,7 @@ func ParseMarkdownSections(content []byte) []MarkdownSection {
 // ExtractMarkdownDocumentLinks extracts kdoc://doc/<node_id>[#<anchor>]
 // references from Markdown text in document order, attributing each to its
 // containing section block.
-func ExtractMarkdownDocumentLinks(content []byte, sections []MarkdownSection) []kdoc.DocumentLinkRef {
+func ExtractMarkdownDocumentLinks(content []byte, sections []MarkdownSection) []ExtractedDocumentLink {
 	if len(content) == 0 {
 		return nil
 	}
@@ -191,7 +189,7 @@ func ExtractMarkdownDocumentLinks(content []byte, sections []MarkdownSection) []
 	if len(matches) == 0 {
 		return nil
 	}
-	var out []kdoc.DocumentLinkRef
+	var out []ExtractedDocumentLink
 	seenOcc := 0
 	for _, m := range matches {
 		start := m[0]
@@ -208,7 +206,7 @@ func ExtractMarkdownDocumentLinks(content []byte, sections []MarkdownSection) []
 		}
 		seenOcc++
 		sourceBlock := markdownSectionForOffset(text, sections, start)
-		out = append(out, kdoc.DocumentLinkRef{
+		out = append(out, ExtractedDocumentLink{
 			OccurrenceID:  fmt.Sprintf("md_link_%d", seenOcc),
 			SourceBlockID: sourceBlock,
 			DocumentID:    docID,
