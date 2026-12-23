@@ -17,10 +17,9 @@ func vaultInfoFromVault(v *vault.Vault) VaultInfo {
 	}
 	meta := v.Meta()
 	return VaultInfo{
-		Path:              v.Root(),
-		VaultID:           meta.VaultID,
-		SchemaVersion:     meta.SchemaVersion,
-		KDocSchemaVersion: meta.KDocSchemaVersion,
+		Path:          v.Root(),
+		VaultID:       meta.VaultID,
+		SchemaVersion: meta.SchemaVersion,
 	}
 }
 
@@ -44,12 +43,17 @@ func nodeInfoFromNode(n *vault.Node) NodeInfo {
 		ContentHash: n.ContentHash,
 		MimeType:    vault.NodeMimeType(n),
 		ByteSize:    vault.NodeByteSize(n),
-		AssetReady:  true,
+		ObjectReady: true,
+		Sidecars:    vault.CloneSidecars(n.Sidecars),
+		Meta:        vault.CloneMeta(n.Meta),
 		Deleted:     n.DeletedAt != nil,
 	}
-	if n.Blob != nil {
-		info.Filename = n.Blob.Filename
-		info.BlobAssetID = n.Blob.AssetID
+	if n.Payload != nil {
+		p := *n.Payload
+		p.Meta = vault.CloneMeta(n.Payload.Meta)
+		info.Payload = &p
+		info.Filename = n.Payload.Filename
+		info.ObjectID = n.Payload.ObjectID
 	}
 	if n.DeletedAt != nil {
 		info.DeletedAt = n.DeletedAt.UTC().Format(time.RFC3339Nano)

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync/webtest"
 )
 
@@ -32,9 +33,21 @@ func storeDesktopPng(t *testing.T, a *app.App, r uint8) (string, []byte) {
 		t.Fatalf("encode png: %v", err)
 	}
 	data := buf.Bytes()
-	rec, err := a.ActiveVault().StoreAsset(context.Background(), "a.png", "image/png", data)
+	rec, err := a.ActiveVault().StoreObject(context.Background(), "a.png", "image/png", data)
 	if err != nil {
-		t.Fatalf("StoreAsset: %v", err)
+		t.Fatalf("StoreObject: %v", err)
 	}
 	return rec.SHA256, data
+}
+
+func readDesktopNodeKDoc(t *testing.T, v *vault.Vault, node *vault.Node) map[string]any {
+	t.Helper()
+	if v == nil || node == nil {
+		return nil
+	}
+	k, err := v.ReadNodeKDoc(node)
+	if err != nil {
+		t.Fatalf("ReadNodeKDoc(%s): %v", node.ID, err)
+	}
+	return k
 }

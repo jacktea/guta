@@ -23,16 +23,16 @@ type DrawingSchemaPayload struct {
 
 // EmbeddedDrawingPayload describes one embedded drawing revision for editing.
 type EmbeddedDrawingPayload struct {
-	Available     bool   `json:"available"`
-	DrawingID     string `json:"drawing_id"`
-	Version       int64  `json:"version"`
-	Title         string `json:"title,omitempty"`
-	SchemaJSON    string `json:"schema_json,omitempty"`
-	WidthPx       int    `json:"width_px,omitempty"`
-	HeightPx      int    `json:"height_px,omitempty"`
-	SchemaAssetID string `json:"schema_asset_id,omitempty"`
-	SVGAssetID    string `json:"svg_asset_id,omitempty"`
-	PNGAssetID    string `json:"png_asset_id,omitempty"`
+	Available      bool   `json:"available"`
+	DrawingID      string `json:"drawing_id"`
+	Version        int64  `json:"version"`
+	Title          string `json:"title,omitempty"`
+	SchemaJSON     string `json:"schema_json,omitempty"`
+	WidthPx        int    `json:"width_px,omitempty"`
+	HeightPx       int    `json:"height_px,omitempty"`
+	SchemaObjectID string `json:"schema_object_id,omitempty"`
+	SVGObjectID    string `json:"svg_object_id,omitempty"`
+	PNGObjectID    string `json:"png_object_id,omitempty"`
 }
 
 // SaveDrawingRequest is the HostBridge payload for saving a standalone drawing.
@@ -62,17 +62,17 @@ type SaveEmbeddedDrawingRequest struct {
 
 // EmbeddedDrawingSaveResult reports the persisted embedded revision identity.
 type EmbeddedDrawingSaveResult struct {
-	HostNodeID    string `json:"host_node_id"`
-	HostRev       int64  `json:"host_rev"`
-	Key           string `json:"key"`
-	DrawingID     string `json:"drawing_id"`
-	Version       int64  `json:"version"`
-	Title         string `json:"title,omitempty"`
-	WidthPx       int    `json:"width_px,omitempty"`
-	HeightPx      int    `json:"height_px,omitempty"`
-	SchemaAssetID string `json:"schema_asset_id,omitempty"`
-	SVGAssetID    string `json:"svg_asset_id,omitempty"`
-	PNGAssetID    string `json:"png_asset_id,omitempty"`
+	HostNodeID     string `json:"host_node_id"`
+	HostRev        int64  `json:"host_rev"`
+	Key            string `json:"key"`
+	DrawingID      string `json:"drawing_id"`
+	Version        int64  `json:"version"`
+	Title          string `json:"title,omitempty"`
+	WidthPx        int    `json:"width_px,omitempty"`
+	HeightPx       int    `json:"height_px,omitempty"`
+	SchemaObjectID string `json:"schema_object_id,omitempty"`
+	SVGObjectID    string `json:"svg_object_id,omitempty"`
+	PNGObjectID    string `json:"png_object_id,omitempty"`
 }
 
 func decodeDrawingPNG(raw string) ([]byte, error) {
@@ -172,8 +172,8 @@ func (b *HostBridge) GetDrawingSchema(ctx context.Context, docID string) (Drawin
 		DocID:       node.ID,
 		Title:       node.Title,
 		SchemaJSON:  string(raw),
-		WidthPx:     node.WidthPx,
-		HeightPx:    node.HeightPx,
+		WidthPx:     vault.MetaInt(node.Meta, "width_px"),
+		HeightPx:    vault.MetaInt(node.Meta, "height_px"),
 		Rev:         node.Rev,
 		ContentHash: node.ContentHash,
 	}, nil
@@ -261,17 +261,17 @@ func (b *HostBridge) SaveEmbeddedDrawing(ctx context.Context, req SaveEmbeddedDr
 	}
 	_ = b.state.refresh(ctx, node.ID, "")
 	return EmbeddedDrawingSaveResult{
-		HostNodeID:    node.ID,
-		HostRev:       node.Rev,
-		Key:           rec.Key,
-		DrawingID:     rec.DrawingID,
-		Version:       rec.Version,
-		Title:         rec.Title,
-		WidthPx:       rec.WidthPx,
-		HeightPx:      rec.HeightPx,
-		SchemaAssetID: rec.Entry.SchemaAssetID,
-		SVGAssetID:    rec.Entry.SVGAssetID,
-		PNGAssetID:    rec.Entry.PNGAssetID,
+		HostNodeID:     node.ID,
+		HostRev:        node.Rev,
+		Key:            rec.Key,
+		DrawingID:      rec.DrawingID,
+		Version:        rec.Version,
+		Title:          rec.Title,
+		WidthPx:        rec.WidthPx,
+		HeightPx:       rec.HeightPx,
+		SchemaObjectID: rec.Entry.SchemaObjectID,
+		SVGObjectID:    rec.Entry.SVGObjectID,
+		PNGObjectID:    rec.Entry.PNGObjectID,
 	}, nil
 }
 

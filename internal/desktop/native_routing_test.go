@@ -39,32 +39,32 @@ func TestNativeShellRoutesDedicatedPluginsToReusedWebView(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateDrawingNode: %v", err)
 	}
-	pdfRec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nrouting pdf\n"))
+	pdfRec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nrouting pdf\n"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(pdf): %v", err)
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
 	}
 	pdfNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Routing PDF",
-		Blob: &vault.NodeBlob{
-			AssetID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize,
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize,
 		},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(pdf): %v", err)
 	}
-	genericRec, err := v.StoreBlobAsset(ctx, "report.docx",
+	genericRec, err := v.StoreBlobObject(ctx, "report.docx",
 		"application/vnd.openxmlformats-officedocument.wordprocessingml.document", []byte("generic docx bytes"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(docx): %v", err)
+		t.Fatalf("StoreBlobObject(docx): %v", err)
 	}
 	genericNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Routing DOCX",
-		Blob: &vault.NodeBlob{
-			AssetID: genericRec.SHA256, Filename: "report.docx",
+		Payload: &vault.ObjectRef{
+			ObjectID: genericRec.SHA256, Filename: "report.docx",
 			MimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ByteSize: genericRec.ByteSize,
 		},
 	})
@@ -90,14 +90,13 @@ func TestNativeShellRoutesDedicatedPluginsToReusedWebView(t *testing.T) {
 		{
 			id: mdNode.ID, docType: "markdown",
 			wantPayload: func(doc desktop.ActiveNodePayload) bool {
-				text, _ := doc.Payload["markdown_text"].(string)
-				return strings.Contains(text, "uniqueRouting") && doc.BlobURL == "mygo://asset/"+mdNode.Blob.AssetID
+				return strings.Contains(doc.MarkdownText, "uniqueRouting") && doc.BlobURL == "mygo://asset/"+mdNode.Payload.ObjectID
 			},
 		},
 		{
 			id: drawNode.ID, docType: "drawing",
 			wantPayload: func(doc desktop.ActiveNodePayload) bool {
-				return doc.PreviewSVGAssetID != "" && doc.PreviewPNGAssetID != "" && doc.BlobURL != "" &&
+				return doc.Sidecars[vault.SidecarPreviewSVG].ObjectID != "" && doc.Sidecars[vault.SidecarPreviewPNG].ObjectID != "" && doc.BlobURL != "" &&
 					doc.MimeType == vault.DrawingMimeType
 			},
 		},
@@ -105,7 +104,7 @@ func TestNativeShellRoutesDedicatedPluginsToReusedWebView(t *testing.T) {
 			id: pdfNode.ID, docType: "file",
 			wantPayload: func(doc desktop.ActiveNodePayload) bool {
 				return doc.MimeType == "application/pdf" && doc.Filename == "paper.pdf" &&
-					doc.BlobURL == "mygo://asset/"+pdfRec.SHA256 && doc.AssetReady
+					doc.BlobURL == "mygo://asset/"+pdfRec.SHA256 && doc.ObjectReady
 			},
 		},
 		{

@@ -21,18 +21,18 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
-func createMarkdownNode(t *testing.T, ctx context.Context, state *desktop.ShellState, v *vault.Vault, body string) (vault.Node, vault.AssetRecord) {
+func createMarkdownNode(t *testing.T, ctx context.Context, state *desktop.ShellState, v *vault.Vault, body string) (vault.Node, vault.ObjectRecord) {
 	t.Helper()
-	rec, err := v.StoreBlobAsset(ctx, "notes.md", "text/markdown", []byte(body))
+	rec, err := v.StoreBlobObject(ctx, "notes.md", "text/markdown", []byte(body))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	node, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeMarkdown,
 		Title:   "Notes",
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: "notes.md",
 			MimeType: "text/markdown",
 			ByteSize: rec.ByteSize,
@@ -54,14 +54,14 @@ func TestTabInfoGeneralizesDocumentTypesAndViewModes(t *testing.T) {
 	v := state.App().ActiveVault()
 	mdNode, mdRec := createMarkdownNode(t, ctx, state, v, "# Notes\n")
 
-	// A generic file node whose blob is not present locally reports AssetReady=false.
+	// A generic file node whose object is not present locally reports ObjectReady=false.
 	missingSHA := strings.Repeat("a", 64)
 	fileNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Design PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  missingSHA,
+		Payload: &vault.ObjectRef{
+			ObjectID: missingSHA,
 			Filename: "design.pdf",
 			MimeType: "application/pdf",
 			ByteSize: 1234,
@@ -76,15 +76,15 @@ func TestTabInfoGeneralizesDocumentTypesAndViewModes(t *testing.T) {
 		t.Fatalf("OpenTab markdown: %v", err)
 	}
 	if tabMD.DocType != string(vault.DocTypeMarkdown) || tabMD.MimeType != "text/markdown" ||
-		tabMD.Filename != "notes.md" || tabMD.BlobAssetID != mdRec.SHA256 || !tabMD.AssetReady {
+		tabMD.Filename != "notes.md" || tabMD.ObjectID != mdRec.SHA256 || !tabMD.ObjectReady {
 		t.Fatalf("markdown TabInfo = %+v", tabMD)
 	}
 	active, err := state.GetActiveDocument(ctx)
 	if err != nil {
 		t.Fatalf("GetActiveDocument markdown: %v", err)
 	}
-	if active.DocType != string(vault.DocTypeMarkdown) || active.BlobAssetID != mdRec.SHA256 ||
-		active.BlobURL != "mygo://asset/"+mdRec.SHA256 || !active.AssetReady ||
+	if active.DocType != string(vault.DocTypeMarkdown) || active.ObjectID != mdRec.SHA256 ||
+		active.BlobURL != "mygo://asset/"+mdRec.SHA256 || !active.ObjectReady ||
 		active.MimeType != "text/markdown" || active.Filename != "notes.md" {
 		t.Fatalf("ActiveDocument markdown = %+v", active)
 	}
@@ -94,15 +94,15 @@ func TestTabInfoGeneralizesDocumentTypesAndViewModes(t *testing.T) {
 		t.Fatalf("OpenTab file: %v", err)
 	}
 	if tabFile.DocType != string(vault.DocTypeFile) || tabFile.MimeType != "application/pdf" ||
-		tabFile.Filename != "design.pdf" || tabFile.BlobAssetID != missingSHA || tabFile.AssetReady {
+		tabFile.Filename != "design.pdf" || tabFile.ObjectID != missingSHA || tabFile.ObjectReady {
 		t.Fatalf("file TabInfo = %+v", tabFile)
 	}
 	active, err = state.GetActiveDocument(ctx)
 	if err != nil {
 		t.Fatalf("GetActiveDocument file: %v", err)
 	}
-	if active.AssetReady {
-		t.Fatalf("missing local blob must report AssetReady=false: %+v", active)
+	if active.ObjectReady {
+		t.Fatalf("missing local object must report ObjectReady=false: %+v", active)
 	}
 
 	// Canonical view/conflict modes plus legacy editor/diff aliases.
@@ -211,17 +211,17 @@ func TestPluginRuntimePayloadDispatchDirtyProbeFlushAndViewState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode: %v", err)
 	}
-	if updatedNode.Rev != mdNode.Rev+1 || updatedNode.Blob == nil || updatedNode.Blob.AssetID == mdRec.SHA256 {
+	if updatedNode.Rev != mdNode.Rev+1 || updatedNode.Payload == nil || updatedNode.Payload.ObjectID == mdRec.SHA256 {
 		t.Fatalf("updated markdown node = %+v", updatedNode)
 	}
-	rec, data, err := v.ReadAssetBytes(ctx, updatedNode.Blob.AssetID)
+	rec, data, err := v.ReadObjectBytes(ctx, updatedNode.Payload.ObjectID)
 	if err != nil {
-		t.Fatalf("ReadAssetBytes: %v", err)
+		t.Fatalf("ReadObjectBytes: %v", err)
 	}
 	if string(data) != "updated markdown body" || rec.MediaType != "text/markdown" {
-		t.Fatalf("persisted markdown asset = %q (%s)", string(data), rec.MediaType)
+		t.Fatalf("persisted markdown object = %q (%s)", string(data), rec.MediaType)
 	}
-	if updatedNode.ContentHash != vault.BlobContentHash(updatedNode.Blob.AssetID) {
+	if updatedNode.ContentHash != vault.ObjectContentHash(updatedNode.Payload.ObjectID) {
 		t.Fatalf("content hash = %q", updatedNode.ContentHash)
 	}
 }
@@ -236,16 +236,16 @@ func TestPluginRuntimeFlushPDFAnnotationsPayload(t *testing.T) {
 		t.Fatalf("CreateVault: %v", err)
 	}
 	v := state.App().ActiveVault()
-	pdfRec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4 body"))
+	pdfRec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4 body"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset pdf: %v", err)
+		t.Fatalf("StoreBlobObject pdf: %v", err)
 	}
 	pdfNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Paper",
-		Blob: &vault.NodeBlob{
-			AssetID:  pdfRec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256,
 			Filename: "paper.pdf",
 			MimeType: "application/pdf",
 			ByteSize: pdfRec.ByteSize,
@@ -278,19 +278,20 @@ func TestPluginRuntimeFlushPDFAnnotationsPayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode: %v", err)
 	}
-	if node.AnnotationsAssetID == "" {
-		t.Fatalf("annotations asset id not persisted: %+v", node)
+	annID := node.SidecarObjectID(vault.SidecarAnnotations)
+	if annID == "" {
+		t.Fatalf("annotations sidecar object id not persisted: %+v", node)
 	}
-	_, raw, err := v.ReadAssetBytes(ctx, node.AnnotationsAssetID)
+	_, raw, err := v.ReadObjectBytes(ctx, annID)
 	if err != nil {
-		t.Fatalf("ReadAssetBytes annotations: %v", err)
+		t.Fatalf("ReadObjectBytes annotations: %v", err)
 	}
 	var decoded map[string]any
 	if err := json.Unmarshal(raw, &decoded); err != nil || decoded["version"] != float64(1) {
 		t.Fatalf("annotations JSON = %s err=%v", raw, err)
 	}
-	if node.Blob == nil || node.Blob.AssetID != pdfRec.SHA256 {
-		t.Fatalf("pdf blob must remain immutable: %+v", node.Blob)
+	if node.Payload == nil || node.Payload.ObjectID != pdfRec.SHA256 {
+		t.Fatalf("pdf payload must remain immutable: %+v", node.Payload)
 	}
 }
 
@@ -467,8 +468,8 @@ func TestLazyAssetFetchLifecycleAndCancel(t *testing.T) {
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Remote PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  sha,
+		Payload: &vault.ObjectRef{
+			ObjectID: sha,
 			Filename: "remote.pdf",
 			MimeType: "application/pdf",
 			ByteSize: int64(len(body)),
@@ -481,8 +482,8 @@ func TestLazyAssetFetchLifecycleAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenTab: %v", err)
 	}
-	if tab.AssetReady {
-		t.Fatalf("missing remote asset reported ready: %+v", tab)
+	if tab.ObjectReady {
+		t.Fatalf("missing remote object reported ready: %+v", tab)
 	}
 	bridge := desktop.NewHostBridge(state, "sample")
 	if _, err := bridge.FetchNodeAsset(ctx, node.ID); !errors.Is(err, desktop.ErrAssetFetchUnavailable) {
@@ -495,7 +496,7 @@ func TestLazyAssetFetchLifecycleAndCancel(t *testing.T) {
 			return fmt.Errorf("unexpected fetch args %s %s", nodeID, assetID)
 		}
 		progress(10, int64(len(body)))
-		if _, err := v.StoreBlobAsset(fctx, "remote.pdf", "application/pdf", body); err != nil {
+		if _, err := v.StoreBlobObject(fctx, "remote.pdf", "application/pdf", body); err != nil {
 			return err
 		}
 		progress(int64(len(body)), int64(len(body)))
@@ -518,12 +519,12 @@ func TestLazyAssetFetchLifecycleAndCancel(t *testing.T) {
 	default:
 		// progress is fire-and-forget; ensure goroutine completed via eventual above
 	}
-	if !vaultAssetExists(t, v, sha) {
-		t.Fatalf("asset was not stored by fetcher")
+	if !vaultObjectExists(t, v, sha) {
+		t.Fatalf("object was not stored by fetcher")
 	}
-	eventually(t, 2*time.Second, "tab asset ready flag", func() bool {
+	eventually(t, 2*time.Second, "tab object ready flag", func() bool {
 		tabs, _ := state.ListTabs(ctx)
-		return len(tabs) == 1 && tabs[0].AssetReady
+		return len(tabs) == 1 && tabs[0].ObjectReady
 	})
 
 	// Cancellation path.
@@ -531,8 +532,8 @@ func TestLazyAssetFetchLifecycleAndCancel(t *testing.T) {
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Cancel PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  strings.Repeat("d", 64),
+		Payload: &vault.ObjectRef{
+			ObjectID: strings.Repeat("d", 64),
 			Filename: "cancel.pdf",
 			MimeType: "application/pdf",
 			ByteSize: 10,
@@ -573,16 +574,16 @@ func TestOpenDocumentAtDeliversGenericAnchorPayload(t *testing.T) {
 	if _, err := state.CreateVault(ctx, root); err != nil {
 		t.Fatalf("CreateVault: %v", err)
 	}
-	pdfRec, err := state.App().ActiveVault().StoreBlobAsset(ctx, "doc.pdf", "application/pdf", []byte("%PDF-1.4"))
+	pdfRec, err := state.App().ActiveVault().StoreBlobObject(ctx, "doc.pdf", "application/pdf", []byte("%PDF-1.4"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	pdfNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  pdfRec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256,
 			Filename: "doc.pdf",
 			MimeType: "application/pdf",
 			ByteSize: pdfRec.ByteSize,
@@ -596,7 +597,7 @@ func TestOpenDocumentAtDeliversGenericAnchorPayload(t *testing.T) {
 	}
 	applied := rt.current
 	if applied.DocID != pdfNode.ID || applied.Anchor != "page_3" || applied.DocType != "file" ||
-		applied.BlobURL != "mygo://asset/"+pdfRec.SHA256 || !applied.AssetReady {
+		applied.BlobURL != "mygo://asset/"+pdfRec.SHA256 || !applied.ObjectReady {
 		t.Fatalf("applied payload = %+v", applied)
 	}
 	if len(rt.anchors) != 1 || rt.anchors[0] != "page_3" {
@@ -655,16 +656,16 @@ func TestHostBridgeImportDroppedFilesCreatesOriginalFormatNodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode: %v", err)
 	}
-	if node.EffectiveDocType() != vault.DocTypeMarkdown || node.Blob == nil || node.Blob.Filename != "drop.md" {
-		t.Fatalf("dropped node = %+v blob=%+v", node, node.Blob)
+	if node.EffectiveDocType() != vault.DocTypeMarkdown || node.Payload == nil || node.Payload.Filename != "drop.md" {
+		t.Fatalf("dropped node = %+v payload=%+v", node, node.Payload)
 	}
 	v := state.App().ActiveVault()
-	if !vaultAssetExists(t, v, node.Blob.AssetID) {
-		t.Fatalf("dropped markdown asset missing")
+	if !vaultObjectExists(t, v, node.Payload.ObjectID) {
+		t.Fatalf("dropped markdown object missing")
 	}
 	foundTree := false
 	for _, it := range state.TreeItems.Peek() {
-		if it.ID == node.ID && it.DocType == "markdown" && it.AssetReady {
+		if it.ID == node.ID && it.DocType == "markdown" && it.ObjectReady {
 			foundTree = true
 		}
 	}
@@ -673,8 +674,8 @@ func TestHostBridgeImportDroppedFilesCreatesOriginalFormatNodes(t *testing.T) {
 	}
 }
 
-func vaultAssetExists(t *testing.T, v *vault.Vault, sha string) bool {
+func vaultObjectExists(t *testing.T, v *vault.Vault, sha string) bool {
 	t.Helper()
-	_, err := v.GetAssetRecord(context.Background(), sha)
+	_, err := v.GetObjectRecord(context.Background(), sha)
 	return err == nil
 }

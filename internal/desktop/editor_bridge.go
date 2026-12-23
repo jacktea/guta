@@ -154,13 +154,13 @@ func (b *HostBridge) UploadAsset(ctx context.Context, req UploadAssetRequest) (U
 	}
 	encoded := strings.TrimSpace(req.DataBase64)
 	if encoded == "" {
-		return UploadAssetResult{}, fmt.Errorf("%w: missing data_base64", vault.ErrInvalidAsset)
+		return UploadAssetResult{}, fmt.Errorf("%w: missing data_base64", vault.ErrInvalidObject)
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return UploadAssetResult{}, fmt.Errorf("%w: decode base64: %v", vault.ErrInvalidAsset, err)
+		return UploadAssetResult{}, fmt.Errorf("%w: decode base64: %v", vault.ErrInvalidObject, err)
 	}
-	rec, err := v.StoreAsset(ctx, req.Filename, req.MediaType, data)
+	rec, err := v.StoreObject(ctx, req.Filename, req.MediaType, data)
 	if err != nil {
 		b.state.setStatusError(err)
 		return UploadAssetResult{}, err
@@ -184,7 +184,7 @@ func (b *HostBridge) GetAssetInfo(ctx context.Context, assetID string) (AssetInf
 	if v == nil {
 		return AssetInfo{}, app.ErrNoActiveVault
 	}
-	rec, err := v.GetAssetRecord(ctx, assetID)
+	rec, err := v.GetObjectRecord(ctx, assetID)
 	if err != nil {
 		return AssetInfo{}, err
 	}

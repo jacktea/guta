@@ -49,7 +49,7 @@ func TestHostBridgeDrawingNodeCreationSchemaAndSaveValidation(t *testing.T) {
 	}
 	foundTree := false
 	for _, item := range state.TreeItems.Peek() {
-		if item.ID == info.ID && item.DocType == "drawing" && item.AssetReady {
+		if item.ID == info.ID && item.DocType == "drawing" && item.ObjectReady {
 			foundTree = true
 		}
 	}
@@ -72,7 +72,7 @@ func TestHostBridgeDrawingNodeCreationSchemaAndSaveValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenTab: %v", err)
 	}
-	if tab.DocType != "drawing" || tab.MimeType != vault.DrawingMimeType || !tab.AssetReady {
+	if tab.DocType != "drawing" || tab.MimeType != vault.DrawingMimeType || !tab.ObjectReady {
 		t.Fatalf("drawing tab = %+v", tab)
 	}
 	active, err := state.GetActiveDocument(ctx)
@@ -110,11 +110,12 @@ func TestHostBridgeDrawingNodeCreationSchemaAndSaveValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode: %v", err)
 	}
-	if node.PreviewSVGAssetID == "" || node.PreviewPNGAssetID == "" || node.WidthPx != 400 || node.HeightPx != 300 {
+	if node.SidecarObjectID(vault.SidecarPreviewSVG) == "" || node.SidecarObjectID(vault.SidecarPreviewPNG) == "" ||
+		vault.MetaInt(node.Meta, "width_px") != 400 || vault.MetaInt(node.Meta, "height_px") != 300 {
 		t.Fatalf("saved drawing node = %+v", node)
 	}
-	if node.Blob == nil || node.Blob.MimeType != vault.DrawingMimeType {
-		t.Fatalf("saved drawing blob = %+v", node.Blob)
+	if node.Payload == nil || node.Payload.MimeType != vault.DrawingMimeType {
+		t.Fatalf("saved drawing payload = %+v", node.Payload)
 	}
 }
 
@@ -242,18 +243,18 @@ func TestEmbeddedDrawingBridgeProtocolResolutionAndStandaloneCopy(t *testing.T) 
 		t.Fatalf("SaveEmbeddedDrawing: %v", err)
 	}
 	if saved.Key != "drw_proto#1" || saved.DrawingID != "drw_proto" || saved.Version != 1 ||
-		saved.SchemaAssetID == "" || saved.SVGAssetID == "" || saved.PNGAssetID == "" {
+		saved.SchemaObjectID == "" || saved.SVGObjectID == "" || saved.PNGObjectID == "" {
 		t.Fatalf("embedded save result = %+v", saved)
 	}
 	hostNode, err := state.App().GetNode(ctx, hostDoc.ID)
 	if err != nil {
 		t.Fatalf("GetNode(host): %v", err)
 	}
-	if verdict, issues := kdoc.NewFormal().Validate(hostNode.Kdoc); verdict != kdoc.VerdictValid {
+	if verdict, issues := kdoc.NewFormal().Validate(readDesktopNodeKDoc(t, state.App().ActiveVault(), hostNode)); verdict != kdoc.VerdictValid {
 		t.Fatalf("host KDoc AST invalid after embedded save: %+v", issues)
 	}
-	if _, ok := hostNode.EmbeddedDrawings["drw_proto#1"]; !ok {
-		t.Fatalf("host envelope missing embedded_drawings entry: %+v", hostNode.EmbeddedDrawings)
+	if _, ok := vault.ExtractEmbeddedDrawingRefs(hostNode.Sidecars)["drw_proto#1"]; !ok {
+		t.Fatalf("host envelope missing embedded_drawing sidecars: %+v", hostNode.Sidecars)
 	}
 
 	loaded, err := bridge.GetEmbeddedDrawing(ctx, "drw_proto", 1)
@@ -341,17 +342,17 @@ func TestEmbeddedDrawingBridgeProtocolResolutionAndStandaloneCopy(t *testing.T) 
 	if err != nil {
 		t.Fatalf("GetNode(standalone): %v", err)
 	}
-	if standaloneNode.EffectiveDocType() != vault.DocTypeDrawing || standaloneNode.Blob == nil ||
-		standaloneNode.Blob.AssetID != saved.SchemaAssetID ||
-		standaloneNode.PreviewSVGAssetID != saved.SVGAssetID ||
-		standaloneNode.PreviewPNGAssetID != saved.PNGAssetID ||
-		standaloneNode.WidthPx != 400 || standaloneNode.HeightPx != 300 {
+	if standaloneNode.EffectiveDocType() != vault.DocTypeDrawing || standaloneNode.Payload == nil ||
+		standaloneNode.Payload.ObjectID != saved.SchemaObjectID ||
+		standaloneNode.SidecarObjectID(vault.SidecarPreviewSVG) != saved.SVGObjectID ||
+		standaloneNode.SidecarObjectID(vault.SidecarPreviewPNG) != saved.PNGObjectID ||
+		vault.MetaInt(standaloneNode.Meta, "width_px") != 400 || vault.MetaInt(standaloneNode.Meta, "height_px") != 300 {
 		t.Fatalf("standalone node = %+v", standaloneNode)
 	}
-	// Verify the host document's embedded map still protects its assets via sync contract.
+	// Verify the host document's embedded sidecars still protect its objects via sync contract.
 	hostNode, _ = state.App().GetNode(ctx, hostDoc.ID)
-	refs := state.App().ActiveVault().NodeReferencedAssetIDs(hostNode)
-	for _, sha := range []string{saved.SchemaAssetID, saved.SVGAssetID, saved.PNGAssetID} {
+	refs := state.App().ActiveVault().NodeReferencedObjectIDs(hostNode)
+	for _, sha := range []string{saved.SchemaObjectID, saved.SVGObjectID, saved.PNGObjectID} {
 		found := false
 		for _, ref := range refs {
 			if ref == sha {
@@ -359,7 +360,7 @@ func TestEmbeddedDrawingBridgeProtocolResolutionAndStandaloneCopy(t *testing.T) 
 			}
 		}
 		if !found {
-			t.Fatalf("host NodeReferencedAssetIDs missing embedded asset %s: %v", sha, refs)
+			t.Fatalf("host NodeReferencedObjectIDs missing embedded object %s: %v", sha, refs)
 		}
 	}
 	_ = io.Discard
@@ -406,14 +407,18 @@ func TestDesktopDrawingConflictFetchesRemoteSVGBeforePreview(t *testing.T) {
 	remoteSchemaSHA, remoteSchemaSize := storeRemoteMarkdownBlob(t, srv, "remote.drawing.json", []byte(remoteSchema))
 	remoteSVGSHA, _ := storeRemoteMarkdownBlob(t, srv, "remote.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"></svg>`))
 	remotePNG := testPNGBytes(t)
-	remotePNGSHA, _ := storeRemoteMarkdownBlob(t, srv, "remote.png", remotePNG)
+	remotePNGSHA, remotePNGSize := storeRemoteMarkdownBlob(t, srv, "remote.png", remotePNG)
 	remote := desktopRemoteDoc(t, srv, node.ID)
-	remote.Blob = &vault.NodeBlob{
-		AssetID: remoteSchemaSHA, Filename: "conflict.drawing.json",
+	remote.Payload = &vault.ObjectRef{
+		ObjectID: remoteSchemaSHA, Filename: "conflict.drawing.json",
 		MimeType: vault.DrawingMimeType, ByteSize: remoteSchemaSize,
 	}
-	remote.PreviewSVGAssetID = remoteSVGSHA
-	remote.PreviewPNGAssetID = remotePNGSHA
+	remote.SetSidecar(vault.SidecarPreviewSVG, vault.ObjectRef{
+		ObjectID: remoteSVGSHA, MimeType: "image/svg+xml",
+	})
+	remote.SetSidecar(vault.SidecarPreviewPNG, vault.ObjectRef{
+		ObjectID: remotePNGSHA, MimeType: "image/png", ByteSize: remotePNGSize,
+	})
 	remote.Rev++
 	remote.UpdatedAt = remote.UpdatedAt.Add(time.Minute)
 	putDesktopRemoteNodeAny(t, srv, remote)
@@ -426,7 +431,7 @@ func TestDesktopDrawingConflictFetchesRemoteSVGBeforePreview(t *testing.T) {
 	if err != nil || len(conflicts) != 1 {
 		t.Fatalf("ListConflicts = %+v err=%v", conflicts, err)
 	}
-	if v.HasLocalAsset(ctx, remoteSVGSHA) {
+	if v.HasLocalObject(ctx, remoteSVGSHA) {
 		t.Fatalf("remote preview SVG unexpectedly downloaded before merge open")
 	}
 	panel, err := state.OpenConflictMerge(ctx, conflicts[0].ID)
@@ -441,8 +446,8 @@ func TestDesktopDrawingConflictFetchesRemoteSVGBeforePreview(t *testing.T) {
 		"svg":    remoteSVGSHA,
 		"png":    remotePNGSHA,
 	} {
-		if !v.HasLocalAsset(ctx, sha) {
-			t.Fatalf("remote drawing %s asset %s not staged locally before preview", name, sha)
+		if !v.HasLocalObject(ctx, sha) {
+			t.Fatalf("remote drawing %s object %s not staged locally before preview", name, sha)
 		}
 	}
 	if !panel.Drawing.RemotePreviewSVGAvailable || panel.Drawing.RemotePreviewSVGError != "" {
@@ -450,7 +455,7 @@ func TestDesktopDrawingConflictFetchesRemoteSVGBeforePreview(t *testing.T) {
 	}
 	applied := base.activeDocument()
 	if applied.DocType != "drawing" || applied.ConflictMerge == nil || applied.ConflictMerge.Drawing == nil ||
-		applied.ConflictMerge.Drawing.RemotePreviewSVGAssetID != remoteSVGSHA ||
+		applied.ConflictMerge.Drawing.RemotePreviewSVGObjectID != remoteSVGSHA ||
 		!applied.ConflictMerge.Drawing.RemotePreviewSVGAvailable {
 		t.Fatalf("applied drawing conflict payload = %+v", applied.ConflictMerge)
 	}
@@ -490,11 +495,13 @@ func TestDesktopDrawingConflictRemoteSVGFetchFailureIsGraceful(t *testing.T) {
 	remoteSchemaSHA, remoteSchemaSize := storeRemoteMarkdownBlob(t, srv, "remote.drawing.json", []byte(`{"schemaVersion":1,"elements":[{"id":"r2","text":"Remote Missing"}],"edges":[]}`))
 	missingSVGSHA := strings.Repeat("e", 64)
 	remote := desktopRemoteDoc(t, srv, node.ID)
-	remote.Blob = &vault.NodeBlob{
-		AssetID: remoteSchemaSHA, Filename: "missing.drawing.json",
+	remote.Payload = &vault.ObjectRef{
+		ObjectID: remoteSchemaSHA, Filename: "missing.drawing.json",
 		MimeType: vault.DrawingMimeType, ByteSize: remoteSchemaSize,
 	}
-	remote.PreviewSVGAssetID = missingSVGSHA
+	remote.SetSidecar(vault.SidecarPreviewSVG, vault.ObjectRef{
+		ObjectID: missingSVGSHA, MimeType: "image/svg+xml",
+	})
 	remote.Rev++
 	remote.UpdatedAt = remote.UpdatedAt.Add(time.Minute)
 	putDesktopRemoteNodeAny(t, srv, remote)

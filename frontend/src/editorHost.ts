@@ -34,6 +34,15 @@ export function isConflictViewMode(mode: unknown): boolean {
   return mode === "conflict" || mode === "diff";
 }
 
+export interface HostObjectRef {
+  object_id: string;
+  filename?: string;
+  mime_type?: string;
+  byte_size?: number;
+  schema_version?: number;
+  meta?: Record<string, unknown>;
+}
+
 export interface HostDocumentPayload {
   has_document: boolean;
   tab_id: string;
@@ -42,12 +51,12 @@ export interface HostDocumentPayload {
   doc_type?: string;
   mime_type?: string;
   filename?: string;
-  blob_asset_id?: string;
+  object_id?: string;
   blob_url?: string;
-  asset_ready?: boolean;
-  preview_svg_asset_id?: string;
-  preview_png_asset_id?: string;
-  annotations_asset_id?: string;
+  object_ready?: boolean;
+  payload?: HostObjectRef | null;
+  sidecars?: Record<string, HostObjectRef>;
+  meta?: Record<string, unknown>;
   anchor?: string;
   view_mode: GotaViewMode;
   scroll_top: number;
@@ -59,7 +68,8 @@ export interface HostDocumentPayload {
   /** Generic file card metadata for non-KDoc nodes (ticket 04). */
   file_card?: FileCardPayload | null;
   kdoc?: Record<string, unknown> | null;
-  payload?: Record<string, unknown> | null;
+  markdown_text?: string;
+  schema_json?: string;
   /** Optional hot-refresh options overriding the default replaceDocument options. */
   replace?: ReplaceDocumentOptionsLike;
   /** Optional flag asking the frontend to focus and select the inline document title. */
@@ -78,7 +88,8 @@ export interface FileCardPayload {
   mime_type: string;
   byte_size: number;
   sha256: string;
-  asset_ready: boolean;
+  object_id?: string;
+  object_ready: boolean;
   summary: string;
   anchors?: string[];
   can_convert_to_kdoc: boolean;

@@ -18,8 +18,8 @@ type TreeItem struct {
 	DocType     string         `json:"doc_type,omitempty"`
 	MimeType    string         `json:"mime_type,omitempty"`
 	Filename    string         `json:"filename,omitempty"`
-	BlobAssetID string         `json:"blob_asset_id,omitempty"`
-	AssetReady  bool           `json:"asset_ready,omitempty"`
+	ObjectID    string         `json:"object_id,omitempty"`
+	ObjectReady bool           `json:"object_ready,omitempty"`
 	Title       string         `json:"title"`
 	ParentID    string         `json:"parent_id,omitempty"`
 	Depth       int            `json:"depth"`
@@ -59,31 +59,33 @@ type RestorePrompt struct {
 
 // VaultInfo is the IPC/UI-facing vault identity view.
 type VaultInfo struct {
-	Path              string `json:"path"`
-	VaultID           string `json:"vault_id"`
-	SchemaVersion     int    `json:"schema_version"`
-	KDocSchemaVersion int    `json:"kdoc_schema_version"`
+	Path          string `json:"path"`
+	VaultID       string `json:"vault_id"`
+	SchemaVersion int    `json:"schema_version"`
 }
 
 // NodeInfo is the IPC/UI-facing node metadata view (without KDoc body).
 type NodeInfo struct {
-	ID             string   `json:"id"`
-	Kind           string   `json:"kind"`
-	DocType        string   `json:"doc_type,omitempty"`
-	Title          string   `json:"title"`
-	ParentID       string   `json:"parent_id,omitempty"`
-	SortOrder      int64    `json:"sort_order"`
-	Tags           []string `json:"tags"`
-	Rev            int64    `json:"rev"`
-	ContentHash    string   `json:"content_hash"`
-	MimeType       string   `json:"mime_type,omitempty"`
-	Filename       string   `json:"filename,omitempty"`
-	BlobAssetID    string   `json:"blob_asset_id,omitempty"`
-	ByteSize       int64    `json:"byte_size,omitempty"`
-	AssetReady     bool     `json:"asset_ready"`
-	Deleted        bool     `json:"deleted"`
-	DeletedAt      string   `json:"deleted_at,omitempty"`
-	DeletedBatchID string   `json:"deleted_batch_id,omitempty"`
+	ID             string                     `json:"id"`
+	Kind           string                     `json:"kind"`
+	DocType        string                     `json:"doc_type,omitempty"`
+	Title          string                     `json:"title"`
+	ParentID       string                     `json:"parent_id,omitempty"`
+	SortOrder      int64                      `json:"sort_order"`
+	Tags           []string                   `json:"tags"`
+	Rev            int64                      `json:"rev"`
+	ContentHash    string                     `json:"content_hash"`
+	MimeType       string                     `json:"mime_type,omitempty"`
+	Filename       string                     `json:"filename,omitempty"`
+	ObjectID       string                     `json:"object_id,omitempty"`
+	ByteSize       int64                      `json:"byte_size,omitempty"`
+	ObjectReady    bool                       `json:"object_ready"`
+	Payload        *vault.ObjectRef           `json:"payload,omitempty"`
+	Sidecars       map[string]vault.ObjectRef `json:"sidecars,omitempty"`
+	Meta           map[string]any             `json:"meta,omitempty"`
+	Deleted        bool                       `json:"deleted"`
+	DeletedAt      string                     `json:"deleted_at,omitempty"`
+	DeletedBatchID string                     `json:"deleted_batch_id,omitempty"`
 }
 
 // DeleteInfo is the IPC/UI-facing cascade delete result.
@@ -196,8 +198,8 @@ func buildTreeItems(v *vault.Vault, nodes []vault.Node, conflictNodes map[string
 			DocType:     meta.DocType,
 			MimeType:    meta.MimeType,
 			Filename:    meta.Filename,
-			BlobAssetID: meta.BlobAssetID,
-			AssetReady:  meta.AssetReady,
+			ObjectID:    meta.ObjectID,
+			ObjectReady: meta.ObjectReady,
 			Title:       n.Title,
 			ParentID:    parentID,
 			Depth:       depth,
@@ -370,7 +372,7 @@ func (st *ShellState) CreateVaultWithOptions(ctx context.Context, root string, o
 	if err := st.refresh(ctx, "", "Vault created: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
-	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
+	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.ObjectGCSafetyWindow())) })
 	st.recordRecentVault(v.Root())
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)
@@ -404,7 +406,7 @@ func (st *ShellState) OpenVaultWithOptions(ctx context.Context, root string, opt
 	if err := st.refresh(ctx, "", "Vault opened: "+v.Root()); err != nil {
 		return vault.Meta{}, err
 	}
-	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.AssetGCSafetyWindow())) })
+	st.publish(func() { st.AssetGCSafetyDaysInput.Set(formatSafetyDays(v.ObjectGCSafetyWindow())) })
 	st.recordRecentVault(v.Root())
 	st.startVaultWatcher(v)
 	_ = st.refreshSyncState(ctx)

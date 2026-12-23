@@ -45,7 +45,7 @@ func TestDesktopFileCardExternalEditWritebackAndActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if node.DocType != vault.DocTypeFile || node.Blob == nil || node.Blob.Filename != "draft.txt" {
+	if node.DocType != vault.DocTypeFile || node.Payload == nil || node.Payload.Filename != "draft.txt" {
 		t.Fatalf("imported file node = %+v", node)
 	}
 
@@ -54,7 +54,7 @@ func TestDesktopFileCardExternalEditWritebackAndActions(t *testing.T) {
 		t.Fatalf("OpenTab: %v", err)
 	}
 	if tab.DocType != "file" || tab.MimeType != "text/plain" || tab.Filename != "draft.txt" ||
-		tab.BlobAssetID != node.Blob.AssetID || !tab.AssetReady {
+		tab.ObjectID != node.Payload.ObjectID || !tab.ObjectReady {
 		t.Fatalf("file tab metadata = %+v", tab)
 	}
 	active, err := bridge.GetActiveDocument(ctx)
@@ -70,7 +70,7 @@ func TestDesktopFileCardExternalEditWritebackAndActions(t *testing.T) {
 		t.Fatalf("GetFileCard: %v", err)
 	}
 	if card.Filename != "draft.txt" || card.MimeType != "text/plain" || card.ByteSize != int64(len("original uniqueDesktopCard")) ||
-		card.SHA256 != node.Blob.AssetID || card.SHA256 == "" || !card.AssetReady {
+		card.SHA256 != node.Payload.ObjectID || card.SHA256 == "" || !card.ObjectReady {
 		t.Fatalf("file card metadata = %+v", card)
 	}
 	if !strings.Contains(card.Summary, "uniqueDesktopCard") || len(card.Anchors) == 0 || card.Anchors[0] != "sec_1" {
@@ -134,8 +134,8 @@ func TestDesktopFileCardExternalEditWritebackAndActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wbNode.Blob.AssetID != vault.SumSHA256Hex(newData) {
-		t.Fatalf("writeback asset = %s, want %s", wbNode.Blob.AssetID, vault.SumSHA256Hex(newData))
+	if wbNode.Payload == nil || wbNode.Payload.ObjectID != vault.SumSHA256Hex(newData) {
+		t.Fatalf("writeback object = %+v, want %s", wbNode.Payload, vault.SumSHA256Hex(newData))
 	}
 	if err := state.App().WaitIndexing(ctx); err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestDesktopFileCardExternalEditWritebackAndActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if convNode.EffectiveDocType() != vault.DocTypeKDoc || convNode.Kdoc == nil || convNode.Blob != nil {
+	if convNode.EffectiveDocType() != vault.DocTypeKDoc || convNode.Payload == nil || convNode.Payload.MimeType != vault.KDocMimeType || readDesktopNodeKDoc(t, state.App().ActiveVault(), convNode) == nil {
 		t.Fatalf("converted node = %+v", convNode)
 	}
 	if state.FileCard.Peek() != nil && state.FileCard.Peek().NodeID == mdImp.RootNodeID {

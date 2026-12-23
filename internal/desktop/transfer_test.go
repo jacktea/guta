@@ -77,12 +77,13 @@ func TestShellImportExportTypstGuidanceAndDrawingPreview(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode(imported): %v", err)
 	}
-	if node.Rev != 1 || node.ContentHash == "" || node.Kdoc == nil {
+	nodeKdoc := readDesktopNodeKDoc(t, state.App().ActiveVault(), node)
+	if node.Rev != 1 || node.ContentHash == "" || nodeKdoc == nil {
 		t.Fatalf("imported node = %+v", node)
 	}
 	wantSHA := transfer.SHA256Hex(pngBytes)
 	foundImage := false
-	for _, raw := range node.Kdoc["content"].([]any) {
+	for _, raw := range nodeKdoc["content"].([]any) {
 		blk, _ := raw.(map[string]any)
 		if blk != nil && blk["type"] == "image" {
 			foundImage = true
@@ -92,10 +93,10 @@ func TestShellImportExportTypstGuidanceAndDrawingPreview(t *testing.T) {
 		}
 	}
 	if !foundImage {
-		t.Fatalf("imported markdown missing image block: %+v", node.Kdoc)
+		t.Fatalf("imported markdown missing image block: %+v", nodeKdoc)
 	}
-	if _, err := state.App().ActiveVault().GetAssetRecord(ctx, wantSHA); err != nil {
-		t.Fatalf("imported image asset not indexed: %v", err)
+	if _, err := state.App().ActiveVault().GetObjectRecord(ctx, wantSHA); err != nil {
+		t.Fatalf("imported image object not indexed: %v", err)
 	}
 
 	// Export the imported doc to markdown from the native UI dialog helper.
@@ -163,7 +164,7 @@ func TestShellImportExportTypstGuidanceAndDrawingPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if verdict, issues := kdoc.NewFormal().Validate(drawDoc.Kdoc); verdict != kdoc.VerdictValid {
+	if verdict, issues := kdoc.NewFormal().Validate(readDesktopNodeKDoc(t, state.App().ActiveVault(), &drawDoc)); verdict != kdoc.VerdictValid {
 		t.Fatalf("drawing doc invalid: %+v", issues)
 	}
 	drawPreview, err := desktop.NewHostBridge(state, "").GetDrawingPreview(ctx, "drw_shell", 4)

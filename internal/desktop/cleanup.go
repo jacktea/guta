@@ -11,24 +11,24 @@ import (
 	"github.com/jacktea/gota/internal/app"
 )
 
-// CleanupUnreferencedAssets runs manual safe asset GC through the app facade
+// CleanupUnreferencedAssets runs manual safe object GC through the app facade
 // and updates native UI report/status signals.
-func (st *ShellState) CleanupUnreferencedAssets(ctx context.Context, opts ...app.AssetGCOptions) (app.AssetGCResult, error) {
+func (st *ShellState) CleanupUnreferencedAssets(ctx context.Context, opts ...app.ObjectGCOptions) (app.ObjectGCResult, error) {
 	if st == nil || st.app == nil {
-		return app.AssetGCResult{}, errors.New("desktop: missing shell state")
+		return app.ObjectGCResult{}, errors.New("desktop: missing shell state")
 	}
-	res, err := st.app.CleanupUnreferencedAssets(ctx, opts...)
+	res, err := st.app.CleanupUnreferencedObjects(ctx, opts...)
 	if err != nil {
 		st.setStatusError(err)
 		return res, err
 	}
 	report := formatAssetGCReport(res)
 	st.publish(func() { st.AssetGCReport.Set(report) })
-	st.setStatus(fmt.Sprintf("Unreferenced asset cleanup: removed %d, kept %d, skipped %d", res.Removed, res.Kept, res.Skipped))
+	st.setStatus(fmt.Sprintf("Unreferenced object cleanup: removed %d, kept %d, skipped %d", res.Removed, res.Kept, res.Skipped))
 	return res, nil
 }
 
-func formatAssetGCReport(res app.AssetGCResult) string {
+func formatAssetGCReport(res app.ObjectGCResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "removed=%d (local=%d, remote=%d) kept=%d skipped=%d", res.Removed, res.RemovedLocal, res.RemovedRemote, res.Kept, res.Skipped)
 	if len(res.RemovedIDs) > 0 {
@@ -54,7 +54,7 @@ func (st *ShellState) SetAssetGCSafetyDays(_ context.Context, days int) error {
 	if days < 0 {
 		return errors.New("desktop: asset GC safety days must be >= 0")
 	}
-	if err := st.app.SetAssetGCSafetyWindow(time.Duration(days) * 24 * time.Hour); err != nil {
+	if err := st.app.SetObjectGCSafetyWindow(time.Duration(days) * 24 * time.Hour); err != nil {
 		st.setStatusError(err)
 		return err
 	}

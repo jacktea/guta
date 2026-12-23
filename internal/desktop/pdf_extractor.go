@@ -91,9 +91,9 @@ func (e *OffscreenPDFTextExtractor) ExtractPDFPages(ctx context.Context, req vau
 	if e == nil {
 		return vault.PDFPageExtraction{}, errors.New("desktop: nil offscreen PDF extractor")
 	}
-	sha, err := vault.NormalizeAssetSHA256(req.AssetID)
+	sha, err := vault.NormalizeObjectSHA256(req.ObjectID)
 	if err != nil {
-		return vault.PDFPageExtraction{}, fmt.Errorf("desktop: invalid PDF asset id: %w", err)
+		return vault.PDFPageExtraction{}, fmt.Errorf("desktop: invalid PDF object id: %w", err)
 	}
 	// Honor cancellation/timeouts while waiting for the single hidden WebView.
 	select {

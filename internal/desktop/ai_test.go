@@ -460,8 +460,9 @@ func TestDesktopAIProposalQuickActionsStaleAndAutoApplyUndo(t *testing.T) {
 		}
 		proposalID := card.Proposal.ID
 		node, _ := f.state.App().GetNode(f.ctx, f.docID)
-		if node.Rev != 1 || kdocTextForTest(node.Kdoc, "p1") != "Original body" {
-			t.Fatalf("propose mode modified doc: rev=%d text=%q", node.Rev, kdocTextForTest(node.Kdoc, "p1"))
+		nodeKdoc := readDesktopNodeKDoc(t, f.state.App().ActiveVault(), node)
+		if node.Rev != 1 || kdocTextForTest(nodeKdoc, "p1") != "Original body" {
+			t.Fatalf("propose mode modified doc: rev=%d text=%q", node.Rev, kdocTextForTest(nodeKdoc, "p1"))
 		}
 		props, _ := f.state.App().ListProposals(f.ctx)
 		if len(props) != 1 || props[0].ID != proposalID {
@@ -511,8 +512,9 @@ func TestDesktopAIProposalQuickActionsStaleAndAutoApplyUndo(t *testing.T) {
 			t.Fatalf("accept result = %+v", acceptRes)
 		}
 		node, _ = f.state.App().GetNode(f.ctx, f.docID)
-		if node.Rev != 2 || kdocTextForTest(node.Kdoc, "p1") != "Accepted proposal text" {
-			t.Fatalf("doc after accept = rev=%d text=%q", node.Rev, kdocTextForTest(node.Kdoc, "p1"))
+		nodeKdoc = readDesktopNodeKDoc(t, f.state.App().ActiveVault(), node)
+		if node.Rev != 2 || kdocTextForTest(nodeKdoc, "p1") != "Accepted proposal text" {
+			t.Fatalf("doc after accept = rev=%d text=%q", node.Rev, kdocTextForTest(nodeKdoc, "p1"))
 		}
 		applied := f.rt.activeDocument()
 		if applied.Replace == nil || !applied.Replace.AddToHistory || !applied.Replace.PreserveSelection || applied.Replace.EmitUpdate {
@@ -585,8 +587,9 @@ func TestDesktopAIProposalQuickActionsStaleAndAutoApplyUndo(t *testing.T) {
 			t.Fatalf("stale proposal merge panel = %+v", panel)
 		}
 		node, _ := f.state.App().GetNode(f.ctx, f.docID)
-		if kdocTextForTest(node.Kdoc, "p1") != "Human latest edit" || node.Rev != 2 {
-			t.Fatalf("stale accept overwrote doc: rev=%d text=%q", node.Rev, kdocTextForTest(node.Kdoc, "p1"))
+		nodeKdoc := readDesktopNodeKDoc(t, f.state.App().ActiveVault(), node)
+		if kdocTextForTest(nodeKdoc, "p1") != "Human latest edit" || node.Rev != 2 {
+			t.Fatalf("stale accept overwrote doc: rev=%d text=%q", node.Rev, kdocTextForTest(nodeKdoc, "p1"))
 		}
 		msgs := f.state.AIMessages.Peek()
 		pcard := msgs[len(msgs)-1].ToolCalls[0].Proposal
@@ -646,8 +649,9 @@ func TestDesktopAIProposalQuickActionsStaleAndAutoApplyUndo(t *testing.T) {
 			t.Fatalf("auto-apply card = %+v", card)
 		}
 		node, _ := f.state.App().GetNode(f.ctx, f.docID)
-		if node.Rev != 2 || kdocTextForTest(node.Kdoc, "p1") != "Auto applied text" {
-			t.Fatalf("auto-applied doc rev=%d text=%q", node.Rev, kdocTextForTest(node.Kdoc, "p1"))
+		nodeKdoc := readDesktopNodeKDoc(t, f.state.App().ActiveVault(), node)
+		if node.Rev != 2 || kdocTextForTest(nodeKdoc, "p1") != "Auto applied text" {
+			t.Fatalf("auto-applied doc rev=%d text=%q", node.Rev, kdocTextForTest(nodeKdoc, "p1"))
 		}
 		applied := f.rt.activeDocument()
 		if applied.DocID != f.docID || applied.Replace == nil {
@@ -835,12 +839,16 @@ func TestDesktopAIProposalCardUIRendersQuickActions(t *testing.T) {
 	for {
 		tt.Frame()
 		node, err := f.state.App().GetNode(f.ctx, f.docID)
-		if err == nil && node.Rev == 2 && kdocTextForTest(node.Kdoc, "p1") == "UI proposal" {
+		var nodeKdoc map[string]any
+		if err == nil {
+			nodeKdoc = readDesktopNodeKDoc(t, f.state.App().ActiveVault(), node)
+		}
+		if err == nil && node.Rev == 2 && kdocTextForTest(nodeKdoc, "p1") == "UI proposal" {
 			break
 		}
 		if time.Now().After(deadline) {
 			props, _ := f.state.App().ListProposals(f.ctx)
-			t.Fatalf("UI accept did not apply proposal: rev=%d text=%q err=%v props=%+v aiErr=%q aiStatus=%q msgs=%+v", node.Rev, kdocTextForTest(node.Kdoc, "p1"), err, props, f.state.AIError.Peek(), f.state.AIStatus.Peek(), f.state.AIMessages.Peek())
+			t.Fatalf("UI accept did not apply proposal: rev=%d text=%q err=%v props=%+v aiErr=%q aiStatus=%q msgs=%+v", node.Rev, kdocTextForTest(nodeKdoc, "p1"), err, props, f.state.AIError.Peek(), f.state.AIStatus.Peek(), f.state.AIMessages.Peek())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

@@ -236,36 +236,36 @@ func (st *ShellState) SetSyncAllOfflineFromUI(enabled bool) {
 	_ = st.SetSyncAllOffline(context.Background(), enabled)
 }
 
-// SetLazyAssetThreshold updates the Lazy Asset Fetch hot-pull threshold in bytes.
+// SetLazyAssetThreshold updates the Lazy Object Fetch hot-pull threshold in bytes.
 func (st *ShellState) SetLazyAssetThreshold(ctx context.Context, bytes int64) error {
 	if st == nil || st.app == nil {
 		return errors.New("desktop: missing shell state")
 	}
-	return st.app.SetLazyAssetThreshold(ctx, bytes)
+	return st.app.SetLazyObjectThreshold(ctx, bytes)
 }
 
-// EnsureNodeAssets lazily fetches any missing assets for nodeID on demand.
-func (st *ShellState) EnsureNodeAssets(ctx context.Context, nodeID string, onProgress func(websync.AssetFetchProgress)) error {
+// EnsureNodeAssets lazily fetches any missing objects for nodeID on demand.
+func (st *ShellState) EnsureNodeAssets(ctx context.Context, nodeID string, onProgress func(websync.ObjectFetchProgress)) error {
 	if st == nil || st.app == nil {
 		return errors.New("desktop: missing shell state")
 	}
-	return st.app.EnsureNodeAssets(ctx, nodeID, onProgress)
+	return st.app.EnsureNodeObjects(ctx, nodeID, onProgress)
 }
 
-// FetchAsset lazily fetches one referenced asset on demand.
-func (st *ShellState) FetchAsset(ctx context.Context, assetID string, onProgress func(websync.AssetFetchProgress)) (*vault.AssetRecord, error) {
+// FetchAsset lazily fetches one referenced object on demand.
+func (st *ShellState) FetchAsset(ctx context.Context, objectID string, onProgress func(websync.ObjectFetchProgress)) (*vault.ObjectRecord, error) {
 	if st == nil || st.app == nil {
 		return nil, errors.New("desktop: missing shell state")
 	}
-	return st.app.FetchAsset(ctx, assetID, onProgress)
+	return st.app.FetchObject(ctx, objectID, onProgress)
 }
 
-// RemoteAssetStates returns deferred remote-only asset states.
-func (st *ShellState) RemoteAssetStates(ctx context.Context) ([]vault.RemoteAssetState, error) {
+// RemoteAssetStates returns deferred remote-only object states.
+func (st *ShellState) RemoteAssetStates(ctx context.Context) ([]vault.RemoteObjectState, error) {
 	if st == nil || st.app == nil {
 		return nil, errors.New("desktop: missing shell state")
 	}
-	return st.app.RemoteAssetStates(ctx)
+	return st.app.RemoteObjectStates(ctx)
 }
 
 // SyncNowFromUI triggers a manual sync from the native sidebar button.
@@ -361,34 +361,54 @@ func (st *ShellState) HotRefreshRemoteNode(ctx context.Context, node *vault.Node
 	if activeTab != nil && activeTab.ID == activeID && rt != nil {
 		v := st.app.ActiveVault()
 		meta := tabMetaForNode(v, node)
+		var kdoc map[string]any
+		if meta.DocType == string(vault.DocTypeKDoc) && v != nil {
+			if k, kerr := v.ReadNodeKDoc(node); kerr == nil {
+				kdoc = k
+			}
+		}
+		var markdownText string
+		if meta.DocType == string(vault.DocTypeMarkdown) && node.Payload != nil && meta.ObjectReady && v != nil {
+			if _, data, rerr := v.ReadObjectBytes(ctx, node.Payload.ObjectID); rerr == nil {
+				markdownText = string(data)
+			}
+		}
+		var schemaJSON string
+		if meta.DocType == string(vault.DocTypeDrawing) && node.Payload != nil && meta.ObjectReady && v != nil {
+			if _, data, rerr := v.ReadObjectBytes(ctx, node.Payload.ObjectID); rerr == nil {
+				schemaJSON = string(data)
+			}
+		}
 		doc := ActiveDocument{
-			HasDocument:        true,
-			TabID:              activeTab.ID,
-			DocID:              node.ID,
-			Title:              node.Title,
-			DocType:            meta.DocType,
-			MimeType:           meta.MimeType,
-			Filename:           meta.Filename,
-			BlobAssetID:        meta.BlobAssetID,
-			AssetReady:         meta.AssetReady,
-			PreviewSVGAssetID:  node.PreviewSVGAssetID,
-			PreviewPNGAssetID:  node.PreviewPNGAssetID,
-			AnnotationsAssetID: node.AnnotationsAssetID,
-			Anchor:             activeTab.Anchor,
-			ViewMode:           activeTab.ViewMode,
-			ScrollTop:          activeTab.ScrollTop,
-			ViewState:          cloneViewState(activeTab.ViewState),
-			Rev:                node.Rev,
-			ContentHash:        node.ContentHash,
-			Kdoc:               node.Kdoc,
+			HasDocument:  true,
+			TabID:        activeTab.ID,
+			DocID:        node.ID,
+			Title:        node.Title,
+			DocType:      meta.DocType,
+			MimeType:     meta.MimeType,
+			Filename:     meta.Filename,
+			ObjectID:     meta.ObjectID,
+			ObjectReady:  meta.ObjectReady,
+			Payload:      cloneObjectRef(node.Payload),
+			Sidecars:     vault.CloneSidecars(node.Sidecars),
+			Meta:         vault.CloneMeta(node.Meta),
+			Anchor:       activeTab.Anchor,
+			ViewMode:     activeTab.ViewMode,
+			ScrollTop:    activeTab.ScrollTop,
+			ViewState:    cloneViewState(activeTab.ViewState),
+			Rev:          node.Rev,
+			ContentHash:  node.ContentHash,
+			Kdoc:         kdoc,
+			MarkdownText: markdownText,
+			SchemaJSON:   schemaJSON,
 			Replace: &ReplaceDocumentOptions{
 				PreserveSelection: true,
 				AddToHistory:      false,
 				EmitUpdate:        false,
 			},
 		}
-		if node.Blob != nil && node.Blob.AssetID != "" {
-			doc.BlobURL = "mygo://asset/" + node.Blob.AssetID
+		if node.Payload != nil && node.Payload.ObjectID != "" {
+			doc.BlobURL = "mygo://asset/" + node.Payload.ObjectID
 		}
 		if err := rt.ApplyDocument(ctx, doc); err != nil {
 			return err
@@ -500,27 +520,27 @@ func (b *HostBridge) SetLazyAssetThreshold(ctx context.Context, bytes int64) err
 	return b.state.SetLazyAssetThreshold(ctx, bytes)
 }
 
-// LazyAssetThreshold returns the active Lazy Asset Fetch threshold in bytes.
+// LazyAssetThreshold returns the active Lazy Object Fetch threshold in bytes.
 func (b *HostBridge) LazyAssetThreshold() int64 {
 	if b == nil || b.state == nil || b.state.app == nil {
-		return websync.DefaultLazyAssetThreshold
+		return websync.DefaultLazyObjectThreshold
 	}
-	return b.state.app.LazyAssetThreshold()
+	return b.state.app.LazyObjectThreshold()
 }
 
-// FetchAsset lazily fetches one referenced asset on demand.
-func (b *HostBridge) FetchAsset(ctx context.Context, assetID string) (vault.AssetRecord, error) {
+// FetchAsset lazily fetches one referenced object on demand.
+func (b *HostBridge) FetchAsset(ctx context.Context, objectID string) (vault.ObjectRecord, error) {
 	if b == nil || b.state == nil {
-		return vault.AssetRecord{}, errors.New("desktop: missing shell state")
+		return vault.ObjectRecord{}, errors.New("desktop: missing shell state")
 	}
-	rec, err := b.state.FetchAsset(ctx, assetID, nil)
+	rec, err := b.state.FetchAsset(ctx, objectID, nil)
 	if err != nil || rec == nil {
-		return vault.AssetRecord{}, err
+		return vault.ObjectRecord{}, err
 	}
 	return *rec, nil
 }
 
-// EnsureNodeAssets lazily fetches any missing assets for nodeID on demand.
+// EnsureNodeAssets lazily fetches any missing objects for nodeID on demand.
 func (b *HostBridge) EnsureNodeAssets(ctx context.Context, nodeID string) error {
 	if b == nil || b.state == nil {
 		return errors.New("desktop: missing shell state")
@@ -528,8 +548,8 @@ func (b *HostBridge) EnsureNodeAssets(ctx context.Context, nodeID string) error 
 	return b.state.EnsureNodeAssets(ctx, nodeID, nil)
 }
 
-// ListRemoteAssetStates returns deferred remote-only asset states.
-func (b *HostBridge) ListRemoteAssetStates(ctx context.Context) ([]vault.RemoteAssetState, error) {
+// ListRemoteAssetStates returns deferred remote-only object states.
+func (b *HostBridge) ListRemoteAssetStates(ctx context.Context) ([]vault.RemoteObjectState, error) {
 	if b == nil || b.state == nil {
 		return nil, errors.New("desktop: missing shell state")
 	}
@@ -600,9 +620,9 @@ func (b *HostBridge) ListConflicts(ctx context.Context) ([]websync.Conflict, err
 }
 
 func configInfoFrom(cfg websync.Config, configured bool) SyncConfigInfo {
-	threshold := cfg.LazyAssetThresholdBytes
+	threshold := cfg.LazyObjectThresholdBytes
 	if threshold <= 0 {
-		threshold = websync.DefaultLazyAssetThreshold
+		threshold = websync.DefaultLazyObjectThreshold
 	}
 	return SyncConfigInfo{
 		VaultID:                 cfg.VaultID,
