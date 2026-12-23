@@ -958,14 +958,21 @@ func activityRibbonView(st *ShellState) {
 				targetID := st.effectiveExportNodeID()
 				if targetID == "" {
 					m.Item(ct.ExportNoTarget).Disabled(true)
-					return
-				}
-				if !st.canExportNodeAsKDoc(targetID) {
+				} else if !st.canExportNodeAsKDoc(targetID) {
 					m.Item(ct.ExportUnsupportedDoc).Disabled(true)
-					return
+				} else {
+					buildExportFormatMenu(st, m, targetID)
 				}
-				buildExportFormatMenu(st, m, targetID)
+				m.Separator()
+				m.Item(ct.PublishMenuItem).OnClick(st.OpenPublishDialog)
 			})
+			publishStyle := iconBtnBase
+			publishTooltip := t.PublishRibbonTooltip
+			if st.PublishPreviewRunning.Get() {
+				publishStyle = s.Of(iconBtnBase, iconBtnActive)
+				publishTooltip = t.PublishRibbonActiveTooltip
+			}
+			iconButton(ic.globe, publishTooltip, publishStyle, 16, st.OpenPublishDialog)
 			iconButton(ic.refresh, t.SyncNow, iconBtnBase, 16, st.SyncNowFromUI)
 			if st.SyncConflictCount.Get() > 0 {
 				iconButton(ic.alert, t.Conflicts, s.Of(iconBtnBase, s.TextColor(s.Palette.Warning)), 16, func() {

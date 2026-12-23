@@ -244,6 +244,66 @@ func (st *ShellState) OpenPalette() {
 	}
 }
 
+// PaletteCommand represents a lightweight host command surfaced in Cmd+P.
+type PaletteCommand struct {
+	ID          string
+	Title       string
+	Description string
+	Keywords    []string
+}
+
+const PaletteCommandPublishSite = "publish-static-site"
+
+// PaletteCommands returns host commands matching query for the Cmd+P palette.
+func (st *ShellState) PaletteCommands(query string) []PaletteCommand {
+	if st == nil {
+		return nil
+	}
+	t := textsForLocale(st.Locale.Peek())
+	all := []PaletteCommand{
+		{
+			ID:          PaletteCommandPublishSite,
+			Title:       t.PublishMenuItem,
+			Description: t.PublishCommandDesc,
+			Keywords:    []string{"publish", "static", "site", "html", "export", "preview", "发布", "静态", "站点", "网站", "预览", "导出"},
+		},
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return all
+	}
+	var out []PaletteCommand
+	for _, cmd := range all {
+		hay := strings.ToLower(cmd.Title + " " + cmd.Description + " " + strings.Join(cmd.Keywords, " "))
+		matched := true
+		for _, term := range strings.Fields(q) {
+			if !strings.Contains(hay, term) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			out = append(out, cmd)
+		}
+	}
+	return out
+}
+
+// RunPaletteCommand executes a command palette action by ID.
+func (st *ShellState) RunPaletteCommand(id string) bool {
+	if st == nil {
+		return false
+	}
+	switch id {
+	case PaletteCommandPublishSite:
+		st.publish(func() { st.PaletteOpen.Set(false) })
+		st.OpenPublishDialog()
+		return true
+	default:
+		return false
+	}
+}
+
 // OpenSearchResult opens the hit's document tab and scrolls/highlights its block.
 func (st *ShellState) OpenSearchResult(ctx context.Context, result vault.SearchResult) error {
 	if st == nil {

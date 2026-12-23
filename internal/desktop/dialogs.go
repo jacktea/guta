@@ -84,8 +84,41 @@ func paletteDialogView(st *ShellState) {
 				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(2)).Children(func() {
 					ui.Dynamic(func() {
 						tt := st.T()
+						cmds := st.PaletteCommands(st.PaletteQuery.Get())
+						for _, cmd := range cmds {
+							c := cmd
+							ui.Row().
+								Style(paletteRowSt).
+								Role(ui.RoleButton).
+								Label(c.Title).
+								Focusable().
+								OnClick(func() {
+									st.RunPaletteCommand(c.ID)
+								}).
+								Children(func() {
+									ui.Icon(ic.globe).Style(s.Width(15), s.Height(15), s.NoShrink(true), s.TextColor(s.Palette.Accent))
+									ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+										ui.Text(c.Title).Style(
+											s.Width(s.Fill),
+											s.MinWidth(0),
+											s.FontSize(13),
+											s.FontWeight(s.Medium),
+											s.SingleLine(true),
+										)
+										if c.Description != "" {
+											ui.Text(c.Description).Style(
+												s.Width(s.Fill),
+												s.MinWidth(0),
+												s.FontSize(12),
+												s.TextColor(s.Palette.TextMuted),
+												s.SingleLine(true),
+											)
+										}
+									})
+								})
+						}
 						results := st.PaletteResults.Get()
-						if len(results) == 0 {
+						if len(results) == 0 && len(cmds) == 0 {
 							ui.Column().Style(s.Width(s.Fill), s.Padding(28, 12), s.Align(s.Center), s.Gap(6)).Children(func() {
 								ui.Text(tt.PaletteEmpty).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 							})

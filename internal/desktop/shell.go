@@ -15,6 +15,7 @@ import (
 	"github.com/jacktea/gota/internal/llm"
 	"github.com/jacktea/gota/internal/platform"
 	"github.com/jacktea/gota/internal/secretstore"
+	"github.com/jacktea/gota/internal/sitepublish"
 	"github.com/jacktea/gota/internal/vault"
 	"github.com/jacktea/gota/internal/websync"
 )
@@ -93,6 +94,31 @@ type ShellState struct {
 	TypstGuidance       *ui.Signal[string]
 	TypstBinPathInput   *ui.Signal[string]
 	TypstDownloadURL    *ui.Signal[string]
+
+	// Static site publish dialog & local preview state.
+	PublishDialogOpen            *ui.Signal[bool]
+	PublishTitle                 *ui.Signal[string]
+	PublishSubtitle              *ui.Signal[string]
+	PublishLocale                *ui.Signal[string]
+	PublishThemeMode             *ui.Signal[string]
+	PublishLightThemeID          *ui.Signal[string]
+	PublishDarkThemeID           *ui.Signal[string]
+	PublishRootNodeID            *ui.Signal[string]
+	PublishHomeNodeID            *ui.Signal[string]
+	PublishExcludeTags           *ui.Signal[string]
+	PublishIncludePDFAnnotations *ui.Signal[bool]
+	PublishOutputDir             *ui.Signal[string]
+	PublishRunning               *ui.Signal[bool]
+	PublishProgressText          *ui.Signal[string]
+	PublishError                 *ui.Signal[string]
+	PublishReport                *ui.Signal[*sitepublish.PublishReport]
+	PublishWarningsOpen          *ui.Signal[bool]
+	PublishConfirmForceOpen      *ui.Signal[bool]
+	PublishConfirmForceDir       *ui.Signal[string]
+	PublishConfirmForceAction    *ui.Signal[string]
+	PublishPreviewRunning        *ui.Signal[bool]
+	PublishPreviewURL            *ui.Signal[string]
+	PublishPreviewDir            *ui.Signal[string]
 
 	// Multi-tab state and editor runtime.
 	Tabs        *ui.Signal[[]TabInfo]
@@ -238,6 +264,8 @@ type ShellState struct {
 	renamingOriginal      string
 	renamingDone          bool
 	renamingSelectPending bool
+
+	publishState publishState
 }
 
 func searchResultsEqual(a, b []vault.SearchResult) bool {
@@ -306,6 +334,30 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		TypstGuidance:       ui.NewSignal(""),
 		TypstBinPathInput:   ui.NewSignal(""),
 		TypstDownloadURL:    ui.NewSignal(export.TypstDownloadURL),
+
+		PublishDialogOpen:            ui.NewSignal(false),
+		PublishTitle:                 ui.NewSignal(""),
+		PublishSubtitle:              ui.NewSignal(""),
+		PublishLocale:                ui.NewSignal(sitepublish.DefaultLocale),
+		PublishThemeMode:             ui.NewSignal(sitepublish.DefaultThemeMode),
+		PublishLightThemeID:          ui.NewSignal(sitepublish.DefaultLightThemeID),
+		PublishDarkThemeID:           ui.NewSignal(sitepublish.DefaultDarkThemeID),
+		PublishRootNodeID:            ui.NewSignal(""),
+		PublishHomeNodeID:            ui.NewSignal(""),
+		PublishExcludeTags:           ui.NewSignal("private, draft"),
+		PublishIncludePDFAnnotations: ui.NewSignal(true),
+		PublishOutputDir:             ui.NewSignal(""),
+		PublishRunning:               ui.NewSignal(false),
+		PublishProgressText:          ui.NewSignal(""),
+		PublishError:                 ui.NewSignal(""),
+		PublishReport:                ui.NewSignal[*sitepublish.PublishReport](nil),
+		PublishWarningsOpen:          ui.NewSignal(false),
+		PublishConfirmForceOpen:      ui.NewSignal(false),
+		PublishConfirmForceDir:       ui.NewSignal(""),
+		PublishConfirmForceAction:    ui.NewSignal(""),
+		PublishPreviewRunning:        ui.NewSignal(false),
+		PublishPreviewURL:            ui.NewSignal(""),
+		PublishPreviewDir:            ui.NewSignal(""),
 		Tabs:                ui.NewSignalFunc([]TabInfo(nil), tabInfosEqual),
 		ActiveTabID:         ui.NewSignal(""),
 		FileCard:            ui.NewSignal[*FileCardInfo](nil),
@@ -395,6 +447,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		secretStore:                a.SecretStore(),
 	}
 	st.app.SetSyncGuard(st, st)
+	st.app.SetThemeResolver(st.resolveSiteTheme)
 	st.app.SubscribeSyncStatus(func(status websync.Status) {
 		st.updateSyncSignals(status)
 	})
@@ -592,6 +645,14 @@ func ShellView(st *ShellState) func() {
 		})
 		ui.Dialog(st.ImportDialogOpen, func(ui.Element) { importDialogView(st) })
 		ui.Dialog(st.ExportDialogOpen, func(ui.Element) { exportDialogView(st) })
+		ui.Dialog(st.PublishDialogOpen, func(panel ui.Element) {
+			panel.Style(s.Width(680), s.MaxWidth(680), s.Padding(0))
+			publishDialogView(st)
+		})
+		ui.Dialog(st.PublishConfirmForceOpen, func(panel ui.Element) {
+			panel.Style(s.Width(480), s.MaxWidth(480), s.Padding(0))
+			publishConfirmForceDialogView(st)
+		})
 		ui.Dialog(st.RestoreDialogOpen, func(ui.Element) { restoreDialogView(st) })
 	}
 }
