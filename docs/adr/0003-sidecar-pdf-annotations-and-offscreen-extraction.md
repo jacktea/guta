@@ -1,6 +1,6 @@
 # PDF 独立 Sidecar 批注存储与离屏中文文本抽取
 
-我们决定直接集成自研 `@jacktea/pdf-viewer-component` 作为 PDF 的 **Document Plugin**，禁用其内置 `localStorage` 自动读写，并将批注与评论通过 `exportData()` 持久化为独立的 `PdfData` JSON **Sidecar Asset**（更新 **Node Envelope** 上的 `annotations_asset_id`，不改写原 PDF 二进制）；首期关闭 `pageEditing`（删页/重排）与 `watermarks`（水印），聚焦阅读、批注、评论、大纲与缩略图。PDF 中文全文抽取复用 Gota 现有的隐藏离屏 WebView 调用 `createHeadlessViewer().getDocumentModel()`，同时将批注评论文本一并写入分片检索表，首期不做扫描件 OCR。
+我们决定直接集成自研 `@jacktea/pdf-viewer-component` 作为 PDF 的 **Document Plugin**，禁用其内置 `localStorage` 自动读写，并将批注与评论通过 `exportData()` 持久化为独立的 `PdfData` JSON **Sidecar Object**（更新 **Node Envelope** 上的 `sidecars["annotations"]`，不改写原 PDF 二进制）；首期关闭 `pageEditing`（删页/重排）与 `watermarks`（水印），聚焦阅读、批注、评论、大纲与缩略图。PDF 中文全文抽取复用 Gota 现有的隐藏离屏 WebView 调用 `createHeadlessViewer().getDocumentModel()`，同时将批注评论文本一并写入分片检索表，首期不做扫描件 OCR。
 
 ## Considered Options
 

@@ -1,6 +1,6 @@
 # Gota 多格式知识库与插件化架构设计
 
-> 本文档固化了 2026-12-22 架构评审（Q1–Q21）定稿的多格式文档、自研画板/PDF 插件集成与开放扩展位设计。领域术语以 [GLOSSARY.md](../GLOSSARY.md) 为准，关键取舍见 [docs/adr/](./adr/)（`0001`–`0005`）。MVP 阶段既有底座设计见 [architecture-and-design.md](./architecture-and-design.md)。
+> 本文档固化了 2026-12-22 架构评审（Q1–Q21）定稿的多格式文档、自研画板/PDF 插件集成与开放扩展位设计，并已对齐 [ADR-0006](./adr/0006-format-agnostic-nodes-and-objects.md) 的格式无关 **Node Envelope** v3 与统一 **Object** 存储模型。领域术语以 [GLOSSARY.md](../GLOSSARY.md) 为准，关键取舍见 [docs/adr/](./adr/)（`0002`–`0006`）。MVP 阶段既有底座设计见 [architecture-and-design.md](./architecture-and-design.md)。
 
 ## 1. 背景、现状诊断与演进目标
 
@@ -27,19 +27,19 @@
 
 ---
 
-## 2. Vault 存储与多类型节点信封 v2 契约
+## 2. Vault 存储与格式无关节点信封 v3 契约
 
-遵循 [ADR-0001](./adr/0001-envelope-v2-and-content-addressed-blobs.md)，沿用并泛化「轻 **Node Envelope** + 不可变 **Asset**」架构。
+遵循 [ADR-0006](./adr/0006-format-agnostic-nodes-and-objects.md)，采用「纯结构 **Node Envelope** + 统一不可变 **Object**」架构。
 
-### 2.1 `vault.json` 与信封文件命名兼容
+### 2.1 `vault.json` 与目录拓扑
 
-- `vault.json` 升级至 `schema_version: 2`（向后读取 `schema_version: 1`，缺省 `doc_type` 的旧文档 **Node** 自动视为 `"kdoc"`）。
-- **保持信封文件名 `docs/<id>.kdoc.json` 不变**：零存量迁移、零 WebDAV 文件改名、不引入双后缀同步分支。
-- **WebDAV 远端目录拓扑零变更**：仍仅同步 `vault.json`、`docs/`、`assets/`（兼容 `internal/websync/engine.go` 的 `bindRemoteWithClient` 校验）。
+- `vault.json` 为 `schema_version: 3`（不再包含 `kdoc_schema_version`，仅接受 v3，不兼容旧 v1/v2 **Vault**）。
+- **统一信封文件名 `nodes/<id>.json`**：**Folder** 与全部文档 **Node** 同构，不再携带 `.kdoc.json` 后缀。
+- **WebDAV 远端目录拓扑**：统一为 `{vault.json, nodes/, objects/}`；`.vault/` 仅存本机派生索引与运行时状态，不同步。
 
-### 2.2 信封 v2 JSON 结构示例
+### 2.2 信封 v3 JSON 结构示例
 
-所有 **Node** 共享外层通用元数据（`id`、`kind`、`doc_type`、`title`、`parent_id`、`sort_order`、`tags`、`rev`、`created_at`、`updated_at`、`deleted_at`、`deleted_batch_id`、`content_hash`）。`kind: "folder"` 时无正文载荷；`kind: "document"` 按 `doc_type` 携带对应载荷：
+所有 **Node** 共享外层通用元数据（`id`、`kind`、`doc_type`、`title`、`parent_id`、`sort_order`、`tags`、`rev`、`created_at`、`updated_at`、`deleted_at`、`deleted_batch_id`、`content_hash`）。`kind: "folder"` 时无正文载荷；`kind: "document"` 统一将正文与副产物落盘 `objects/<sha[:2]>/<sha>.<ext>`，信封内仅持有开放 `doc_type`、`payload`、`sidecars`（`map[string]ObjectRef`）与不透明 `meta`（`map[string]any`）：
 
 ```json
 {
@@ -55,30 +55,44 @@
   "updated_at": "2026-12-22T04:30:00Z",
   "deleted_at": null,
   "deleted_batch_id": null,
-  "content_hash": "sha256:...",
-  "kdoc": { "schema": "kdoc", "version": 1, "type": "document", "content": [] },
-  "embedded_drawings": {
-    "drw_01#2": {
-      "title": "同步状态机",
-      "width_px": 1200,
-      "height_px": 720,
-      "schema_asset_id": "<64-hex-sha256>",
-      "svg_asset_id": "<64-hex-sha256>",
-      "png_asset_id": "<64-hex-sha256>"
+  "content_hash": "sha256:aaa...",
+  "payload": {
+    "object_id": "aaa...",
+    "filename": "doc.kdoc.json",
+    "mime_type": "application/vnd.docfabric.kdoc+json",
+    "byte_size": 1240,
+    "schema_version": 1
+  },
+  "sidecars": {
+    "embedded_drawing/drw_01#2/schema": {
+      "object_id": "bbb...",
+      "mime_type": "application/json",
+      "byte_size": 842,
+      "meta": { "title": "同步状态机", "width_px": 1200, "height_px": 720 }
+    },
+    "embedded_drawing/drw_01#2/svg": {
+      "object_id": "ccc...",
+      "mime_type": "image/svg+xml",
+      "byte_size": 2104
+    },
+    "embedded_drawing/drw_01#2/png": {
+      "object_id": "ddd...",
+      "mime_type": "image/png",
+      "byte_size": 8192
     }
   }
 }
 ```
 
-其他三种新增 `doc_type` 的载荷部分如下（正文均落盘 `assets/<sha[:2]>/<sha>.<ext>`，信封本身保持极轻）：
+其他内置 `doc_type` 的载荷与副产物如下（正文均落盘 `objects/<sha[:2]>/<sha>.<ext>`，信封本身保持极轻）：
 
 ```json
 // doc_type: "markdown"
 {
   "doc_type": "markdown",
-  "content_hash": "sha256:<blob.asset_id>",
-  "blob": {
-    "asset_id": "<64-hex-sha256>",
+  "content_hash": "sha256:<payload.object_id>",
+  "payload": {
+    "object_id": "<64-hex-sha256>",
     "filename": "notes.md",
     "mime_type": "text/markdown",
     "byte_size": 12480
@@ -88,90 +102,103 @@
 // doc_type: "drawing"
 {
   "doc_type": "drawing",
-  "content_hash": "sha256:<blob.asset_id>",
-  "blob": {
-    "asset_id": "<64-hex-sha256>",
+  "content_hash": "sha256:<payload.object_id>",
+  "payload": {
+    "object_id": "<64-hex-sha256>",
     "filename": "architecture.drawing.json",
     "mime_type": "application/vnd.drawing-board.view+json",
     "byte_size": 34800
   },
-  "preview_svg_asset_id": "<64-hex-sha256>",
-  "preview_png_asset_id": "<64-hex-sha256>",
-  "width_px": 1200,
-  "height_px": 720
+  "sidecars": {
+    "preview_svg": {
+      "object_id": "<64-hex-sha256>",
+      "mime_type": "image/svg+xml",
+      "byte_size": 4096
+    },
+    "preview_png": {
+      "object_id": "<64-hex-sha256>",
+      "mime_type": "image/png",
+      "byte_size": 16384
+    }
+  },
+  "meta": { "width_px": 1200, "height_px": 720 }
 }
 
 // doc_type: "file"（PDF / DOCX / PPTX / 其他通用文件）
 {
   "doc_type": "file",
-  "content_hash": "sha256:<blob.asset_id>",
-  "blob": {
-    "asset_id": "<64-hex-sha256>",
+  "content_hash": "sha256:<payload.object_id>",
+  "payload": {
+    "object_id": "<64-hex-sha256>",
     "filename": "design-paper.pdf",
     "mime_type": "application/pdf",
     "byte_size": 18432000
   },
-  "annotations_asset_id": "<64-hex-sha256>"
+  "sidecars": {
+    "annotations": {
+      "object_id": "<64-hex-sha256>",
+      "mime_type": "application/json",
+      "byte_size": 2048
+    }
+  }
 }
 ```
 
 > 说明：
-> - **向后兼容**：`kdoc` 节点若存在内联 `kdoc` 字段则保持原有 `ContentHash`（基于规范化 `kdoc` JSON 计算）与 `kdoc.NewFormal().Validate` 校验；`markdown` / `drawing` / `file` 的 `kdoc` 字段为 `null`，`content_hash` 默认取 `"sha256:" + blob.asset_id`（`file` 若附加批注更新，整信封 `file_sha256` 仍会变化并触发 WebDAV 同步）。
-> - **`blob` 中引用的 `asset_id` 均存纯 64 位小写 SHA-256（无扩展名）**，与既有 KDoc 资产标识规范一致。
-> - `annotations_asset_id` 同时作为 PDF 独立 **Sidecar Asset**（`PdfData` JSON）与未来扩展批注数据的统一字段。
+> - **统一哈希契约**：所有文档类型的 `content_hash` 统一为 `"sha256:" + payload.object_id`（`kdoc` 写入前做 canonical JSON 序列化）；`sidecars` 变更不改变 `content_hash`，但仍会因整信封 `file_sha256` 变化而触发 WebDAV 同步。
+> - **`payload` 与 `sidecars` 中引用的 `object_id` 均存纯 64 位小写 SHA-256（无扩展名）**。
+> - `sidecars["annotations"]` 作为 PDF 独立 **Sidecar Object**（`PdfData` JSON）与未来扩展批注数据的统一键名；未知 `doc_type` 无损透传 `payload`/`sidecars`/`meta`，打开时回退到通用占位插件。
 
-### 2.3 `Node.ReferencedAssetIDs()` 统一资产引用契约
+### 2.3 `Node.ReferencedObjectIDs()` 统一对象引用契约
 
-在 `internal/vault` 为 `*Node` 提供唯一的资产引用聚合方法 `ReferencedAssetIDs() []string`（去重排序，仅返回规范化 64 位 SHA-256）：
+在 `internal/vault` 为 `*Node` 提供统一的对象引用聚合方法 `ReferencedObjectIDs() []string`（去重排序，仅返回规范化 64 位 SHA-256）：
 
-1. 若 `node.Kdoc != nil`：通过 `kdoc.ExtractIndex(node.Kdoc).AssetIDs` 收集正文中的图片与附件；
-2. 若 `node.Blob != nil`：加入 `node.Blob.AssetID`；
-3. 若 `node.PreviewSVGAssetID` / `node.PreviewPNGAssetID` 非空：加入对应快照 **Asset** ID；
-4. 若 `node.AnnotationsAssetID` 非空：加入 **Sidecar Asset** ID；
-5. 若 `node.EmbeddedDrawings` 非空：遍历每个修订条目，加入 `schema_asset_id`、`svg_asset_id`、`png_asset_id`；
-6. 若 `node.DocType == "markdown"`：解析原文中引用的 `kdoc://asset/<sha256>` / `mygo://asset/<sha256>`（确保原生 Markdown 内引用的本地图片同步与受 GC 保护）。
+1. 若 `node.Payload != nil`：加入 `node.Payload.ObjectID`；
+2. 若 `node.Sidecars` 非空：遍历所有条目加入 `ref.ObjectID`（含 `annotations`、`preview_svg`、`preview_png`、`embedded_drawing/<id>#<ver>/schema|svg|png` 及未知类型自定义 sidecar）；
+3. 已注册文档类型适配器从 `payload` 正文提取出的内嵌对象 ID（例如 `kdoc` 的图片/附件与 `markdown` 的 `kdoc://asset/<sha256>` / `mygo://asset/<sha256>`）。
 
-WebDAV 上传/下载与 `ScanAssetReferences` 必须统一调用该方法，彻底消除漏同步与误删风险。
+WebDAV 上传/下载与 `ScanObjectReferences` 必须统一调用该方法；若适配器声明 `HasInlineObjectRefs == true`（`kdoc`/`markdown` 默认 `true`）且 `payload` 本地不存在或不可读，GC 必须置 `Unsafe = true` 并拒绝删除任何对象。
 
-### 2.4 `assets/` 存储层升级
+### 2.4 `objects/` 存储层升级
 
-- **体积上限**：默认 `MaxAssetBytes` 从 `16MB` 放宽至 **`256MB`**（可通过 Vault 配置项调整），防止大 PDF / PPTX 导入或同步被拦截。
+- **体积上限**：默认 `MaxObjectBytes` 从 `16MB` 放宽至 **`256MB`**（可通过 Vault 配置项调整），防止大 PDF / PPTX 导入或同步被拦截。
 - **格式与 MIME 通用化**：
-  - 图片上传入口（`StoreAsset`）仍保留严格图片格式校验，防止编辑器内误传非图资源；
-  - 新增/升级通用资产写入接口（`StoreBlobAsset` / 泛化 `StoreImportedAsset`），接受任意安全扩展名（`^[a-z0-9]{1,12}$`）与规范化 MIME 类型；
-  - `lookupAssetRecordLocked` 与 `sync_ops.go` 的 `ImportAsset` 解除仅限 5 种图片扩展名的白名单，重建索引时能正确识别 `.pdf`、`.docx`、`.pptx`、`.md`、`.json`、`.svg`、`.png` 等全部安全后缀并推断 `media_type`。
-- **流式 I/O**：提供基于 `io.Reader` / `io.WriteSeeker` 的流式写入与读取接口（边写临时文件边计算 SHA-256 与落盘，成功后原子 `rename`），避免将数百 MB **Asset** 全量加载进 Go 堆内存；`mygo://asset/<sha256>` 协议层（`internal/desktop/protocol.go`）继续使用 `http.ServeContent` 支持 Range 流式分片读取。
+  - 图片上传入口（`StoreObject`）仍保留严格图片格式校验，防止编辑器内误传非图资源；
+  - 通用对象写入接口（`StoreBlobObject` / `StoreImportedObject`）接受任意安全扩展名（`^[a-z0-9]{1,12}$`）与规范化 MIME 类型；
+  - `lookupObjectRecordLocked` 与 `sync_ops.go` 的 `ImportObject` 识别 `.pdf`、`.docx`、`.pptx`、`.md`、`.json`、`.svg`、`.png` 等全部安全后缀并推断 `media_type`。
+- **流式 I/O**：提供基于 `io.Reader` / `io.WriteSeeker` 的流式写入与读取接口（边写临时文件边计算 SHA-256 与落盘，成功后原子 `rename`），避免将数百 MB **Object** 全量加载进 Go 堆内存；`mygo://asset/<sha256>` 协议层（`internal/desktop/protocol.go`）继续使用 `http.ServeContent` 支持 Range 流式分片读取。
 
 ---
 
 ## 3. WebDAV 大文件同步、按需懒下载、分级冲突与安全 GC
 
-### 3.1 同步拓扑、流式传输与 `Lazy Asset Fetch`
+### 3.1 同步拓扑、流式传输与 `Lazy Object Fetch`
 
-- **拓扑不变**：继续仅同步 `vault.json`、`docs/`、`assets/`；节点信封同步逻辑保持三向 ETag + 双层哈希（`content_hash` / `file_sha256`）矩阵不变。
-- **WebDAV 流式上传与下载**：`internal/websync` 的 `PUT` / `GET` 针对 `assets/` 路径支持流式文件句柄上传与下载（先落临时文件校验 SHA-256 后原子 `rename`），避免大文件内存峰值。
-- **`Lazy Asset Fetch` 策略**：
+- **拓扑**：统一同步 `{vault.json, nodes/, objects/}`；节点信封同步逻辑保持三向 ETag + 双层哈希（`content_hash` / `file_sha256`）矩阵不变；冲突暂存文件命名为 `<node>.remote.<ts>.json`。
+- **WebDAV 流式上传与下载**：`internal/websync` 的 `PUT` / `GET` 针对 `objects/` 路径支持流式文件句柄上传与下载（先落临时文件校验 SHA-256 后原子 `rename`），避免大文件内存峰值。
+- **`Lazy Object Fetch` 策略**：
   - **节点信封**：每次同步始终全量发现与拉取；
-  - **小体积资产**（默认阈值 **`<= 5MB`**，含图片、Markdown 原文、画板 ViewSchema 与快照、PDF 批注 **Sidecar Asset**）：随所属 **Node** 自动热拉取；
-  - **大体积资产**（`> 5MB`，主要是大型 PDF / PPTX / DOCX）：默认**不随后台同步自动下载**，本地索引记录其“仅远端可用”状态；用户打开对应 **Node** 时由宿主按需流式下载并缓存至 `assets/`（带进度与可取消支持），设置页同时提供「**同步全部离线副本**」开关供重度离线设备使用。
+  - **`kdoc` 与 `markdown` 的 `payload`**（以及任何声明 `HasInlineObjectRefs == true` 的适配器 `payload`）：默认**全量拉取**（包括冲突暂存阶段），不走 **Lazy Object Fetch**；
+  - **其他小体积对象**（默认阈值 **`<= 5MB`**，含图片、画板 ViewSchema 与快照、PDF 批注 **Sidecar Object**）：随所属 **Node** 自动热拉取；
+  - **大体积对象**（`> 5MB`，主要是大型 PDF / PPTX / DOCX）：默认**不随后台同步自动下载**，本地索引 `remote_objects` 表记录其“仅远端可用”状态；用户打开对应 **Node** 时由宿主按需流式下载并缓存至 `objects/`（带进度与可取消支持），设置页同时提供「**同步全部离线副本**」开关供重度离线设备使用。
 - **`BlobCipher` 演进注记**：当前 `vault.BlobCipher` 接口为整块 `[]byte -> []byte`。首期仍为 `NoopCipher`，文件读写接口需先改造为支持流式路径；待未来 Phase 2 落地 E2EE 加密时，再扩展分块流式加解密接口以支撑大体积 PDF/PPTX。
 
 ### 3.2 按 Document Type 分级的 Conflict 处理矩阵
 
 | Document Type | 冲突判定依据 | 合并 / 裁决方式 |
 | :--- | :--- | :--- |
-| **`kdoc`** | `file_sha256` 不同；区分仅元数据冲突 vs 正文 `content_hash` 冲突 | 保持现有 `@docfabric/kdoc-diff` 块级可视化合并 + 元数据逐字段选择（若内嵌画板版本冲突，按修订条目提供保留/采用/另存）。 |
-| **`markdown`** | `blob.asset_id` 不同 | 提供**文本 Diff 合并视图**，合并后写回新文本 **Asset**、递增 **Revision** 并重新索引。 |
-| **`drawing`** | `blob.asset_id` 不同 | 展示**双端 SVG 并排视觉对比**（复用双方 `preview_svg_asset_id` 或实时渲染），提供三选一：**保留本地 / 采用远端 / 另存为新画板副本**。 |
-| **`file`（PDF）** | 原文件 `blob.asset_id` 与批注 `annotations_asset_id` 分别比对 | ① 若**仅** `annotations_asset_id` 不同（高频场景）：按批注/评论 ID 与更新时间尝试结构化合并，冲突条目可三选一；② 若原 PDF `blob.asset_id` 不同：走二进制元信息对比 + 三选一（保留本地 / 采用远端 / 另存副本）。 |
-| **`file`（DOCX/PPTX/其他）** | `blob.asset_id` 不同 | **元信息对比**（文件名、大小、修改时间、SHA-256 摘要）+ 三选一（保留本地 / 采用远端 / 另存副本）。 |
+| **`kdoc`** | `file_sha256` 不同；区分仅元数据冲突 vs 正文 `content_hash` 冲突 | 保持现有 `@docfabric/kdoc-diff` 块级可视化合并 + 元数据逐字段选择（若内嵌画板 `sidecars` 版本冲突，按修订条目提供保留/采用/另存）。 |
+| **`markdown`** | `payload.object_id` 不同 | 提供**文本 Diff 合并视图**，合并后写回新文本 **Object**、递增 **Revision** 并重新索引。 |
+| **`drawing`** | `payload.object_id` 不同 | 展示**双端 SVG 并排视觉对比**（复用双方 `sidecars["preview_svg"]` 或实时渲染），提供三选一：**保留本地 / 采用远端 / 另存为新画板副本**。 |
+| **`file`（PDF）** | 原文件 `payload.object_id` 与批注 `sidecars["annotations"]` 分别比对 | ① 若**仅** `sidecars["annotations"]` 不同（高频场景）：按批注/评论 ID 与更新时间尝试结构化合并，冲突条目可三选一；② 若原 PDF `payload.object_id` 不同：走二进制元信息对比 + 三选一（保留本地 / 采用远端 / 另存副本）。 |
+| **`file`（DOCX/PPTX/其他）与未知 `doc_type`** | `payload.object_id` 不同 | **元信息对比**（文件名、大小、修改时间、SHA-256 摘要）+ 三选一（保留本地 / 采用远端 / 另存副本）。 |
 
-> 另存副本策略：选择“另存副本”时保留本地原节点不变，基于远端 **Node Envelope** 与对应 **Asset** 生成新 `node_id`（标题加冲突时间戳后缀）并清除冲突标记。
+> 另存副本策略：选择“另存副本”时保留本地原节点不变，基于远端 **Node Envelope** 与对应 **Object** 生成新 `node_id`（标题加冲突时间戳后缀）并清除冲突标记。
 
 ### 3.3 保守安全 GC
 
-- `internal/vault/gc.go` 的 `ScanAssetReferences` 改为统一调用 `node.ReferencedAssetIDs()` 遍历所有未删与软删节点，并保留对 `.vault/conflicts/`、`.vault/proposals/` 的全量扫描与不可解析文件 `Unsafe` 熔断保护。
-- 避免将刚上传但尚未在本地节点引用的资产误删，继续沿用安全时间窗（默认 7 天）。
+- `internal/vault/gc.go` 的 `ScanObjectReferences` 统一调用 `node.ReferencedObjectIDs()` 遍历所有未删与软删节点，并保留对 `.vault/conflicts/`、`.vault/proposals/` 的全量扫描与不可解析文件 `Unsafe` 熔断保护；对于声明 `HasInlineObjectRefs == true` 的节点（如 `kdoc`/`markdown`）若 `payload` 本地不可读则强制置 `Unsafe = true` 并拒绝删除任何对象。
+- 避免将刚上传但尚未在本地节点引用的对象误删，继续沿用安全时间窗（默认 7 天）。
 
 ---
 
@@ -182,10 +209,10 @@ WebDAV 上传/下载与 `ScanAssetReferences` 必须统一调用该方法，彻�
 ### 4.1 Go 宿主泛化契约（`internal/desktop`）
 
 - **`TabInfo` 与 `TabViewMode` 泛化**：
-  - `TabInfo` 新增 `DocType`、`MimeType`、`Filename`、`BlobAssetID`、`AssetReady`（标识大资产是否已下载至本机）；
+  - `TabInfo` 新增 `DocType`、`MimeType`、`Filename`、`Payload`（`ObjectRef`）、`ObjectReady`（标识大对象是否已下载至本机）；
   - `TabViewMode` 从 `editor | diff` 扩展为 `view | conflict`（兼容现有 `editor` / `diff` 语义别名，避免一次性破坏既有测试）。
 - **`ActiveNodePayload` 与 `PluginRuntime`**：
-  - 泛化 `editor_runtime.go` 中的 `ActiveDocument` 与 `EditorBuffer`，支持携带任意 **Document Type** 的载荷描述符（`kdoc` 内联数据、`blob` 的 `mygo://asset/<sha256>` URL、`preview_svg_asset_id`、`annotations_asset_id`、待定位锚点 `anchor` 如 `block_id` / `page_N` / `slide_N`）；
+  - 泛化 `editor_runtime.go` 中的 `ActiveDocument` 与 `EditorBuffer`，支持携带任意 **Document Type** 的载荷描述符（`payload`、`sidecars`、`meta`、`kdoc` / `markdown_text` / `schema_json`、待定位锚点 `anchor` 如 `block_id` / `page_N` / `slide_N`）；
   - `Probe` / `Flush` 协议泛化为支持**结构化脏载荷**（`kdoc`、`markdown_text`、`drawing_bundle`、`pdf_annotations` 或无脏数据只读状态），切换 Tab、切换冲突视图、窗口失焦与关闭前均同步 Flush。
 - **拖拽导入与外部打开路由**：拖入文件到窗口时由 Go 宿主统一接收（关闭各插件内置拖放拦截），按 §5 规则创建原格式一等 **Node**。
 
@@ -250,8 +277,8 @@ export interface DocumentPluginInstance {
 - **激活内嵌画板 `drawingBlock`**：
   - 解除 `frontend/src/editorConfig.ts` 中 `GOTA_EXCLUDED_INSERT_KINDS = ["drawingBlock"]` 的屏蔽；
   - 参考 DocFabric 的 `DrawingBoardModal.tsx`，接通 `KdocPreviewHost.drawings.openDrawingEditor`；
-  - 保存画板时产出 `ViewSchema v1` JSON、SVG 与 PNG 快照，全部内容寻址写入 `assets/` 并更新宿主 KDoc 节点信封上的 `embedded_drawings["<drawingId>#<version>"]`（AST 本身维持标准 KDoc V1 节点结构，兼容 `.dfpkg` 往返）；
-  - `mygo://drawing/<drawingId>/<version>` 优先从活跃 **Node Envelope** 的 `embedded_drawings` 解析同步资产，向后回退读取 `.vault/cache/drawings/` 中的历史只读缓存；
+  - 保存画板时产出 `ViewSchema v1` JSON、SVG 与 PNG 快照，全部内容寻址写入 `objects/` 并更新宿主 KDoc 节点信封上的 `sidecars["embedded_drawing/<drawingId>#<version>/schema|svg|png"]`（`title`/`width_px`/`height_px` 存于 `/schema` 条目的 `meta`；AST 本身维持标准 KDoc V1 节点结构，兼容 `.dfpkg` 往返）；
+  - `mygo://drawing/<drawingId>/<version>` 优先从活跃 **Node Envelope** 的 `sidecars` 解析同步对象，向后回退读取 `.vault/cache/drawings/` 中的历史只读缓存；
   - 提供一键「**另存为独立画板节点**」操作。
 
 ### 5.2 自研画板插件（`doc_type: "drawing"`）
@@ -259,13 +286,13 @@ export interface DocumentPluginInstance {
 - 集成 `/Users/xiaogang/github/jacktea/drawing-board` 的 `@drawing-board/designer`（`<drawing-board-designer>` Web Component，基于 `@antv/x6`，持久化格式为 `ViewSchema v1` JSON）。
 - **双栖复用**：目录树独立 **Drawing** 节点与 KDoc **Embedded Drawing** 共用同一份打包组件与 Go 侧校验/抽取逻辑。
 - **Go 侧校验与全文抽取**：直接复用已依赖的 `DocFabric/pkg/transfer/drawing.go` 中的 `ValidateDrawingSchema`、`ValidateDrawingSVG`、`ExtractSVGDimensions` 与 `ExtractDrawingText`（纯 Go，零额外依赖）。
-- **保存闭环**：编辑变更经防抖/关闭提交调用 `prepareViewSchema()`、`toSvg({ preserveDimensions: true })` 与 `svgToPngBlob()`，写入 `assets/` 后更新信封 `blob.asset_id`、`preview_svg_asset_id`、`preview_png_asset_id`、`width_px` / `height_px` 与 `content_hash`，触发同步与全文重建索引。
+- **保存闭环**：编辑变更经防抖/关闭提交调用 `prepareViewSchema()`、`toSvg({ preserveDimensions: true })` 与 `svgToPngBlob()`，写入 `objects/` 后更新信封 `payload`、`sidecars["preview_svg"]`、`sidecars["preview_png"]`、`meta["width_px"]` / `meta["height_px"]` 与 `content_hash`，触发同步与全文重建索引。
 
 ### 5.3 原生 Markdown 插件（`doc_type: "markdown"`）
 
 - 遵循 [ADR-0004](./adr/0004-dual-track-kdoc-and-native-markdown.md)，采用 **CodeMirror 6** 构建「**源码优先 + 分屏实时预览 + 纯阅读态**」三态切换编辑器。
 - 字节级保留用户原始 `.md` 内容（不擅自重排缩进、Frontmatter 或空行）。
-- 接入 Gota 的 `[[` 双链补全（写入 `kdoc://doc/<node_id>` 标准链接或可解析双链语法）与图片粘贴/拖入自动上传存 `assets/`（插入 `kdoc://asset/<sha256>`，预览态通过 `mygo://asset/<sha256>` 渲染）。
+- 接入 Gota 的 `[[` 双链补全（写入 `kdoc://doc/<node_id>` 标准链接或可解析双链语法）与图片粘贴/拖入自动上传存 `objects/`（插入 `kdoc://asset/<sha256>`，预览态通过 `mygo://asset/<sha256>` 渲染）。
 - 冲突时呈现文本 Diff 合并视图。
 
 ### 5.4 自研 PDF 阅读与批注插件（`doc_type: "file"`, `mime_type: "application/pdf"`）
@@ -275,15 +302,15 @@ export interface DocumentPluginInstance {
   - 开启：阅读、高亮/下划线/删除线/绘制/图形/文字批注、评论线程、大纲、缩略图、文档信息、缩放/旋转、暗色/亮色主题、中文本地化（`zh-CN`）；
   - 关闭：`pageEditing: false`（删页/重排）、`watermarks: false`（水印）、`dragAndDrop: false`（交由 Gota 统一接管文件拖放）、禁用内置 `localStorage` 自动读写；**首期不加载 `pdf_tools_bg.wasm`**。
 - **离线资源加载**：通过 `setPdfJsResources(...)` 将 `workerSrc`（`pdf.worker.min.mjs`）、`cMapUrl`（含中文 `Adobe-GB1-UCS2.bcmap`）与 `standardFontDataUrl` 指向 `mygo://localhost/...` 本地静态资源，PDF 本体通过 `mygo://asset/<sha256>` 流式加载（支持 Range）。
-- **批注 Sidecar 同步**：监听批注/评论变更事件，防抖调用 `viewer.exportData()` 产出 `PdfData` JSON 存入 `assets/` 并更新节点信封 `annotations_asset_id`（不改写原 PDF 二进制）；打开 PDF 时若存在 `annotations_asset_id` 则下载后调用 `viewer.importData(data)` 恢复。
+- **批注 Sidecar 同步**：监听批注/评论变更事件，防抖调用 `viewer.exportData()` 产出 `PdfData` JSON 存入 `objects/` 并更新节点信封 `sidecars["annotations"]`（不改写原 PDF 二进制）；打开 PDF 时若存在 `sidecars["annotations"]` 则下载后调用 `viewer.importData(data)` 恢复。
 - **跳转定位**：支持通过 `viewer.setPage(n)` 响应全文检索命中与双链锚点 `#page_N`。
 - **离屏中文全文抽取**：复用 `cmd/gota/main.go` 既有的隐藏离屏 WebView 基础设施，调用 `createHeadlessViewer()` + `getDocumentModel()`（配合相同 `setPdfJsResources` 配置）按页抽取确定性中文文本回传 Go 侧写入 `fts_blocks`（`page_1`..`page_N`）；纯扫描图片型 PDF 首期不做 OCR，仅索引标题/标签并提示无文本层。
 
 ### 5.5 通用文件收纳与外部编辑回写（`doc_type: "file"`，含 DOCX / PPTX）
 
-- **默认收纳规则**：拖入或「添加文件」时，默认按原格式创建一等 **Node** 并完整存入 `assets/`（`.md` 创建 `markdown` 节点，`.drawing.json` 校验后创建 `drawing` 节点，`.pdf` / `.docx` / `.pptx` / 其他文件创建 `file` 节点）；菜单中同时保留显式的「**导入并转为 KDoc**（`.md` / `.docx` / `.dfpkg`）」能力。
+- **默认收纳规则**：拖入或「添加文件」时，默认按原格式创建一等 **Node** 并完整存入 `objects/`（`.md` 创建 `markdown` 节点，`.drawing.json` 校验后创建 `drawing` 节点，`.pdf` / `.docx` / `.pptx` / 其他文件创建 `file` 节点）；菜单中同时保留显式的「**导入并转为 KDoc**（`.md` / `.docx` / `.dfpkg`）」能力。
 - **DOCX / PPTX 首期策略**：内置高保真预览**暂缓**（见 §4.4）；提供清晰的卡片视图（文件元信息、大小、已提取文本摘要、操作按钮）：
-  - **用系统默认应用打开（External Edit Copy 闭环）**：将 **Asset** 拷出至 `.vault/cache/ext-edit/<node_id>/<filename>` 并调用跨平台系统打开命令（`internal/platform/openurl.go` 扩展支持本地文件路径）；使用 `fsnotify` 监听该临时副本——检测到外部保存且 SHA-256 变化时，提示用户一键「同步回写至知识库」（存入新 **Asset**、更新 `blob.asset_id`、递增 **Revision**、触发 WebDAV 同步与重新索引）；
+  - **用系统默认应用打开（External Edit Copy 闭环）**：将 **Object** 拷出至 `.vault/cache/ext-edit/<node_id>/<filename>` 并调用跨平台系统打开命令（`internal/platform/openurl.go` 扩展支持本地文件路径）；使用 `fsnotify` 监听该临时副本——检测到外部保存且 SHA-256 变化时，提示用户一键「同步回写至知识库」（存入新 **Object**、更新 `payload.object_id`、递增 **Revision**、触发 WebDAV 同步与重新索引）；
   - **手动替换原文件 / 导出原文件 / 一键转为 KDoc**。
 - **纯 Go 文本抽取**：
   - DOCX：复用 `DocFabric/pkg/transfer/docx` 纯 Go 解析器按章节段落抽取文本；
@@ -295,7 +322,7 @@ export interface DocumentPluginInstance {
 
 ### 6.1 `doc_blocks` / `fts_blocks` 分片入库规范
 
-复用 `internal/vault/sqlite.go` 现有 `doc_blocks` 与 `fts_blocks` 表（零破坏性表结构迁移，仅按需扩展 `indexed_docs` 列 `doc_type`、`mime_type`、`asset_ready`）：
+复用 `internal/vault/sqlite.go` 现有 `doc_blocks` 与 `fts_blocks` 表（`indexed_docs` 含 `doc_type`、`mime_type`、`object_ready`、`extraction_object_id`，对象索引表为 `objects` / `remote_objects` / `object_refs`）：
 
 | Document Type | 分片策略（`block_id` 格式） | 文本抽取实现 |
 | :--- | :--- | :--- |
@@ -315,7 +342,7 @@ export interface DocumentPluginInstance {
 
 | 工具 | 扩展行为 |
 | :--- | :--- |
-| `vault_list_tree` | 返回项新增 `doc_type`、`mime_type`、`byte_size`、`asset_ready`。 |
+| `vault_list_tree` | 返回项新增 `doc_type`、`mime_type`、`byte_size`、`object_ready`（含 `payload`/`sidecars`/`meta`）。 |
 | `vault_search` | 返回项新增 `doc_type`、`mime_type` 与精准分片锚点（`page_N`、`slide_N`、`sec_N`、`pdf_comment_<id>`、`drawing_text`）。 |
 | `doc_read` | 自动按 `doc_type` 分派：`kdoc` 保持原逻辑；`markdown` 返回原始文本或按章节切片；`drawing` 返回提取文本及可选 `view_schema_json`；`file`（PDF/DOCX/PPTX）返回已入库的分片纯文本，支持 `block_ids` / `page_range` 局部读取（PDF 可附批注评论）。 |
 | `doc_create` | 新增可选 `doc_type`（默认 `kdoc`，支持 `markdown`）；通用二进制导入走 `doc_import`。 |
@@ -353,7 +380,7 @@ export interface DocumentPluginInstance {
 
 1. **`@drawing-board/designer` DedicatedWorker 兼容性**：验证其 5 个布局 DedicatedWorker 在 macOS WKWebView `mygo://localhost/assets/*-worker-*.js` 协议下的加载、MIME 类型与同源策略表现。
 2. **`@jacktea/pdf-viewer-component` 离线资源与 Shadow DOM 快捷键**：验证 `setPdfJsResources` 指向 `mygo://localhost/...` 离线 Worker / 中文 CMap（`Adobe-GB1-UCS2.bcmap`）/ 标准字体，以及 `mygo://asset/<sha256>` Range 请求渲染大 PDF、离屏 `createHeadlessViewer().getDocumentModel()` 中文抽取准确性与 Shadow DOM 快捷键透传。
-3. **大文件流式 I/O 与 `BlobCipher` 演进**：验证数百 MB 文件通过流式写入 `assets/`、WebDAV 流式上传/下载与 `Lazy Asset Fetch` 的内存占用峰值，并设计未来分块流式 `BlobCipher` 接口兼容点。
+3. **大文件流式 I/O 与 `BlobCipher` 演进**：验证数百 MB 文件通过流式写入 `objects/`、WebDAV 流式上传/下载与 `Lazy Object Fetch` 的内存占用峰值，并设计未来分块流式 `BlobCipher` 接口兼容点。
 
 ### 8.2 4 阶段演进路线
 
