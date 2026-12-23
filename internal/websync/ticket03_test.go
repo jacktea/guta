@@ -431,3 +431,79 @@ func TestRemoteDeleteUsesNodesDirAndObjectsListing(t *testing.T) {
 		t.Fatalf("DeleteRemoteObjectPaths did not delete %s", objects[0].Path)
 	}
 }
+
+func TestStageConflictFetchesMissingInlineObjectWhenPayloadAlreadyLocal(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, nil)
+
+	doc, err := f.vault.CreateNode(ctx, vault.CreateNodeInput{
+		Kind:    vault.NodeKindDocument,
+		DocType: vault.DocTypeMarkdown,
+		Title:   "Conflict MD",
+		Payload: func() *vault.ObjectRef {
+			rec, serr := f.vault.StoreBlobObject(ctx, "note.md", "text/markdown", []byte("# base\n"))
+			if serr != nil {
+				t.Fatalf("StoreBlobObject base: %v", serr)
+			}
+			return &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "note.md", MimeType: "text/markdown", ByteSize: rec.ByteSize}
+		}(),
+	})
+	if err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+	if res := f.sync(t, websync.TriggerManual); res.Pushed != 1 {
+		t.Fatalf("initial push = %+v", res)
+	}
+
+	vB, engB := openPeerEngine(t, f.vault, f.server.URL())
+	if resB, err := engB.Sync(ctx, websync.TriggerManual); err != nil || resB.Pulled != 1 {
+		t.Fatalf("peer pull = %+v err=%v", resB, err)
+	}
+
+	// Peer adds an image referenced inline by the updated markdown payload.
+	imgData := pngBytes(t, 200, 100, 50)
+	imgRec, err := vB.StoreObject(ctx, "conflict-inline.png", "image/png", imgData)
+	if err != nil {
+		t.Fatalf("peer StoreObject: %v", err)
+	}
+	remoteMD := []byte("# remote\n\n![pic](kdoc://asset/" + imgRec.SHA256 + ")\n")
+	remoteMDRec, err := vB.StoreBlobObject(ctx, "note.md", "text/markdown", remoteMD)
+	if err != nil {
+		t.Fatalf("peer StoreBlobObject(md): %v", err)
+	}
+	if _, err := vB.UpdateObjectDocument(ctx, doc.ID, vault.ObjectDocumentUpdate{
+		Payload: &vault.ObjectRef{ObjectID: remoteMDRec.SHA256, Filename: "note.md", MimeType: "text/markdown", ByteSize: remoteMDRec.ByteSize},
+	}); err != nil {
+		t.Fatalf("peer UpdateObjectDocument: %v", err)
+	}
+	if _, err := engB.Sync(ctx, websync.TriggerManual); err != nil {
+		t.Fatalf("peer push: %v", err)
+	}
+
+	// Local diverges, AND pre-caches ONLY the remote markdown payload object
+	// locally while leaving the inline-referenced image missing.
+	localMDRec, err := f.vault.StoreBlobObject(ctx, "note.md", "text/markdown", []byte("# local\n"))
+	if err != nil {
+		t.Fatalf("local StoreBlobObject(md): %v", err)
+	}
+	if _, err := f.vault.UpdateObjectDocument(ctx, doc.ID, vault.ObjectDocumentUpdate{
+		Payload: &vault.ObjectRef{ObjectID: localMDRec.SHA256, Filename: "note.md", MimeType: "text/markdown", ByteSize: localMDRec.ByteSize},
+	}); err != nil {
+		t.Fatalf("local UpdateObjectDocument: %v", err)
+	}
+	if _, err := f.vault.StoreBlobObject(ctx, "note.md", "text/markdown", remoteMD); err != nil {
+		t.Fatalf("pre-cache remote md payload: %v", err)
+	}
+	if !f.vault.HasLocalObject(ctx, remoteMDRec.SHA256) || f.vault.HasLocalObject(ctx, imgRec.SHA256) {
+		t.Fatalf("precondition failed: payload local=%v, img local=%v",
+			f.vault.HasLocalObject(ctx, remoteMDRec.SHA256), f.vault.HasLocalObject(ctx, imgRec.SHA256))
+	}
+
+	res := f.sync(t, websync.TriggerManual)
+	if res.Conflicts != 1 {
+		t.Fatalf("sync = %+v, want 1 conflict", res)
+	}
+	if !f.vault.HasLocalObject(ctx, imgRec.SHA256) {
+		t.Fatalf("stage() did not fetch missing inline object %s when remote payload was already local", imgRec.SHA256)
+	}
+}

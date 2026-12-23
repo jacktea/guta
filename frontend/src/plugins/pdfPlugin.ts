@@ -956,7 +956,7 @@ async function mountPdfPlugin(
       if (!viewer) throw new Error("PDF viewer unavailable");
       const objectId = loadPayload.object_id ?? loadPayload.payload?.object_id;
       const assetUrl =
-        loadPayload.blob_url ||
+        loadPayload.object_url ||
         (objectId ? host.resolveAssetUrl(objectId) : "");
       if (!assetUrl) throw new Error("PDF 原文件 Object URL 缺失");
       await viewer.loadDocument(assetUrl);

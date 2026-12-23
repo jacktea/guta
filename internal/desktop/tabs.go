@@ -1591,39 +1591,39 @@ func (st *ShellState) OnWindowBlur(ctx context.Context) (FlushResult, error) {
 
 // GetActiveDocument returns the active tab's persisted document payload for the
 // frontend startup/sync path.
-func (st *ShellState) GetActiveDocument(ctx context.Context) (ActiveDocument, error) {
+func (st *ShellState) GetActiveDocument(ctx context.Context) (ActiveNodePayload, error) {
 	if st == nil || st.app == nil {
-		return ActiveDocument{}, errors.New("desktop: missing shell state")
+		return ActiveNodePayload{}, errors.New("desktop: missing shell state")
 	}
 	st.tabMu.Lock()
 	tab := st.activeTabCopyLocked()
 	st.tabMu.Unlock()
 	if tab == nil {
-		return ActiveDocument{}, nil
+		return ActiveNodePayload{}, nil
 	}
 	doc, err := st.buildActiveDocument(ctx, tab)
 	if err != nil {
 		st.setStatusError(err)
-		return ActiveDocument{}, err
+		return ActiveNodePayload{}, err
 	}
 	st.publishTabs()
 	return doc, nil
 }
 
-func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (ActiveDocument, error) {
+func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (ActiveNodePayload, error) {
 	v := st.app.ActiveVault()
 	if v == nil {
-		return ActiveDocument{}, app.ErrNoActiveVault
+		return ActiveNodePayload{}, app.ErrNoActiveVault
 	}
 	node, err := v.GetNode(ctx, tab.DocID)
 	if err != nil {
-		return ActiveDocument{}, err
+		return ActiveNodePayload{}, err
 	}
 	if node.IsDeleted() {
-		return ActiveDocument{}, vault.ErrNodeDeleted
+		return ActiveNodePayload{}, vault.ErrNodeDeleted
 	}
 	if node.Kind != vault.NodeKindDocument {
-		return ActiveDocument{}, vault.ErrNotDocument
+		return ActiveNodePayload{}, vault.ErrNotDocument
 	}
 	focusTitle := false
 	meta := tabMetaForNode(v, node)
@@ -1685,7 +1685,7 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 			schemaJSON = string(data)
 		}
 	}
-	return ActiveDocument{
+	return ActiveNodePayload{
 		HasDocument:      true,
 		TabID:            tab.ID,
 		DocID:            tab.DocID,
@@ -1694,7 +1694,7 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 		MimeType:         meta.MimeType,
 		Filename:         meta.Filename,
 		ObjectID:         objectID,
-		BlobURL:          blobURL,
+		ObjectURL:        blobURL,
 		ObjectReady:      meta.ObjectReady,
 		Payload:          cloneObjectRef(node.Payload),
 		Sidecars:         vault.CloneSidecars(node.Sidecars),

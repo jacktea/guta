@@ -3,7 +3,7 @@ import type { PluginHostContext } from "./types.ts";
 
 export interface LazyAssetFetchStatus {
   node_id?: string;
-  asset_id?: string;
+  object_id?: string;
   state?: string;
   object_ready?: boolean;
   bytes_downloaded?: number;

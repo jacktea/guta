@@ -379,7 +379,7 @@ func (st *ShellState) HotRefreshRemoteNode(ctx context.Context, node *vault.Node
 				schemaJSON = string(data)
 			}
 		}
-		doc := ActiveDocument{
+		doc := ActiveNodePayload{
 			HasDocument:  true,
 			TabID:        activeTab.ID,
 			DocID:        node.ID,
@@ -408,7 +408,7 @@ func (st *ShellState) HotRefreshRemoteNode(ctx context.Context, node *vault.Node
 			},
 		}
 		if node.Payload != nil && node.Payload.ObjectID != "" {
-			doc.BlobURL = "mygo://asset/" + node.Payload.ObjectID
+			doc.ObjectURL = "mygo://asset/" + node.Payload.ObjectID
 		}
 		if err := rt.ApplyDocument(ctx, doc); err != nil {
 			return err

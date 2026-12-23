@@ -90,13 +90,13 @@ func TestNativeShellRoutesDedicatedPluginsToReusedWebView(t *testing.T) {
 		{
 			id: mdNode.ID, docType: "markdown",
 			wantPayload: func(doc desktop.ActiveNodePayload) bool {
-				return strings.Contains(doc.MarkdownText, "uniqueRouting") && doc.BlobURL == "mygo://asset/"+mdNode.Payload.ObjectID
+				return strings.Contains(doc.MarkdownText, "uniqueRouting") && doc.ObjectURL == "mygo://asset/"+mdNode.Payload.ObjectID
 			},
 		},
 		{
 			id: drawNode.ID, docType: "drawing",
 			wantPayload: func(doc desktop.ActiveNodePayload) bool {
-				return doc.Sidecars[vault.SidecarPreviewSVG].ObjectID != "" && doc.Sidecars[vault.SidecarPreviewPNG].ObjectID != "" && doc.BlobURL != "" &&
+				return doc.Sidecars[vault.SidecarPreviewSVG].ObjectID != "" && doc.Sidecars[vault.SidecarPreviewPNG].ObjectID != "" && doc.ObjectURL != "" &&
 					doc.MimeType == vault.DrawingMimeType
 			},
 		},
@@ -104,7 +104,7 @@ func TestNativeShellRoutesDedicatedPluginsToReusedWebView(t *testing.T) {
 			id: pdfNode.ID, docType: "file",
 			wantPayload: func(doc desktop.ActiveNodePayload) bool {
 				return doc.MimeType == "application/pdf" && doc.Filename == "paper.pdf" &&
-					doc.BlobURL == "mygo://asset/"+pdfRec.SHA256 && doc.ObjectReady
+					doc.ObjectURL == "mygo://asset/"+pdfRec.SHA256 && doc.ObjectReady
 			},
 		},
 		{

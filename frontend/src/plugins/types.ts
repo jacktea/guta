@@ -51,7 +51,7 @@ export interface ActiveNodePayload extends HostDocumentPayload {
   mime_type?: string;
   filename?: string;
   object_id?: string;
-  blob_url?: string;
+  object_url?: string;
   object_ready?: boolean;
   payload?: ObjectRef | null;
   sidecars?: Record<string, ObjectRef>;

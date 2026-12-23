@@ -283,9 +283,9 @@ func (v *Vault) scanNodeInlineRefsLocked(n *Node, prefix string, scan *ObjectRef
 func (v *Vault) collectObjectIDsFromJSON(value any, out map[string]bool) {
 	switch t := value.(type) {
 	case map[string]any:
-		if schema, _ := t["schema"].(string); schema == "kdoc" {
+		if schema, _ := t["schema"].(string); schema != "" && v.docTypeHasInlineObjectRefs(DocType(schema)) {
 			if raw, err := json.Marshal(t); err == nil {
-				if ids, ok, serr := v.scanInlineObjectIDs(DocTypeKDoc, raw); ok && serr == nil {
+				if ids, ok, serr := v.scanInlineObjectIDs(DocType(schema), raw); ok && serr == nil {
 					for _, id := range ids {
 						if sha, nerr := NormalizeObjectSHA256(id); nerr == nil {
 							out[sha] = true

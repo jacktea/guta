@@ -11,9 +11,9 @@ import (
 	"github.com/jacktea/gota/internal/app"
 )
 
-// CleanupUnreferencedAssets runs manual safe object GC through the app facade
+// CleanupUnreferencedObjects runs manual safe object GC through the app facade
 // and updates native UI report/status signals.
-func (st *ShellState) CleanupUnreferencedAssets(ctx context.Context, opts ...app.ObjectGCOptions) (app.ObjectGCResult, error) {
+func (st *ShellState) CleanupUnreferencedObjects(ctx context.Context, opts ...app.ObjectGCOptions) (app.ObjectGCResult, error) {
 	if st == nil || st.app == nil {
 		return app.ObjectGCResult{}, errors.New("desktop: missing shell state")
 	}
@@ -22,13 +22,13 @@ func (st *ShellState) CleanupUnreferencedAssets(ctx context.Context, opts ...app
 		st.setStatusError(err)
 		return res, err
 	}
-	report := formatAssetGCReport(res)
+	report := formatObjectGCReport(res)
 	st.publish(func() { st.AssetGCReport.Set(report) })
 	st.setStatus(fmt.Sprintf("Unreferenced object cleanup: removed %d, kept %d, skipped %d", res.Removed, res.Kept, res.Skipped))
 	return res, nil
 }
 
-func formatAssetGCReport(res app.ObjectGCResult) string {
+func formatObjectGCReport(res app.ObjectGCResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "removed=%d (local=%d, remote=%d) kept=%d skipped=%d", res.Removed, res.RemovedLocal, res.RemovedRemote, res.Kept, res.Skipped)
 	if len(res.RemovedIDs) > 0 {
@@ -46,20 +46,20 @@ func formatAssetGCReport(res app.ObjectGCResult) string {
 	return b.String()
 }
 
-// SetAssetGCSafetyDays updates the active vault's asset GC safety window (days).
-func (st *ShellState) SetAssetGCSafetyDays(_ context.Context, days int) error {
+// SetObjectGCSafetyDays updates the active vault's object GC safety window (days).
+func (st *ShellState) SetObjectGCSafetyDays(_ context.Context, days int) error {
 	if st == nil || st.app == nil {
 		return errors.New("desktop: missing shell state")
 	}
 	if days < 0 {
-		return errors.New("desktop: asset GC safety days must be >= 0")
+		return errors.New("desktop: object GC safety days must be >= 0")
 	}
 	if err := st.app.SetObjectGCSafetyWindow(time.Duration(days) * 24 * time.Hour); err != nil {
 		st.setStatusError(err)
 		return err
 	}
 	st.publish(func() { st.AssetGCSafetyDaysInput.Set(strconv.Itoa(days)) })
-	st.setStatus(fmt.Sprintf("Asset GC safety window set to %d day(s)", days))
+	st.setStatus(fmt.Sprintf("Object GC safety window set to %d day(s)", days))
 	return nil
 }
 
@@ -68,18 +68,18 @@ func (st *ShellState) SaveAssetGCSafetyDaysFromUI() {
 	raw := strings.TrimSpace(st.AssetGCSafetyDaysInput.Peek())
 	days, err := strconv.Atoi(raw)
 	if err != nil || days < 0 {
-		st.setStatus("Invalid asset GC safety days: " + raw)
+		st.setStatus("Invalid object GC safety days: " + raw)
 		return
 	}
-	if err := st.SetAssetGCSafetyDays(context.Background(), days); err != nil {
+	if err := st.SetObjectGCSafetyDays(context.Background(), days); err != nil {
 		return
 	}
 }
 
-// CleanupAssetsFromUI triggers manual asset GC from the native UI.
+// CleanupAssetsFromUI triggers manual object GC from the native UI.
 func (st *ShellState) CleanupAssetsFromUI() {
 	go func() {
-		_, _ = st.CleanupUnreferencedAssets(context.Background())
+		_, _ = st.CleanupUnreferencedObjects(context.Background())
 	}()
 }
 

@@ -553,9 +553,9 @@ async function mountDrawingPlugin(
         // Fall through to optional blob fetch / empty schema.
       }
     }
-    if (next.blob_url) {
+    if (next.object_url) {
       try {
-        const resp = await fetch(next.blob_url);
+        const resp = await fetch(next.object_url);
         if (resp.ok) {
           const parsed = parseDrawingSchemaJson(await resp.text());
           if (parsed) return parsed;

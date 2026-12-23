@@ -52,7 +52,7 @@ export interface HostDocumentPayload {
   mime_type?: string;
   filename?: string;
   object_id?: string;
-  blob_url?: string;
+  object_url?: string;
   object_ready?: boolean;
   payload?: HostObjectRef | null;
   sidecars?: Record<string, HostObjectRef>;
@@ -590,7 +590,7 @@ export type MygoCall = <T = unknown>(
 ) => Promise<T>;
 
 export interface BridgeUploadResult {
-  asset_id: string;
+  object_id: string;
   sha256: string;
   media_type?: string;
   extension?: string;
@@ -598,6 +598,7 @@ export interface BridgeUploadResult {
   deduped?: boolean;
 }
 
+/** External boundary: DocFabric editor resource adapter expects camelCase assetId. */
 export interface UploadedAsset {
   assetId: string;
   mediaType?: string;
@@ -694,11 +695,11 @@ export async function uploadAssetViaBridge(
     media_type: file.type ?? "",
     data_base64: dataBase64,
   });
-  if (!result || typeof result.asset_id !== "string") {
-    throw new Error("HostBridge.UploadAsset did not return an assetId");
+  if (!result || typeof result.object_id !== "string") {
+    throw new Error("HostBridge.UploadAsset did not return an object_id");
   }
   return {
-    assetId: result.asset_id,
+    assetId: result.object_id,
     mediaType: result.media_type,
   };
 }

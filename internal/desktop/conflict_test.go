@@ -380,19 +380,19 @@ func TestDesktopHostBridgeAssetGCTrashPurgeAndSettings(t *testing.T) {
 	if _, err := bridge.ConfigureWebDAV(ctx, desktop.WebDAVConfigRequest{RemoteURL: srv.URL(), Username: "u", Password: "p"}); err != nil {
 		t.Fatalf("ConfigureWebDAV: %v", err)
 	}
-	// Asset GC via HostBridge: unreferenced asset removed locally and remotely.
-	if err := bridge.SetAssetGCSafetyDays(ctx, 0); err != nil {
-		t.Fatalf("SetAssetGCSafetyDays: %v", err)
+	// Object GC via HostBridge: unreferenced object removed locally and remotely.
+	if err := bridge.SetObjectGCSafetyDays(ctx, 0); err != nil {
+		t.Fatalf("SetObjectGCSafetyDays: %v", err)
 	}
-	if got := bridge.GetAssetGCSafetyDays(ctx); got != 0 {
-		t.Fatalf("GetAssetGCSafetyDays = %d, want 0", got)
+	if got := bridge.GetObjectGCSafetyDays(ctx); got != 0 {
+		t.Fatalf("GetObjectGCSafetyDays = %d, want 0", got)
 	}
 	sha, data := storeDesktopPng(t, state.App(), 33)
 	rel := "objects/" + sha[:2] + "/" + sha + ".png"
 	srv.SetFile(rel, data)
-	result, err := bridge.CleanupUnreferencedAssets(ctx)
+	result, err := bridge.CleanupUnreferencedObjects(ctx)
 	if err != nil || result.Removed != 1 || result.RemovedRemote != 1 || result.RemovedLocal != 1 {
-		t.Fatalf("CleanupUnreferencedAssets = %+v err=%v", result, err)
+		t.Fatalf("CleanupUnreferencedObjects = %+v err=%v", result, err)
 	}
 	if srv.Exists(rel) {
 		t.Fatalf("remote asset still exists after GC")

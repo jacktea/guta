@@ -36,29 +36,35 @@ func Adapter() vault.DocTypeAdapter {
 	}
 }
 
-// Validate validates a decoded KDoc JSON object against the formal KDoc V1 schema.
-func Validate(doc map[string]any) error {
+func normalizeAndValidate(doc map[string]any) (map[string]any, error) {
 	normalized, err := vault.NormalizeKDoc(doc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if normalized == nil {
-		return &vault.ValidationError{
+		return nil, &vault.ValidationError{
 			Issues: []vault.ValidationIssue{{Path: "", Code: "schema", Message: "must be object"}},
 		}
 	}
 	verdict, issues := kdoc.NewFormal().Validate(normalized)
 	if verdict != kdoc.VerdictValid {
-		return &vault.ValidationError{Issues: convertIssues(issues)}
+		return nil, &vault.ValidationError{Issues: convertIssues(issues)}
 	}
-	return nil
+	return normalized, nil
+}
+
+// Validate validates a decoded KDoc JSON object against the formal KDoc V1 schema.
+func Validate(doc map[string]any) error {
+	_, err := normalizeAndValidate(doc)
+	return err
 }
 
 // CanonicalizeAndValidate parses raw JSON bytes as a KDoc document object,
-// validates it against the formal KDoc V1 schema, and returns canonical JSON.
+// validates it against the formal KDoc V1 schema, and returns canonical JSON
+// while preserving integer literal precision via json.Number.
 func CanonicalizeAndValidate(raw []byte) ([]byte, error) {
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	doc, err := vault.DecodeJSONObjectUseNumber(raw)
+	if err != nil {
 		return nil, fmt.Errorf("%w: %v", vault.ErrInvalidDocument, err)
 	}
 	if doc == nil {
@@ -66,15 +72,10 @@ func CanonicalizeAndValidate(raw []byte) ([]byte, error) {
 			Issues: []vault.ValidationIssue{{Path: "", Code: "schema", Message: "must be object"}},
 		}
 	}
-	normalized, err := vault.NormalizeKDoc(doc)
-	if err != nil {
+	if _, err := normalizeAndValidate(doc); err != nil {
 		return nil, err
 	}
-	verdict, issues := kdoc.NewFormal().Validate(normalized)
-	if verdict != kdoc.VerdictValid {
-		return nil, &vault.ValidationError{Issues: convertIssues(issues)}
-	}
-	return vault.CanonicalJSON(normalized)
+	return vault.CanonicalJSON(doc)
 }
 
 // ScanInlineObjectIDs extracts all canonical lowercase 64-hex SHA-256 object

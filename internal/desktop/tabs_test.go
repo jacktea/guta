@@ -21,7 +21,7 @@ import (
 type fakeEditorRuntime struct {
 	mu       sync.Mutex
 	buf      desktop.EditorBuffer
-	current  desktop.ActiveDocument
+	current  desktop.ActiveNodePayload
 	probeErr error
 	applyErr error
 	ackErr   error
@@ -36,7 +36,7 @@ func (f *fakeEditorRuntime) Probe(_ context.Context) (desktop.EditorBuffer, erro
 	return f.buf, nil
 }
 
-func (f *fakeEditorRuntime) ApplyDocument(_ context.Context, doc desktop.ActiveDocument) error {
+func (f *fakeEditorRuntime) ApplyDocument(_ context.Context, doc desktop.ActiveNodePayload) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.applyErr != nil {
@@ -77,7 +77,7 @@ func (f *fakeEditorRuntime) Clear(_ context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.buf = desktop.EditorBuffer{}
-	f.current = desktop.ActiveDocument{}
+	f.current = desktop.ActiveNodePayload{}
 	return nil
 }
 
@@ -101,7 +101,7 @@ func (f *fakeEditorRuntime) buffer() desktop.EditorBuffer {
 
 // activeDocument returns the current observable editor document/view state
 // (content, rev, view mode, replace options) without exposing spy call history.
-func (f *fakeEditorRuntime) activeDocument() desktop.ActiveDocument {
+func (f *fakeEditorRuntime) activeDocument() desktop.ActiveNodePayload {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.current
@@ -560,11 +560,11 @@ func TestHostBridgeAssetUploadDedupeAndValidation(t *testing.T) {
 		t.Fatalf("UploadAsset first: %v", err)
 	}
 	wantSHA := vault.SumSHA256Hex(pngData)
-	if first.AssetID != wantSHA || first.SHA256 != wantSHA || first.Extension != "png" || first.MediaType != "image/png" || first.Deduped {
+	if first.ObjectID != wantSHA || first.SHA256 != wantSHA || first.Extension != "png" || first.MediaType != "image/png" || first.Deduped {
 		t.Fatalf("first upload = %+v, want sha=%s png non-deduped", first, wantSHA)
 	}
-	if len(first.AssetID) != 64 || first.AssetID != wantSHA {
-		t.Fatalf("assetId must be pure sha256, got %q", first.AssetID)
+	if len(first.ObjectID) != 64 || first.ObjectID != wantSHA {
+		t.Fatalf("objectId must be pure sha256, got %q", first.ObjectID)
 	}
 
 	second, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{
@@ -577,7 +577,7 @@ func TestHostBridgeAssetUploadDedupeAndValidation(t *testing.T) {
 		t.Fatalf("second upload = %+v, want deduped same sha", second)
 	}
 
-	info, err := bridge.GetAssetInfo(ctx, first.AssetID)
+	info, err := bridge.GetAssetInfo(ctx, first.ObjectID)
 	if err != nil {
 		t.Fatalf("GetAssetInfo: %v", err)
 	}

@@ -76,7 +76,7 @@ func TestHostBridgeDrawingNodeCreationSchemaAndSaveValidation(t *testing.T) {
 		t.Fatalf("drawing tab = %+v", tab)
 	}
 	active, err := state.GetActiveDocument(ctx)
-	if err != nil || active.DocType != "drawing" || active.BlobURL == "" {
+	if err != nil || active.DocType != "drawing" || active.ObjectURL == "" {
 		t.Fatalf("active drawing doc = %+v err=%v", active, err)
 	}
 

@@ -413,15 +413,11 @@ func (v *Vault) StoreKDocPayload(ctx context.Context, body map[string]any) (*Obj
 	if body == nil {
 		body = EmptyDocument()
 	}
-	normalized, err := NormalizeKDoc(body)
-	if err != nil {
-		return nil, err
-	}
 	adapter, ok := v.DocTypeAdapter(DocTypeKDoc)
 	if !ok || adapter.CanonicalizeAndValidate == nil {
 		return nil, fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/gota/internal/vault/adapters/kdoc)", ErrInvalidDocument)
 	}
-	canonical, err := canonicalizeAndValidateWithAdapter(adapter, normalized)
+	canonical, err := canonicalizeAndValidateWithAdapter(adapter, body)
 	if err != nil {
 		return nil, err
 	}
@@ -466,6 +462,9 @@ func (v *Vault) ReadNodeKDoc(node *Node) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// DocFabric/pkg/kdoc and pkg/transfer expect float64 numbers when validating
+	// decoded KDoc maps, so ReadNodeKDoc keeps standard JSON decoding (while
+	// CanonicalizeAndValidate and StoreKDocPayload preserve json.Number precision).
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("%w: parse kdoc payload: %v", ErrInvalidDocument, err)

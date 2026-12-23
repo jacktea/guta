@@ -46,7 +46,7 @@ type ActiveNodePayload struct {
 	MimeType         string                     `json:"mime_type,omitempty"`
 	Filename         string                     `json:"filename,omitempty"`
 	ObjectID         string                     `json:"object_id,omitempty"`
-	BlobURL          string                     `json:"blob_url,omitempty"`
+	ObjectURL        string                     `json:"object_url,omitempty"`
 	ObjectReady      bool                       `json:"object_ready"`
 	Payload          *vault.ObjectRef           `json:"payload,omitempty"`
 	Sidecars         map[string]vault.ObjectRef `json:"sidecars,omitempty"`
@@ -70,10 +70,6 @@ type ActiveNodePayload struct {
 	ConflictMerge    *ConflictMergePayload      `json:"conflict_merge,omitempty"`
 	ProposalMerge    *ProposalMergePayload      `json:"proposal_merge,omitempty"`
 }
-
-// ActiveDocument is retained as the backward-compatible alias used by the
-// existing KDoc editor host contract and external callers.
-type ActiveDocument = ActiveNodePayload
 
 // EditorBuffer is the synchronous snapshot returned by the frontend dirty
 // buffer probe. Dirty is only cleared after Go persists and calls AckSaved.
@@ -252,7 +248,7 @@ throw new Error("gota editor host bridge is not ready");
 }
 
 // ApplyDocument replaces the editor document inside the reused editor instance.
-func (r *PageEditorRuntime) ApplyDocument(ctx context.Context, doc ActiveDocument) error {
+func (r *PageEditorRuntime) ApplyDocument(ctx context.Context, doc ActiveNodePayload) error {
 	payload, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("desktop: encode active document: %w", err)
@@ -299,7 +295,7 @@ return true;
 
 // RefreshDocument hot-refreshes the active editor document after an external
 // disk update without adding to history or emitting a save loop.
-func (r *PageEditorRuntime) RefreshDocument(ctx context.Context, doc ActiveDocument) error {
+func (r *PageEditorRuntime) RefreshDocument(ctx context.Context, doc ActiveNodePayload) error {
 	payload, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("desktop: encode refresh document: %w", err)

@@ -154,7 +154,7 @@ function markdownPayload(
     mime_type: "text/markdown",
     filename: "notes.md",
     object_id: SHA_B,
-    blob_url: `mygo://asset/${SHA_B}`,
+    object_url: `mygo://asset/${SHA_B}`,
     object_ready: true,
     view_mode: "view",
     scroll_top: 0,
