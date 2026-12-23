@@ -26,7 +26,7 @@ func TestExtractPDFPagesDecodesOffscreenWorkerResult(t *testing.T) {
 		}, nil
 	})
 	defer extractor.Close()
-	res, err := extractor.ExtractPDFPages(ctx, vault.PDFPageExtractionRequest{AssetID: validSHA})
+	res, err := extractor.ExtractPDFPages(ctx, vault.PDFPageExtractionRequest{ObjectID: validSHA})
 	if err != nil {
 		t.Fatalf("ExtractPDFPages success: %v", err)
 	}
@@ -41,13 +41,13 @@ func TestExtractPDFPagesDecodesOffscreenWorkerResult(t *testing.T) {
 		return map[string]any{"ok": false, "error": "pdf decode failed"}, nil
 	})
 	defer failing.Close()
-	if _, err := failing.ExtractPDFPages(ctx, vault.PDFPageExtractionRequest{AssetID: validSHA}); err == nil || !strings.Contains(err.Error(), "pdf decode failed") {
+	if _, err := failing.ExtractPDFPages(ctx, vault.PDFPageExtractionRequest{ObjectID: validSHA}); err == nil || !strings.Contains(err.Error(), "pdf decode failed") {
 		t.Fatalf("ok=false extraction err = %v", err)
 	}
 
 	invalid := desktop.NewOffscreenPDFTextExtractor()
 	defer invalid.Close()
-	if _, err := invalid.ExtractPDFPages(ctx, vault.PDFPageExtractionRequest{AssetID: "not-a-sha"}); err == nil || errors.Is(err, nil) {
+	if _, err := invalid.ExtractPDFPages(ctx, vault.PDFPageExtractionRequest{ObjectID: "not-a-sha"}); err == nil || errors.Is(err, nil) {
 		t.Fatalf("invalid asset id err = %v", err)
 	}
 }

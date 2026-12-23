@@ -54,7 +54,7 @@ func TestAppSyncFacadeConfigureMismatchBindSyncAndConflicts(t *testing.T) {
 	if !st.Configured || !st.Bound || st.State != "synced" || st.LastSyncAt == nil {
 		t.Fatalf("SyncStatus = %+v", st)
 	}
-	if !srv.Exists("docs/" + doc.ID + vault.NodeFileSuffix) {
+	if !srv.Exists("nodes/" + doc.ID + vault.NodeFileSuffix) {
 		t.Fatalf("remote doc missing after SyncNow")
 	}
 
@@ -62,17 +62,26 @@ func TestAppSyncFacadeConfigureMismatchBindSyncAndConflicts(t *testing.T) {
 	if _, err := state.ActiveVault().UpdateDocument(ctx, doc.ID, sampleKDoc("local facade change")); err != nil {
 		t.Fatalf("UpdateDocument local: %v", err)
 	}
-	rawRemote, _ := srv.Data("docs/" + doc.ID + vault.NodeFileSuffix)
+	rawRemote, _ := srv.Data("nodes/" + doc.ID + vault.NodeFileSuffix)
 	var rn vault.Node
 	if err := json.Unmarshal(rawRemote, &rn); err != nil {
 		t.Fatalf("parse remote: %v", err)
 	}
 	rn.Tags = []string{}
-	rn.Kdoc = sampleKDoc("remote facade change")
+	remotePayload, err := state.ActiveVault().StoreKDocPayload(ctx, sampleKDoc("remote facade change"))
+	if err != nil {
+		t.Fatalf("StoreKDocPayload remote: %v", err)
+	}
+	_, remotePayloadBytes, err := state.ActiveVault().ReadObjectBytes(ctx, remotePayload.ObjectID)
+	if err != nil {
+		t.Fatalf("ReadObjectBytes remote: %v", err)
+	}
+	srv.SetFile("objects/"+remotePayload.ObjectID[:2]+"/"+remotePayload.ObjectID+".json", remotePayloadBytes)
+	rn.Payload = remotePayload
 	rn.Rev++
-	rn.ContentHash, _ = vault.ContentHash(rn.Kdoc)
+	rn.ContentHash = vault.ObjectContentHash(remotePayload.ObjectID)
 	canonical, _ := vault.CanonicalEnvelopeJSON(&rn)
-	srv.SetFile("docs/"+doc.ID+vault.NodeFileSuffix, canonical)
+	srv.SetFile("nodes/"+doc.ID+vault.NodeFileSuffix, canonical)
 
 	res, err = state.SyncNow(ctx)
 	if err != nil || res.Conflicts != 1 {
@@ -102,7 +111,7 @@ func TestAppSyncFacadeConfigureMismatchBindSyncAndConflicts(t *testing.T) {
 	// Mismatch server blocks ConfigureWebDAV and SyncNow.
 	foreign := webtest.New()
 	t.Cleanup(foreign.Close)
-	meta := vault.Meta{VaultID: "01DIFFERENTVAULT0000000000", SchemaVersion: 1, KDocSchemaVersion: 1}
+	meta := vault.Meta{VaultID: "01DIFFERENTVAULT0000000000", SchemaVersion: vault.CurrentSchemaVersion}
 	rawMeta, _ := vault.CanonicalJSON(meta)
 	foreign.SetFile("vault.json", rawMeta)
 	if _, err := state.ConfigureWebDAV(ctx, websync.WebDAVSettings{RemoteURL: foreign.URL(), Username: "u", Password: "p"}); !errors.Is(err, websync.ErrVaultIDMismatch) {

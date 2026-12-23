@@ -21,10 +21,10 @@ const (
 	DefaultDebounceDelay = 4 * time.Second
 	// DefaultPollInterval is the 60s background pull ticker.
 	DefaultPollInterval = 60 * time.Second
-	// DefaultLazyAssetThreshold is the default Lazy Asset Fetch threshold (5 MiB).
-	// Assets at or below it hot-pull with the node; larger assets stay remote-only
-	// until opened on demand or SyncAllOffline is enabled.
-	DefaultLazyAssetThreshold int64 = 5 << 20
+	// DefaultLazyObjectThreshold is the default Lazy Object Fetch threshold (5 MiB).
+	// Non-inline objects at or below it hot-pull with the node; larger objects
+	// stay remote-only until opened on demand or SyncAllOffline is enabled.
+	DefaultLazyObjectThreshold int64 = 5 << 20
 )
 
 // Config is persisted locally under .vault/sync_config.json. It intentionally
@@ -37,9 +37,9 @@ type Config struct {
 	Bound              bool   `json:"bound,omitempty"`
 	DebounceMillis     int    `json:"debounce_millis,omitempty"`
 	PollIntervalMillis int    `json:"poll_interval_millis,omitempty"`
-	// LazyAssetThresholdBytes is the Lazy Asset Fetch hot-pull threshold in bytes
-	// (0 means use DefaultLazyAssetThreshold).
-	LazyAssetThresholdBytes int64 `json:"lazy_asset_threshold_bytes,omitempty"`
+	// LazyObjectThresholdBytes is the Lazy Object Fetch hot-pull threshold in bytes
+	// (0 means use DefaultLazyObjectThreshold).
+	LazyObjectThresholdBytes int64 `json:"lazy_object_threshold_bytes,omitempty"`
 	// SyncAllOffline mirrors the "sync all offline copies" settings toggle.
 	SyncAllOffline bool      `json:"sync_all_offline,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -176,7 +176,7 @@ func (e *Engine) Configure(ctx context.Context, in WebDAVSettings) (Config, erro
 		SecretRef:               secretRef,
 		DebounceMillis:          int(e.debounceDelay / time.Millisecond),
 		PollIntervalMillis:      int(e.pollInterval / time.Millisecond),
-		LazyAssetThresholdBytes: lazyThreshold,
+		LazyObjectThresholdBytes: lazyThreshold,
 		SyncAllOffline:          syncAllOffline,
 		UpdatedAt:               e.clock.Now().UTC(),
 	}
@@ -196,8 +196,8 @@ func (e *Engine) Configure(ctx context.Context, in WebDAVSettings) (Config, erro
 	e.config = cfg
 	e.hasConfig = true
 	e.client = nil
-	e.assetsEnsured = map[string]bool{}
-	e.remoteAssetDirs = map[string]map[string]remoteAssetEntry{}
+	e.objectsEnsured = map[string]bool{}
+	e.remoteObjectDirs = map[string]map[string]remoteObjectEntry{}
 	e.mu.Unlock()
 	e.updateStatus(func(s *Status) {
 		s.Configured = true
@@ -217,28 +217,28 @@ func (e *Engine) Config() (Config, bool) {
 	return e.config, e.hasConfig
 }
 
-// LazyAssetThreshold returns the active Lazy Asset Fetch threshold in bytes.
-func (e *Engine) LazyAssetThreshold() int64 {
+// LazyObjectThreshold returns the active Lazy Object Fetch threshold in bytes.
+func (e *Engine) LazyObjectThreshold() int64 {
 	if e == nil {
-		return DefaultLazyAssetThreshold
+		return DefaultLazyObjectThreshold
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.lazyThreshold <= 0 {
-		return DefaultLazyAssetThreshold
+		return DefaultLazyObjectThreshold
 	}
 	return e.lazyThreshold
 }
 
-// SetLazyAssetThreshold updates the Lazy Asset Fetch threshold in bytes and
+// SetLazyObjectThreshold updates the Lazy Object Fetch threshold in bytes and
 // persists it in the local sync config.
-func (e *Engine) SetLazyAssetThreshold(ctx context.Context, bytes int64) error {
+func (e *Engine) SetLazyObjectThreshold(ctx context.Context, bytes int64) error {
 	_ = ctx
 	if e == nil {
 		return errors.New("websync: nil engine")
 	}
 	if bytes <= 0 {
-		return errors.New("websync: lazy asset threshold must be positive")
+		return errors.New("websync: lazy object threshold must be positive")
 	}
 	e.mu.Lock()
 	e.lazyThreshold = bytes
@@ -246,7 +246,7 @@ func (e *Engine) SetLazyAssetThreshold(ctx context.Context, bytes int64) error {
 	if !e.hasConfig && e.vault != nil {
 		cfg.VaultID = e.vault.Meta().VaultID
 	}
-	cfg.LazyAssetThresholdBytes = bytes
+	cfg.LazyObjectThresholdBytes = bytes
 	cfg.SyncAllOffline = e.syncAllOffline
 	cfg.UpdatedAt = e.clock.Now().UTC()
 	if e.hasConfig {
@@ -270,7 +270,7 @@ func (e *Engine) SyncAllOffline() bool {
 }
 
 // SetSyncAllOffline persists the "sync all offline copies" settings toggle.
-// When enabled, the next sync pulls large assets too instead of deferring them.
+// When enabled, the next sync pulls large objects too instead of deferring them.
 func (e *Engine) SetSyncAllOffline(ctx context.Context, enabled bool) error {
 	_ = ctx
 	if e == nil {
@@ -283,7 +283,7 @@ func (e *Engine) SetSyncAllOffline(ctx context.Context, enabled bool) error {
 		cfg.VaultID = e.vault.Meta().VaultID
 	}
 	cfg.SyncAllOffline = enabled
-	cfg.LazyAssetThresholdBytes = e.lazyThreshold
+	cfg.LazyObjectThresholdBytes = e.lazyThreshold
 	cfg.UpdatedAt = e.clock.Now().UTC()
 	if e.hasConfig {
 		e.config = cfg

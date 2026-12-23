@@ -1,18 +1,33 @@
 package vault
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
-// NodeFileSuffix is the stable extension for all node envelope files.
-const NodeFileSuffix = ".kdoc.json"
+// NodeFileSuffix is the extension for all node envelope files under nodes/.
+const NodeFileSuffix = ".json"
+
+const (
+	// KDocMimeType is the canonical media type for externalized KDoc JSON objects.
+	KDocMimeType = "application/vnd.docfabric.kdoc+json"
+	// KDocPayloadFilename is the default logical filename for KDoc payloads.
+	KDocPayloadFilename = "doc.kdoc.json"
+	// KDocPayloadSchemaVersion is stored in payload.schema_version for KDoc documents.
+	KDocPayloadSchemaVersion = 1
+
+	// Well-known sidecar keys on Node.Sidecars.
+	SidecarAnnotations           = "annotations"
+	SidecarPreviewSVG            = "preview_svg"
+	SidecarPreviewPNG            = "preview_png"
+	EmbeddedDrawingSidecarPrefix = "embedded_drawing/"
+)
 
 // NodeKind distinguishes pure folders from documents in the unified tree.
 // Both kinds may act as a parent (Page-as-Folder).
@@ -24,6 +39,8 @@ const (
 )
 
 // DocType identifies the content semantics of a document node.
+// It is an open string: built-in types are kdoc, markdown, drawing, and file,
+// and the storage layer accepts any non-empty valid identifier.
 type DocType string
 
 const (
@@ -33,66 +50,190 @@ const (
 	DocTypeFile     DocType = "file"
 )
 
-// Valid reports whether d is one of the supported document types.
+var docTypePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// Valid reports whether d is a non-empty valid document type identifier.
 func (d DocType) Valid() bool {
-	switch d {
-	case DocTypeKDoc, DocTypeMarkdown, DocTypeDrawing, DocTypeFile:
-		return true
-	default:
-		return false
+	return docTypePattern.MatchString(string(d))
+}
+
+// ObjectRef describes a content-addressed object referenced by a Node's
+// payload or sidecars slot.
+type ObjectRef struct {
+	ObjectID      string         `json:"object_id"`
+	Filename      string         `json:"filename,omitempty"`
+	MimeType      string         `json:"mime_type"`
+	ByteSize      int64          `json:"byte_size"`
+	SchemaVersion int            `json:"schema_version,omitempty"`
+	Meta          map[string]any `json:"meta,omitempty"`
+}
+
+// Node is the format-agnostic envelope stored at nodes/<id>.json.
+// Folder nodes omit doc_type/payload/sidecars/meta and have ContentHash == "".
+// Document nodes store their primary body (including canonical KDoc JSON) as a
+// content-addressed object referenced by Payload, with ContentHash == "sha256:" + Payload.ObjectID.
+type Node struct {
+	ID             string               `json:"id"`
+	Kind           NodeKind             `json:"kind"`
+	DocType        DocType              `json:"doc_type,omitempty"`
+	Title          string               `json:"title"`
+	ParentID       *string              `json:"parent_id"`
+	SortOrder      int64                `json:"sort_order"`
+	Tags           []string             `json:"tags"`
+	Rev            int64                `json:"rev"`
+	CreatedAt      time.Time            `json:"created_at"`
+	UpdatedAt      time.Time            `json:"updated_at"`
+	DeletedAt      *time.Time           `json:"deleted_at"`
+	DeletedBatchID *string              `json:"deleted_batch_id"`
+	ContentHash    string               `json:"content_hash"`
+	Payload        *ObjectRef           `json:"payload,omitempty"`
+	Sidecars       map[string]ObjectRef `json:"sidecars,omitempty"`
+	Meta           map[string]any       `json:"meta,omitempty"`
+
+	objectReader  func(objectID string) ([]byte, error)
+	inlineScanner func(docType DocType, raw []byte) []string
+}
+
+// EmbeddedDrawingSidecarKey returns the canonical sidecar key
+// "embedded_drawing/<id>#<version>/<artifact>" where artifact is schema|svg|png.
+func EmbeddedDrawingSidecarKey(drawingID string, version int64, artifact string) string {
+	return fmt.Sprintf("%s%s#%d/%s", EmbeddedDrawingSidecarPrefix, drawingID, version, artifact)
+}
+
+// ParseEmbeddedDrawingSidecarKey parses keys matching
+// "embedded_drawing/<id>#<version>/<artifact>".
+func ParseEmbeddedDrawingSidecarKey(key string) (drawingID string, version int64, artifact string, ok bool) {
+	if !strings.HasPrefix(key, EmbeddedDrawingSidecarPrefix) {
+		return "", 0, "", false
+	}
+	rest := strings.TrimPrefix(key, EmbeddedDrawingSidecarPrefix)
+	idVer, art, found := strings.Cut(rest, "/")
+	if !found || idVer == "" || art == "" || strings.Contains(art, "/") {
+		return "", 0, "", false
+	}
+	if art != "schema" && art != "svg" && art != "png" {
+		return "", 0, "", false
+	}
+	id, verStr, found := strings.Cut(idVer, "#")
+	if !found || id == "" || verStr == "" {
+		return "", 0, "", false
+	}
+	ver, err := strconv.ParseInt(verStr, 10, 64)
+	if err != nil || ver < 1 {
+		return "", 0, "", false
+	}
+	return id, ver, art, true
+}
+
+// Sidecar returns the ObjectRef stored under key, if present.
+func (n *Node) Sidecar(key string) (ObjectRef, bool) {
+	if n == nil || len(n.Sidecars) == 0 {
+		return ObjectRef{}, false
+	}
+	ref, ok := n.Sidecars[key]
+	return ref, ok
+}
+
+// SidecarObjectID returns the object_id for the named sidecar, or "".
+func (n *Node) SidecarObjectID(key string) string {
+	ref, ok := n.Sidecar(key)
+	if !ok {
+		return ""
+	}
+	return ref.ObjectID
+}
+
+// SetSidecar stores ref under key, initializing the Sidecars map as needed.
+func (n *Node) SetSidecar(key string, ref ObjectRef) {
+	if n == nil {
+		return
+	}
+	if n.Sidecars == nil {
+		n.Sidecars = map[string]ObjectRef{}
+	}
+	n.Sidecars[key] = ref
+}
+
+// DeleteSidecar removes key from Sidecars, clearing the map when empty.
+func (n *Node) DeleteSidecar(key string) {
+	if n == nil || len(n.Sidecars) == 0 {
+		return
+	}
+	delete(n.Sidecars, key)
+	if len(n.Sidecars) == 0 {
+		n.Sidecars = nil
 	}
 }
 
-// NodeBlob describes the primary content-addressed payload asset for
-// non-KDoc document nodes (markdown, drawing, file).
-type NodeBlob struct {
-	AssetID  string `json:"asset_id"`
-	Filename string `json:"filename"`
-	MimeType string `json:"mime_type"`
-	ByteSize int64  `json:"byte_size"`
+// MetaInt reads a non-negative integer value from a metadata map.
+func MetaInt(meta map[string]any, key string) int {
+	if len(meta) == 0 {
+		return 0
+	}
+	switch v := meta[key].(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return int(n)
+		}
+	}
+	return 0
 }
 
-// EmbeddedDrawing records content-addressed assets for one revision of a
-// drawing embedded inside a KDoc document.
-type EmbeddedDrawing struct {
-	Title         string `json:"title,omitempty"`
-	WidthPx       int    `json:"width_px,omitempty"`
-	HeightPx      int    `json:"height_px,omitempty"`
-	SchemaAssetID string `json:"schema_asset_id,omitempty"`
-	SVGAssetID    string `json:"svg_asset_id,omitempty"`
-	PNGAssetID    string `json:"png_asset_id,omitempty"`
+// MetaString reads a string value from a metadata map.
+func MetaString(meta map[string]any, key string) string {
+	if len(meta) == 0 {
+		return ""
+	}
+	if s, ok := meta[key].(string); ok {
+		return s
+	}
+	return ""
 }
 
-// Node is the unified envelope stored at docs/<id>.kdoc.json.
-// Folder nodes have Kdoc == nil and ContentHash == "".
-// Non-KDoc document nodes have Kdoc == nil and store their primary payload in Blob.
-type Node struct {
-	ID                 string                     `json:"id"`
-	Kind               NodeKind                   `json:"kind"`
-	DocType            DocType                    `json:"doc_type,omitempty"`
-	Title              string                     `json:"title"`
-	ParentID           *string                    `json:"parent_id"`
-	SortOrder          int64                      `json:"sort_order"`
-	Tags               []string                   `json:"tags"`
-	Rev                int64                      `json:"rev"`
-	CreatedAt          time.Time                  `json:"created_at"`
-	UpdatedAt          time.Time                  `json:"updated_at"`
-	DeletedAt          *time.Time                 `json:"deleted_at"`
-	DeletedBatchID     *string                    `json:"deleted_batch_id"`
-	ContentHash        string                     `json:"content_hash"`
-	Kdoc               map[string]any             `json:"kdoc"`
-	Blob               *NodeBlob                  `json:"blob,omitempty"`
-	PreviewSVGAssetID  string                     `json:"preview_svg_asset_id,omitempty"`
-	PreviewPNGAssetID  string                     `json:"preview_png_asset_id,omitempty"`
-	WidthPx            int                        `json:"width_px,omitempty"`
-	HeightPx           int                        `json:"height_px,omitempty"`
-	AnnotationsAssetID string                     `json:"annotations_asset_id,omitempty"`
-	EmbeddedDrawings   map[string]EmbeddedDrawing `json:"embedded_drawings,omitempty"`
-
-	assetReader func(assetID string) ([]byte, error)
+// CloneMeta returns a shallow JSON-safe copy of meta (nil if input is nil).
+func CloneMeta(meta map[string]any) map[string]any {
+	if meta == nil {
+		return nil
+	}
+	raw, err := CanonicalJSON(meta)
+	if err != nil {
+		out := make(map[string]any, len(meta))
+		for k, v := range meta {
+			out[k] = v
+		}
+		return out
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		out = make(map[string]any, len(meta))
+		for k, v := range meta {
+			out[k] = v
+		}
+	}
+	return out
 }
 
-var markdownAssetRefPattern = regexp.MustCompile(`(?i)(?:kdoc|mygo)://asset/([0-9a-f]{64,})`)
+// CloneSidecars returns a deep copy of sidecars (nil if input is empty).
+func CloneSidecars(src map[string]ObjectRef) map[string]ObjectRef {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]ObjectRef, len(src))
+	for k, ref := range src {
+		cp := ref
+		cp.Meta = CloneMeta(ref.Meta)
+		out[k] = cp
+	}
+	return out
+}
+
+var markdownObjectRefPattern = regexp.MustCompile(`(?i)(?:kdoc|mygo)://asset/([0-9a-f]{64,})`)
 
 func isRFC3986SchemeChar(b byte) bool {
 	return (b >= 'A' && b <= 'Z') ||
@@ -101,14 +242,14 @@ func isRFC3986SchemeChar(b byte) bool {
 		b == '+' || b == '.' || b == '-'
 }
 
-// ExtractMarkdownAssetIDs extracts canonical lowercase 64-hex SHA-256 asset IDs
+// ExtractMarkdownObjectIDs extracts canonical lowercase 64-hex SHA-256 object IDs
 // referenced via kdoc://asset/<sha256> or mygo://asset/<sha256> in Markdown text.
 // Results are deduplicated and sorted lexicographically.
-func ExtractMarkdownAssetIDs(content []byte) []string {
+func ExtractMarkdownObjectIDs(content []byte) []string {
 	if len(content) == 0 {
 		return nil
 	}
-	matches := markdownAssetRefPattern.FindAllSubmatchIndex(content, -1)
+	matches := markdownObjectRefPattern.FindAllSubmatchIndex(content, -1)
 	if len(matches) == 0 {
 		return nil
 	}
@@ -122,14 +263,14 @@ func ExtractMarkdownAssetIDs(content []byte) []string {
 		if len(idBytes) != 64 {
 			continue
 		}
-		if sha, err := NormalizeAssetSHA256(string(idBytes)); err == nil {
+		if sha, err := NormalizeObjectSHA256(string(idBytes)); err == nil {
 			seen[sha] = struct{}{}
 		}
 	}
-	return sortedAssetIDs(seen)
+	return sortedObjectIDs(seen)
 }
 
-func sortedAssetIDs(seen map[string]struct{}) []string {
+func sortedObjectIDs(seen map[string]struct{}) []string {
 	if len(seen) == 0 {
 		return nil
 	}
@@ -141,142 +282,119 @@ func sortedAssetIDs(seen map[string]struct{}) []string {
 	return out
 }
 
-// ReferencedAssetIDs aggregates every canonical lowercase 64-hex SHA-256 asset ID
-// referenced by this node across KDoc inline nodes, primary Blob, preview snapshots,
-// annotations sidecar, embedded drawings, and native Markdown asset links.
+// ReferencedObjectIDs aggregates every canonical lowercase 64-hex SHA-256 object ID
+// referenced by this node across payload, sidecars, and (when objectReader is
+// attached) inline references in KDoc and Markdown payloads.
 // The returned slice is deduplicated and sorted lexicographically.
-func (n *Node) ReferencedAssetIDs() []string {
+func (n *Node) ReferencedObjectIDs() []string {
 	if n == nil || n.Kind != NodeKindDocument {
 		return nil
 	}
 	seen := make(map[string]struct{})
 	add := func(raw string) {
-		if sha, err := NormalizeAssetSHA256(raw); err == nil {
+		if sha, err := NormalizeObjectSHA256(raw); err == nil {
 			seen[sha] = struct{}{}
 		}
 	}
-	if n.Kdoc != nil {
-		for _, id := range kdoc.ExtractIndex(n.Kdoc).AssetIDs {
-			add(id)
-		}
+	if n.Payload != nil {
+		add(n.Payload.ObjectID)
 	}
-	if n.Blob != nil {
-		add(n.Blob.AssetID)
+	for _, ref := range n.Sidecars {
+		add(ref.ObjectID)
 	}
-	add(n.PreviewSVGAssetID)
-	add(n.PreviewPNGAssetID)
-	add(n.AnnotationsAssetID)
-	for _, drw := range n.EmbeddedDrawings {
-		add(drw.SchemaAssetID)
-		add(drw.SVGAssetID)
-		add(drw.PNGAssetID)
-	}
-	if n.EffectiveDocType() == DocTypeMarkdown && n.Blob != nil && n.assetReader != nil {
-		if data, err := n.assetReader(n.Blob.AssetID); err == nil {
-			for _, id := range ExtractMarkdownAssetIDs(data) {
-				seen[id] = struct{}{}
+	if n.Payload != nil && n.objectReader != nil {
+		docType := n.EffectiveDocType()
+		if data, err := n.objectReader(n.Payload.ObjectID); err == nil {
+			var ids []string
+			if n.inlineScanner != nil {
+				ids = n.inlineScanner(docType, data)
+			} else if scanned, ok, serr := effectiveScanInlineObjectIDs(nil, docType, data); ok && serr == nil {
+				ids = scanned
+			}
+			for _, id := range ids {
+				add(id)
 			}
 		}
 	}
-	return sortedAssetIDs(seen)
+	return sortedObjectIDs(seen)
 }
 
-// EffectiveDocType returns the node's effective document type, treating empty
-// doc_type on legacy document nodes as DocTypeKDoc. Non-documents return "".
+// EffectiveDocType returns the document node's DocType, or "" for non-documents.
 func (n *Node) EffectiveDocType() DocType {
 	if n == nil || n.Kind != NodeKindDocument {
 		return ""
 	}
-	if n.DocType == "" {
-		return DocTypeKDoc
-	}
 	return n.DocType
 }
 
-func (n *Node) hasAnyPayloadField() bool {
+func (n *Node) hasAnyContentField() bool {
 	return n.DocType != "" ||
-		n.Kdoc != nil ||
-		n.Blob != nil ||
-		n.PreviewSVGAssetID != "" ||
-		n.PreviewPNGAssetID != "" ||
-		n.AnnotationsAssetID != "" ||
-		n.WidthPx != 0 ||
-		n.HeightPx != 0 ||
-		len(n.EmbeddedDrawings) > 0
+		n.Payload != nil ||
+		len(n.Sidecars) > 0 ||
+		n.Meta != nil
 }
 
-func cloneAndNormalizeBlob(blob *NodeBlob, strict bool) (*NodeBlob, error) {
-	if blob == nil {
-		return nil, fmt.Errorf("%w: document missing blob", ErrInvalidAsset)
+func cloneAndNormalizeObjectRef(ref *ObjectRef, strict bool) (*ObjectRef, error) {
+	if ref == nil {
+		return nil, fmt.Errorf("%w: document missing payload", ErrInvalidObject)
 	}
-	sha, err := normalizeOrCheckAssetSHA256(blob.AssetID, strict)
+	sha, err := normalizeOrCheckObjectSHA256(ref.ObjectID, strict)
 	if err != nil {
 		return nil, err
 	}
-	if blob.ByteSize < 0 {
-		return nil, fmt.Errorf("%w: negative blob byte_size %d", ErrInvalidAsset, blob.ByteSize)
+	if ref.ByteSize < 0 {
+		return nil, fmt.Errorf("%w: negative object byte_size %d", ErrInvalidObject, ref.ByteSize)
 	}
-	cp := *blob
-	cp.AssetID = sha
+	if ref.SchemaVersion < 0 {
+		return nil, fmt.Errorf("%w: negative schema_version %d", ErrInvalidObject, ref.SchemaVersion)
+	}
+	cp := *ref
+	cp.ObjectID = sha
+	if ref.Meta != nil {
+		cp.Meta = CloneMeta(ref.Meta)
+	}
 	return &cp, nil
 }
 
-func normalizeOrCheckAssetSHA256(raw string, strict bool) (string, error) {
-	sha, err := NormalizeAssetSHA256(raw)
+func normalizeOrCheckObjectSHA256(raw string, strict bool) (string, error) {
+	sha, err := NormalizeObjectSHA256(raw)
 	if err != nil {
 		return "", err
 	}
 	if strict && raw != sha {
-		return "", fmt.Errorf("%w: asset id %q must be canonical lowercase sha256", ErrInvalidAsset, raw)
+		return "", fmt.Errorf("%w: object id %q must be canonical lowercase sha256", ErrInvalidObject, raw)
 	}
 	return sha, nil
 }
 
-func normalizeOptionalAssetID(raw string, strict bool) (string, error) {
+func normalizeOptionalObjectID(raw string, strict bool) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		if raw != "" {
-			return "", fmt.Errorf("%w: blank asset id", ErrInvalidAsset)
+			return "", fmt.Errorf("%w: blank object id", ErrInvalidObject)
 		}
 		return "", nil
 	}
-	return normalizeOrCheckAssetSHA256(raw, strict)
+	return normalizeOrCheckObjectSHA256(raw, strict)
 }
 
-func cloneAndNormalizeEmbeddedDrawings(drawings map[string]EmbeddedDrawing, strict bool) (map[string]EmbeddedDrawing, error) {
-	if len(drawings) == 0 {
+func cloneAndNormalizeSidecars(sidecars map[string]ObjectRef, strict bool) (map[string]ObjectRef, error) {
+	if len(sidecars) == 0 {
 		return nil, nil
 	}
-	out := make(map[string]EmbeddedDrawing, len(drawings))
-	for key, entry := range drawings {
+	out := make(map[string]ObjectRef, len(sidecars))
+	for key, ref := range sidecars {
 		cleanKey := strings.TrimSpace(key)
 		if cleanKey == "" {
-			return nil, fmt.Errorf("%w: embedded drawing key must not be empty", ErrInvalidAsset)
+			return nil, fmt.Errorf("%w: sidecar key must not be empty", ErrInvalidObject)
 		}
 		if strict && key != cleanKey {
-			return nil, fmt.Errorf("%w: embedded drawing key %q has surrounding whitespace", ErrInvalidAsset, key)
+			return nil, fmt.Errorf("%w: sidecar key %q has surrounding whitespace", ErrInvalidObject, key)
 		}
-		if entry.WidthPx < 0 || entry.HeightPx < 0 {
-			return nil, fmt.Errorf("%w: embedded drawing %q has negative dimensions", ErrInvalidDocument, cleanKey)
-		}
-		schemaID, err := normalizeOptionalAssetID(entry.SchemaAssetID, strict)
+		cp, err := cloneAndNormalizeObjectRef(&ref, strict)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("sidecar %q: %w", cleanKey, err)
 		}
-		svgID, err := normalizeOptionalAssetID(entry.SVGAssetID, strict)
-		if err != nil {
-			return nil, err
-		}
-		pngID, err := normalizeOptionalAssetID(entry.PNGAssetID, strict)
-		if err != nil {
-			return nil, err
-		}
-		if schemaID == "" && svgID == "" && pngID == "" {
-			return nil, fmt.Errorf("%w: embedded drawing %q has no asset references", ErrInvalidAsset, cleanKey)
-		}
-		entry.SchemaAssetID = schemaID
-		entry.SVGAssetID = svgID
-		entry.PNGAssetID = pngID
-		out[cleanKey] = entry
+		out[cleanKey] = *cp
 	}
 	return out, nil
 }
@@ -289,31 +407,85 @@ func validateNodePayload(node *Node) error {
 	return processNodePayload(node, true)
 }
 
-func applyKDocUpdate(node *Node, kdoc map[string]any) error {
-	if node.Kind != NodeKindDocument {
-		return ErrNotDocument
+// StoreKDocPayload validates, canonicalizes, and content-addresses a KDoc body
+// into objects/, returning the ObjectRef with schema_version=1.
+func (v *Vault) StoreKDocPayload(ctx context.Context, body map[string]any) (*ObjectRef, error) {
+	if body == nil {
+		body = EmptyDocument()
+	}
+	adapter, ok := v.DocTypeAdapter(DocTypeKDoc)
+	if !ok || adapter.CanonicalizeAndValidate == nil {
+		return nil, fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/gota/internal/vault/adapters/kdoc)", ErrInvalidDocument)
+	}
+	canonical, err := canonicalizeAndValidateWithAdapter(adapter, body)
+	if err != nil {
+		return nil, err
+	}
+	filename := adapter.DefaultFilename
+	if filename == "" {
+		filename = KDocPayloadFilename
+	}
+	mimeType := adapter.DefaultMimeType
+	if mimeType == "" {
+		mimeType = KDocMimeType
+	}
+	schemaVer := adapter.DefaultSchemaVersion
+	if schemaVer <= 0 {
+		schemaVer = KDocPayloadSchemaVersion
+	}
+	ext := adapter.DefaultExtension
+	if ext == "" {
+		ext = "json"
+	}
+	rec, err := v.commitObjectBytes(ctx, ext, mimeType, canonical)
+	if err != nil {
+		return nil, err
+	}
+	return &ObjectRef{
+		ObjectID:      rec.SHA256,
+		Filename:      filename,
+		MimeType:      mimeType,
+		ByteSize:      rec.ByteSize,
+		SchemaVersion: schemaVer,
+	}, nil
+}
+
+// ReadNodeKDoc reads and decodes the externalized KDoc JSON payload for node.
+func (v *Vault) ReadNodeKDoc(node *Node) (map[string]any, error) {
+	if node == nil || node.Kind != NodeKindDocument {
+		return nil, ErrNotDocument
 	}
 	if node.EffectiveDocType() != DocTypeKDoc {
-		return fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
+		return nil, NewCapabilityUnsupportedError(node.EffectiveDocType(), "kdoc_read")
 	}
-	if kdoc == nil {
-		kdoc = EmptyDocument()
-	}
-	normalized, err := NormalizeKDoc(kdoc)
+	raw, err := v.readNodePayloadBytes(node)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := ValidateKDoc(normalized); err != nil {
-		return err
+	// DocFabric/pkg/kdoc and pkg/transfer expect float64 numbers when validating
+	// decoded KDoc maps, so ReadNodeKDoc keeps standard JSON decoding (while
+	// CanonicalizeAndValidate and StoreKDocPayload preserve json.Number precision).
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("%w: parse kdoc payload: %v", ErrInvalidDocument, err)
 	}
-	hash, err := ContentHash(normalized)
+	if doc == nil {
+		return nil, fmt.Errorf("%w: kdoc payload must be JSON object", ErrInvalidDocument)
+	}
+	return doc, nil
+}
+
+// ReadKDocBody loads a KDoc document node and its decoded externalized body.
+func (v *Vault) ReadKDocBody(ctx context.Context, docID string) (*Node, map[string]any, error) {
+	node, err := v.requireDocumentNode(ctx, docID, DocTypeKDoc, "kdoc_read")
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	node.DocType = DocTypeKDoc
-	node.Kdoc = normalized
-	node.ContentHash = hash
-	return nil
+	doc, err := v.ReadNodeKDoc(node)
+	if err != nil {
+		return node, nil, err
+	}
+	return node, doc, nil
 }
 
 func processNodePayload(node *Node, strict bool) error {
@@ -322,7 +494,7 @@ func processNodePayload(node *Node, strict bool) error {
 	}
 	switch node.Kind {
 	case NodeKindFolder:
-		if node.hasAnyPayloadField() {
+		if node.hasAnyContentField() {
 			return ErrFolderHasContent
 		}
 		if strict && node.ContentHash != "" {
@@ -330,84 +502,34 @@ func processNodePayload(node *Node, strict bool) error {
 		}
 		if !strict {
 			node.ContentHash = ""
+			node.Sidecars = nil
+			node.Meta = nil
 		}
 		return nil
 	case NodeKindDocument:
-		docType := node.EffectiveDocType()
-		if !docType.Valid() {
+		if !node.DocType.Valid() {
 			return fmt.Errorf("%w: %q", ErrInvalidDocType, node.DocType)
 		}
-		if node.WidthPx < 0 || node.HeightPx < 0 {
-			return fmt.Errorf("%w: document %s has negative dimensions", ErrInvalidDocument, node.ID)
-		}
-		prevSVG, err := normalizeOptionalAssetID(node.PreviewSVGAssetID, strict)
+		payload, err := cloneAndNormalizeObjectRef(node.Payload, strict)
 		if err != nil {
 			return err
 		}
-		prevPNG, err := normalizeOptionalAssetID(node.PreviewPNGAssetID, strict)
+		sidecars, err := cloneAndNormalizeSidecars(node.Sidecars, strict)
 		if err != nil {
 			return err
 		}
-		annID, err := normalizeOptionalAssetID(node.AnnotationsAssetID, strict)
-		if err != nil {
-			return err
-		}
-		drawings, err := cloneAndNormalizeEmbeddedDrawings(node.EmbeddedDrawings, strict)
-		if err != nil {
-			return err
-		}
-		if !strict {
-			node.PreviewSVGAssetID = prevSVG
-			node.PreviewPNGAssetID = prevPNG
-			node.AnnotationsAssetID = annID
-			node.EmbeddedDrawings = drawings
-		}
-		switch docType {
-		case DocTypeKDoc:
-			if node.Blob != nil {
-				return fmt.Errorf("%w: kdoc document %s cannot have blob", ErrInvalidDocument, node.ID)
+		wantHash := ObjectContentHash(payload.ObjectID)
+		if strict {
+			if node.ContentHash != wantHash {
+				return fmt.Errorf("vault: document %s content_hash %q does not match payload %q", node.ID, node.ContentHash, wantHash)
 			}
-			if node.Kdoc == nil {
-				return fmt.Errorf("%w: document %s missing kdoc", ErrInvalidDocument, node.ID)
+		} else {
+			node.Payload = payload
+			node.Sidecars = sidecars
+			node.ContentHash = wantHash
+			if node.Meta != nil {
+				node.Meta = CloneMeta(node.Meta)
 			}
-			normalized, err := NormalizeKDoc(node.Kdoc)
-			if err != nil {
-				return err
-			}
-			if err := ValidateKDoc(normalized); err != nil {
-				return err
-			}
-			hash, err := ContentHash(normalized)
-			if err != nil {
-				return err
-			}
-			if strict {
-				if node.ContentHash != hash {
-					return fmt.Errorf("vault: document %s content_hash %q does not match kdoc", node.ID, node.ContentHash)
-				}
-			} else {
-				node.Kdoc = normalized
-				node.ContentHash = hash
-			}
-		case DocTypeMarkdown, DocTypeDrawing, DocTypeFile:
-			if node.Kdoc != nil {
-				return fmt.Errorf("%w: %s document %s must have null kdoc", ErrInvalidDocument, docType, node.ID)
-			}
-			blob, err := cloneAndNormalizeBlob(node.Blob, strict)
-			if err != nil {
-				return err
-			}
-			wantHash := BlobContentHash(blob.AssetID)
-			if strict {
-				if node.ContentHash != wantHash {
-					return fmt.Errorf("vault: document %s content_hash %q does not match blob %q", node.ID, node.ContentHash, wantHash)
-				}
-			} else {
-				node.Blob = blob
-				node.ContentHash = wantHash
-			}
-		default:
-			return fmt.Errorf("%w: %q", ErrInvalidDocType, docType)
 		}
 		return nil
 	default:
@@ -452,7 +574,7 @@ func NormalizeKDoc(doc map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-// ValidateKDoc validates a KDoc document against the formal KDoc V1 schema.
+// ValidateKDoc validates a KDoc document using the globally registered kdoc adapter.
 // Invalid documents return a *ValidationError wrapping ErrInvalidDocument.
 func ValidateKDoc(doc map[string]any) error {
 	normalized, err := NormalizeKDoc(doc)
@@ -460,11 +582,12 @@ func ValidateKDoc(doc map[string]any) error {
 		return err
 	}
 	if normalized == nil {
-		return &ValidationError{Issues: []kdoc.Issue{{Path: "", Code: "schema", Message: "must be object"}}}
+		return &ValidationError{Issues: []ValidationIssue{{Path: "", Code: "schema", Message: "must be object"}}}
 	}
-	verdict, issues := kdoc.NewFormal().Validate(normalized)
-	if verdict != kdoc.VerdictValid {
-		return &ValidationError{Issues: issues}
+	adapter, ok := RegisteredDocTypeAdapter(DocTypeKDoc)
+	if !ok || adapter.CanonicalizeAndValidate == nil {
+		return fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/gota/internal/vault/adapters/kdoc)", ErrInvalidDocument)
 	}
-	return nil
+	_, err = canonicalizeAndValidateWithAdapter(adapter, normalized)
+	return err
 }

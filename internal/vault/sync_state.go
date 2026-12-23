@@ -219,7 +219,7 @@ func scanSyncRecord(row rowScanner) (SyncRecord, error) {
 }
 
 func syncNodePath(nodeID string) string {
-	return path.Join(DocsDirName, NodeFilename(nodeID))
+	return path.Join(NodesDirName, NodeFilename(nodeID))
 }
 
 func syncStatePathFromNodePath(nodePath string) string {

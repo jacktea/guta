@@ -24,6 +24,7 @@ type ProposalMergePayload struct {
 	LocalLabel  string         `json:"local_label,omitempty"`
 	TargetLabel string         `json:"target_label,omitempty"`
 	Local       *vault.Node    `json:"local,omitempty"`
+	LocalKdoc   map[string]any `json:"local_kdoc,omitempty"`
 	TargetKdoc  map[string]any `json:"target_kdoc,omitempty"`
 	TargetText  string         `json:"target_text,omitempty"`
 	LocalText   string         `json:"local_text,omitempty"`
@@ -137,6 +138,12 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 		}
 		localText = raw
 	}
+	var localKdoc map[string]any
+	if docType == vault.DocTypeKDoc {
+		if k, kerr := st.app.ReadNodeKDoc(node); kerr == nil {
+			localKdoc = k
+		}
+	}
 	payload := ProposalMergePayload{
 		ProposalID:  prop.ID,
 		DocID:       node.ID,
@@ -149,6 +156,7 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 		LocalLabel:  "当前本地 (Local)",
 		TargetLabel: "提案目标 (Proposal)",
 		Local:       node,
+		LocalKdoc:   localKdoc,
 		TargetKdoc:  prop.Target,
 		TargetText:  prop.TargetText,
 		LocalText:   localText,
@@ -161,7 +169,7 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 
 	rt := st.EditorRuntime()
 	if rt != nil {
-		doc := ActiveDocument{
+		doc := ActiveNodePayload{
 			HasDocument:   true,
 			TabID:         "proposal_" + prop.ID,
 			DocID:         node.ID,
@@ -170,17 +178,20 @@ func (st *ShellState) OpenProposalDiff(ctx context.Context, proposalID string) (
 			ViewMode:      TabViewDiff,
 			Rev:           node.Rev,
 			ContentHash:   node.ContentHash,
-			Kdoc:          node.Kdoc,
+			Payload:       cloneObjectRef(node.Payload),
+			Sidecars:      vault.CloneSidecars(node.Sidecars),
+			Meta:          vault.CloneMeta(node.Meta),
+			Kdoc:          localKdoc,
 			ProposalMerge: &payload,
 		}
-		if node.Blob != nil {
-			doc.BlobAssetID = node.Blob.AssetID
-			doc.BlobURL = "mygo://asset/" + node.Blob.AssetID
-			doc.MimeType = node.Blob.MimeType
-			doc.Filename = node.Blob.Filename
+		if node.Payload != nil {
+			doc.ObjectID = node.Payload.ObjectID
+			doc.ObjectURL = "mygo://asset/" + node.Payload.ObjectID
+			doc.MimeType = node.Payload.MimeType
+			doc.Filename = node.Payload.Filename
 		}
 		if docType == vault.DocTypeMarkdown {
-			doc.Payload = map[string]any{"markdown_text": localText}
+			doc.MarkdownText = localText
 		}
 		if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
 			st.setStatusError(aerr)

@@ -138,7 +138,7 @@ func (ct *coreTools) docRead(ctx context.Context, args map[string]any) (any, err
 	}
 	docType := node.EffectiveDocType()
 	base := func(effectiveFormat string, content any) map[string]any {
-		return map[string]any{
+		out := map[string]any{
 			"doc_id":       node.ID,
 			"title":        node.Title,
 			"rev":          node.Rev,
@@ -146,10 +146,20 @@ func (ct *coreTools) docRead(ctx context.Context, args map[string]any) (any, err
 			"doc_type":     string(docType),
 			"mime_type":    vault.NodeMimeType(node),
 			"byte_size":    vault.NodeByteSize(node),
-			"asset_ready":  ct.app.NodeAssetReady(node),
+			"object_ready": ct.app.NodeObjectReady(node),
 			"format":       effectiveFormat,
 			"content":      content,
 		}
+		if node.Payload != nil {
+			out["payload"] = node.Payload
+		}
+		if len(node.Sidecars) > 0 {
+			out["sidecars"] = node.Sidecars
+		}
+		if len(node.Meta) > 0 {
+			out["meta"] = node.Meta
+		}
+		return out
 	}
 
 	switch docType {
@@ -157,16 +167,20 @@ func (ct *coreTools) docRead(ctx context.Context, args map[string]any) (any, err
 		if format == "" || format == "annotated_markdown" {
 			format = "markdown_annotated"
 		}
+		kdocBody, rerr := ct.app.ReadNodeKDoc(node)
+		if rerr != nil {
+			return nil, mapAppError(rerr)
+		}
 		var content any
 		switch format {
 		case "markdown_annotated":
-			md, renderErr := markdown.RenderAnnotatedMarkdown(node.Kdoc, markdown.Options{BlockIDFilter: blockIDs})
+			md, renderErr := markdown.RenderAnnotatedMarkdown(kdocBody, markdown.Options{BlockIDFilter: blockIDs})
 			if renderErr != nil {
 				return nil, mapAppError(fmt.Errorf("render markdown: %w", renderErr))
 			}
 			content = md
 		case "outline":
-			idx := kdoc.ExtractIndex(node.Kdoc)
+			idx := kdoc.ExtractIndex(kdocBody)
 			headings := idx.Headings
 			if headings == nil {
 				headings = []kdoc.HeadingItem{}
@@ -189,9 +203,9 @@ func (ct *coreTools) docRead(ctx context.Context, args map[string]any) (any, err
 			content = headings
 		case "kdoc_json":
 			if len(blockIDs) > 0 {
-				content = filterKDocBlocks(node.Kdoc, blockIDs)
+				content = filterKDocBlocks(kdocBody, blockIDs)
 			} else {
-				content = node.Kdoc
+				content = kdocBody
 			}
 		default:
 			return nil, invalidArgs("format must be markdown_annotated, outline, or kdoc_json")

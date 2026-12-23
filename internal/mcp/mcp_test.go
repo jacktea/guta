@@ -894,14 +894,14 @@ func TestMCPSyncToolsAndHeadlessUIErrors(t *testing.T) {
 	if dry["dry_run"] != true || dry["triggered"] != false {
 		t.Fatalf("sync_trigger dry_run = %v", dry)
 	}
-	if srv.Exists("docs/" + docID + vault.NodeFileSuffix) {
+	if srv.Exists("nodes/" + docID + vault.NodeFileSuffix) {
 		t.Fatalf("dry_run synced remote unexpectedly")
 	}
 	triggered := f.mustTool(mcp.ToolSyncTrigger, nil)
 	if triggered["triggered"] != true {
 		t.Fatalf("sync_trigger = %v", triggered)
 	}
-	if !srv.Exists("docs/" + docID + vault.NodeFileSuffix) {
+	if !srv.Exists("nodes/" + docID + vault.NodeFileSuffix) {
 		t.Fatalf("sync_trigger did not push remote doc")
 	}
 

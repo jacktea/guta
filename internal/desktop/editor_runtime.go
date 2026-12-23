@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo"
+	"github.com/jacktea/gota/internal/vault"
 )
 
 // ReplaceDocumentOptions mirrors KdocEditorHandle.replaceDocument options so
@@ -34,44 +35,41 @@ type PluginDirtyPayload = PluginFlushPayload
 
 // ActiveNodePayload is the format-agnostic payload Go pushes into the single
 // reused WebView when a tab is opened/activated or a view mode changes. It
-// carries the Document Type descriptor, blob descriptor, anchor, conflict
-// payloads, and inline KDoc data for legacy KDoc documents.
+// carries the Document Type descriptor, payload/sidecars/meta references,
+// anchor, conflict payloads, and inline view content loaded from objects/.
 type ActiveNodePayload struct {
-	HasDocument        bool                    `json:"has_document"`
-	TabID              string                  `json:"tab_id"`
-	DocID              string                  `json:"doc_id"`
-	Title              string                  `json:"title"`
-	DocType            string                  `json:"doc_type,omitempty"`
-	MimeType           string                  `json:"mime_type,omitempty"`
-	Filename           string                  `json:"filename,omitempty"`
-	BlobAssetID        string                  `json:"blob_asset_id,omitempty"`
-	BlobURL            string                  `json:"blob_url,omitempty"`
-	AssetReady         bool                    `json:"asset_ready"`
-	PreviewSVGAssetID  string                  `json:"preview_svg_asset_id,omitempty"`
-	PreviewPNGAssetID  string                  `json:"preview_png_asset_id,omitempty"`
-	AnnotationsAssetID string                  `json:"annotations_asset_id,omitempty"`
-	Anchor             string                  `json:"anchor,omitempty"`
-	ViewMode           TabViewMode             `json:"view_mode"`
-	ScrollTop          float64                 `json:"scroll_top"`
-	Page               int                     `json:"page,omitempty"`
-	Zoom               float64                 `json:"zoom,omitempty"`
-	ViewState          map[string]any          `json:"view_state,omitempty"`
-	Rev                int64                   `json:"rev"`
-	ContentHash        string                  `json:"content_hash"`
-	Kdoc               map[string]any          `json:"kdoc,omitempty"`
-	FileCard           *FileCardInfo           `json:"file_card,omitempty"`
-	NoTextLayer        bool                    `json:"no_text_layer,omitempty"`
-	ExtractionNotice   string                  `json:"extraction_notice,omitempty"`
-	Payload            map[string]any          `json:"payload,omitempty"`
-	FocusTitle         bool                    `json:"focus_title,omitempty"`
-	Replace            *ReplaceDocumentOptions `json:"replace,omitempty"`
-	ConflictMerge      *ConflictMergePayload   `json:"conflict_merge,omitempty"`
-	ProposalMerge      *ProposalMergePayload   `json:"proposal_merge,omitempty"`
+	HasDocument      bool                       `json:"has_document"`
+	TabID            string                     `json:"tab_id"`
+	DocID            string                     `json:"doc_id"`
+	Title            string                     `json:"title"`
+	DocType          string                     `json:"doc_type,omitempty"`
+	MimeType         string                     `json:"mime_type,omitempty"`
+	Filename         string                     `json:"filename,omitempty"`
+	ObjectID         string                     `json:"object_id,omitempty"`
+	ObjectURL        string                     `json:"object_url,omitempty"`
+	ObjectReady      bool                       `json:"object_ready"`
+	Payload          *vault.ObjectRef           `json:"payload,omitempty"`
+	Sidecars         map[string]vault.ObjectRef `json:"sidecars,omitempty"`
+	Meta             map[string]any             `json:"meta,omitempty"`
+	Anchor           string                     `json:"anchor,omitempty"`
+	ViewMode         TabViewMode                `json:"view_mode"`
+	ScrollTop        float64                    `json:"scroll_top"`
+	Page             int                        `json:"page,omitempty"`
+	Zoom             float64                    `json:"zoom,omitempty"`
+	ViewState        map[string]any             `json:"view_state,omitempty"`
+	Rev              int64                      `json:"rev"`
+	ContentHash      string                     `json:"content_hash"`
+	Kdoc             map[string]any             `json:"kdoc,omitempty"`
+	MarkdownText     string                     `json:"markdown_text,omitempty"`
+	SchemaJSON       string                     `json:"schema_json,omitempty"`
+	FileCard         *FileCardInfo              `json:"file_card,omitempty"`
+	NoTextLayer      bool                       `json:"no_text_layer,omitempty"`
+	ExtractionNotice string                     `json:"extraction_notice,omitempty"`
+	FocusTitle       bool                       `json:"focus_title,omitempty"`
+	Replace          *ReplaceDocumentOptions    `json:"replace,omitempty"`
+	ConflictMerge    *ConflictMergePayload      `json:"conflict_merge,omitempty"`
+	ProposalMerge    *ProposalMergePayload      `json:"proposal_merge,omitempty"`
 }
-
-// ActiveDocument is retained as the backward-compatible alias used by the
-// existing KDoc editor host contract and external callers.
-type ActiveDocument = ActiveNodePayload
 
 // EditorBuffer is the synchronous snapshot returned by the frontend dirty
 // buffer probe. Dirty is only cleared after Go persists and calls AckSaved.
@@ -250,7 +248,7 @@ throw new Error("gota editor host bridge is not ready");
 }
 
 // ApplyDocument replaces the editor document inside the reused editor instance.
-func (r *PageEditorRuntime) ApplyDocument(ctx context.Context, doc ActiveDocument) error {
+func (r *PageEditorRuntime) ApplyDocument(ctx context.Context, doc ActiveNodePayload) error {
 	payload, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("desktop: encode active document: %w", err)
@@ -297,7 +295,7 @@ return true;
 
 // RefreshDocument hot-refreshes the active editor document after an external
 // disk update without adding to history or emitting a save loop.
-func (r *PageEditorRuntime) RefreshDocument(ctx context.Context, doc ActiveDocument) error {
+func (r *PageEditorRuntime) RefreshDocument(ctx context.Context, doc ActiveNodePayload) error {
 	payload, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("desktop: encode refresh document: %w", err)

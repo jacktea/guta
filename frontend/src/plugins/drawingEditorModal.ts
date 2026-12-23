@@ -433,8 +433,6 @@ export function openEmbeddedDrawingEditor(
           el.style.display = "block";
           el.style.width = "100%";
           el.style.height = "100%";
-          el.style.setProperty?.("--drawing-board-designer-border-radius", "0px");
-          el.style.setProperty?.("--drawing-board-designer-border-color", "transparent");
         }
         el.modelElements = [];
         el.viewSchema = normalized;

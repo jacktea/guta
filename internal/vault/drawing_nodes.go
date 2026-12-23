@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"strconv"
+	"sort"
 	"strings"
 	"time"
 
@@ -60,17 +60,105 @@ type EmbeddedDrawingInput struct {
 	HeightPx   int
 }
 
+// EmbeddedDrawingRef holds the resolved object IDs and metadata for one
+// embedded drawing revision stored across node.Sidecars.
+type EmbeddedDrawingRef struct {
+	Title          string `json:"title,omitempty"`
+	WidthPx        int    `json:"width_px,omitempty"`
+	HeightPx       int    `json:"height_px,omitempty"`
+	SchemaObjectID string `json:"schema_object_id,omitempty"`
+	SVGObjectID    string `json:"svg_object_id,omitempty"`
+	PNGObjectID    string `json:"png_object_id,omitempty"`
+}
+
 // EmbeddedDrawingRecord reports the persisted envelope key and metadata for one
 // embedded drawing revision.
 type EmbeddedDrawingRecord struct {
-	HostNodeID string          `json:"host_node_id"`
-	Key        string          `json:"key"`
-	DrawingID  string          `json:"drawing_id"`
-	Version    int64           `json:"version"`
-	Title      string          `json:"title,omitempty"`
-	WidthPx    int             `json:"width_px,omitempty"`
-	HeightPx   int             `json:"height_px,omitempty"`
-	Entry      EmbeddedDrawing `json:"entry"`
+	HostNodeID string             `json:"host_node_id"`
+	Key        string             `json:"key"`
+	DrawingID  string             `json:"drawing_id"`
+	Version    int64              `json:"version"`
+	Title      string             `json:"title,omitempty"`
+	WidthPx    int                `json:"width_px,omitempty"`
+	HeightPx   int                `json:"height_px,omitempty"`
+	Entry      EmbeddedDrawingRef `json:"entry"`
+}
+
+// ExtractEmbeddedDrawingRefs aggregates sidecar entries matching
+// "embedded_drawing/<id>#<ver>/<schema|svg|png>" into a map keyed by "<id>#<ver>".
+func ExtractEmbeddedDrawingRefs(sidecars map[string]ObjectRef) map[string]EmbeddedDrawingRef {
+	if len(sidecars) == 0 {
+		return nil
+	}
+	type group struct {
+		ref      EmbeddedDrawingRef
+		keys     []string
+		hasMeta  bool
+		schemaOK bool
+	}
+	groups := map[string]*group{}
+	for key, obj := range sidecars {
+		drwID, ver, art, ok := ParseEmbeddedDrawingSidecarKey(key)
+		if !ok {
+			continue
+		}
+		gKey := transfer.DrawingKey(drwID, ver)
+		g := groups[gKey]
+		if g == nil {
+			g = &group{}
+			groups[gKey] = g
+		}
+		g.keys = append(g.keys, key)
+		switch art {
+		case "schema":
+			g.ref.SchemaObjectID = obj.ObjectID
+			g.schemaOK = true
+			if len(obj.Meta) > 0 {
+				g.ref.Title = MetaString(obj.Meta, "title")
+				g.ref.WidthPx = MetaInt(obj.Meta, "width_px")
+				g.ref.HeightPx = MetaInt(obj.Meta, "height_px")
+				g.hasMeta = true
+			}
+		case "svg":
+			g.ref.SVGObjectID = obj.ObjectID
+		case "png":
+			g.ref.PNGObjectID = obj.ObjectID
+		}
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	out := make(map[string]EmbeddedDrawingRef, len(groups))
+	for gKey, g := range groups {
+		if !g.hasMeta && !g.schemaOK && len(g.keys) > 0 {
+			sort.Strings(g.keys)
+			first := sidecars[g.keys[0]]
+			if len(first.Meta) > 0 {
+				g.ref.Title = MetaString(first.Meta, "title")
+				g.ref.WidthPx = MetaInt(first.Meta, "width_px")
+				g.ref.HeightPx = MetaInt(first.Meta, "height_px")
+			}
+		}
+		out[gKey] = g.ref
+	}
+	return out
+}
+
+func embeddedDrawingMeta(title string, width, height int) map[string]any {
+	meta := map[string]any{}
+	if t := strings.TrimSpace(title); t != "" {
+		meta["title"] = t
+	}
+	if width > 0 {
+		meta["width_px"] = width
+	}
+	if height > 0 {
+		meta["height_px"] = height
+	}
+	if len(meta) == 0 {
+		return nil
+	}
+	return meta
 }
 
 func validateDrawingArtifacts(schema, svg, png []byte, width, height int) (map[string]any, int, int, error) {
@@ -133,8 +221,8 @@ func drawingFilename(title, explicit string) string {
 	return name
 }
 
-// CreateDrawingNode stores validated ViewSchema/SVG/PNG assets and creates a
-// standalone Drawing document node.
+// CreateDrawingNode stores validated ViewSchema/SVG/PNG objects and creates a
+// standalone Drawing document node with previews in sidecars and dimensions in meta.
 func (v *Vault) CreateDrawingNode(ctx context.Context, in CreateDrawingNodeInput) (*Node, error) {
 	if v == nil {
 		return nil, fmt.Errorf("vault: nil vault")
@@ -155,38 +243,61 @@ func (v *Vault) CreateDrawingNode(ctx context.Context, in CreateDrawingNodeInput
 		return nil, err
 	}
 	filename := drawingFilename(in.Title, in.Filename)
-	blobRec, err := v.StoreBlobAsset(ctx, filename, DrawingMimeType, schema)
+	payloadRec, err := v.StoreBlobObject(ctx, filename, DrawingMimeType, schema)
 	if err != nil {
 		return nil, err
 	}
-	var svgID, pngID string
+	var sidecars map[string]ObjectRef
+	setSidecar := func(key string, rec *ObjectRecord) {
+		if sidecars == nil {
+			sidecars = map[string]ObjectRef{}
+		}
+		sidecars[key] = ObjectRef{
+			ObjectID: rec.SHA256,
+			MimeType: rec.MediaType,
+			ByteSize: rec.ByteSize,
+		}
+	}
 	if len(svg) > 0 {
-		rec, err := v.StoreBlobAsset(ctx, "preview.svg", "image/svg+xml", svg)
+		rec, err := v.StoreBlobObject(ctx, "preview.svg", "image/svg+xml", svg)
 		if err != nil {
 			return nil, err
 		}
-		svgID = rec.SHA256
+		setSidecar(SidecarPreviewSVG, rec)
 	}
 	if len(in.PNGData) > 0 {
-		rec, err := v.StoreBlobAsset(ctx, "preview.png", "image/png", in.PNGData)
+		rec, err := v.StoreBlobObject(ctx, "preview.png", "image/png", in.PNGData)
 		if err != nil {
 			return nil, err
 		}
-		pngID = rec.SHA256
+		setSidecar(SidecarPreviewPNG, rec)
+	}
+	var meta map[string]any
+	if width > 0 || height > 0 {
+		meta = map[string]any{}
+		if width > 0 {
+			meta["width_px"] = width
+		}
+		if height > 0 {
+			meta["height_px"] = height
+		}
 	}
 	return v.CreateNode(ctx, CreateNodeInput{
-		ID:                in.ID,
-		Kind:              NodeKindDocument,
-		DocType:           DocTypeDrawing,
-		Title:             in.Title,
-		ParentID:          in.ParentID,
-		SortOrder:         in.SortOrder,
-		Tags:              in.Tags,
-		Blob:              &NodeBlob{AssetID: blobRec.SHA256, Filename: filename, MimeType: DrawingMimeType, ByteSize: blobRec.ByteSize},
-		PreviewSVGAssetID: svgID,
-		PreviewPNGAssetID: pngID,
-		WidthPx:           width,
-		HeightPx:          height,
+		ID:        in.ID,
+		Kind:      NodeKindDocument,
+		DocType:   DocTypeDrawing,
+		Title:     in.Title,
+		ParentID:  in.ParentID,
+		SortOrder: in.SortOrder,
+		Tags:      in.Tags,
+		Payload: &ObjectRef{
+			ObjectID: payloadRec.SHA256,
+			Filename: filename,
+			MimeType: DrawingMimeType,
+			ByteSize: payloadRec.ByteSize,
+		},
+		Sidecars: sidecars,
+		Meta:     meta,
 	})
 }
 
@@ -217,39 +328,59 @@ func (v *Vault) SaveDrawingDocument(ctx context.Context, id string, bundle Drawi
 		return nil, err
 	}
 	filename := drawingFilename(node.Title, "")
-	if node.Blob != nil && strings.TrimSpace(node.Blob.Filename) != "" {
-		filename = node.Blob.Filename
+	if node.Payload != nil && strings.TrimSpace(node.Payload.Filename) != "" {
+		filename = node.Payload.Filename
 	}
-	blobRec, err := v.StoreBlobAsset(ctx, filename, DrawingMimeType, schema)
+	payloadRec, err := v.StoreBlobObject(ctx, filename, DrawingMimeType, schema)
 	if err != nil {
 		return nil, err
 	}
-	update := BlobDocumentUpdate{
-		Blob: &NodeBlob{AssetID: blobRec.SHA256, Filename: filename, MimeType: DrawingMimeType, ByteSize: blobRec.ByteSize},
+	update := ObjectDocumentUpdate{
+		Payload: &ObjectRef{
+			ObjectID: payloadRec.SHA256,
+			Filename: filename,
+			MimeType: DrawingMimeType,
+			ByteSize: payloadRec.ByteSize,
+		},
 	}
 	if len(bundle.SVGData) > 0 {
-		svgRec, err := v.StoreBlobAsset(ctx, "preview.svg", "image/svg+xml", bundle.SVGData)
+		svgRec, err := v.StoreBlobObject(ctx, "preview.svg", "image/svg+xml", bundle.SVGData)
 		if err != nil {
 			return nil, err
 		}
-		update.PreviewSVGAssetID = svgRec.SHA256
+		if update.SetSidecars == nil {
+			update.SetSidecars = map[string]ObjectRef{}
+		}
+		update.SetSidecars[SidecarPreviewSVG] = ObjectRef{
+			ObjectID: svgRec.SHA256,
+			MimeType: svgRec.MediaType,
+			ByteSize: svgRec.ByteSize,
+		}
 	}
 	if len(bundle.PNGData) > 0 {
-		pngRec, err := v.StoreBlobAsset(ctx, "preview.png", "image/png", bundle.PNGData)
+		pngRec, err := v.StoreBlobObject(ctx, "preview.png", "image/png", bundle.PNGData)
 		if err != nil {
 			return nil, err
 		}
-		update.PreviewPNGAssetID = pngRec.SHA256
+		if update.SetSidecars == nil {
+			update.SetSidecars = map[string]ObjectRef{}
+		}
+		update.SetSidecars[SidecarPreviewPNG] = ObjectRef{
+			ObjectID: pngRec.SHA256,
+			MimeType: pngRec.MediaType,
+			ByteSize: pngRec.ByteSize,
+		}
 	}
-	if width > 0 {
-		w := width
-		update.WidthPx = &w
+	if width > 0 || height > 0 {
+		update.Meta = map[string]any{}
+		if width > 0 {
+			update.Meta["width_px"] = width
+		}
+		if height > 0 {
+			update.Meta["height_px"] = height
+		}
 	}
-	if height > 0 {
-		h := height
-		update.HeightPx = &h
-	}
-	return v.UpdateBlobDocument(ctx, id, update)
+	return v.UpdateObjectDocument(ctx, id, update)
 }
 
 func newDrawingID(now time.Time) (string, error) {
@@ -260,21 +391,10 @@ func newDrawingID(now time.Time) (string, error) {
 	return "drw_" + strings.ToLower(id), nil
 }
 
-func embeddedDrawingVersion(key, drawingID string) (int64, bool) {
-	prefix := drawingID + "#"
-	if !strings.HasPrefix(key, prefix) {
-		return 0, false
-	}
-	v, err := strconv.ParseInt(strings.TrimPrefix(key, prefix), 10, 64)
-	if err != nil || v < 1 {
-		return 0, false
-	}
-	return v, true
-}
-
 // SaveEmbeddedDrawing validates a drawing revision and records its
-// content-addressed schema/SVG/PNG assets under embedded_drawings["<id>#<v>"]
-// on a host KDoc node without touching the KDoc V1 AST.
+// content-addressed schema/SVG/PNG objects under
+// sidecars["embedded_drawing/<id>#<v>/<schema|svg|png>"] on a host KDoc node
+// without touching the KDoc V1 AST.
 func (v *Vault) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in EmbeddedDrawingInput) (*Node, *EmbeddedDrawingRecord, error) {
 	if v == nil {
 		return nil, nil, fmt.Errorf("vault: nil vault")
@@ -304,24 +424,22 @@ func (v *Vault) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in Em
 			}
 		}
 	}
-	blobRec, err := v.StoreBlobAsset(ctx, "embedded-drawing.drawing.json", DrawingMimeType, schema)
+	schemaRec, err := v.StoreBlobObject(ctx, "embedded-drawing.drawing.json", DrawingMimeType, schema)
 	if err != nil {
 		return nil, nil, err
 	}
-	var svgID, pngID string
+	var svgRec, pngRec *ObjectRecord
 	if len(in.SVGData) > 0 {
-		rec, err := v.StoreBlobAsset(ctx, "embedded-preview.svg", "image/svg+xml", in.SVGData)
+		svgRec, err = v.StoreBlobObject(ctx, "embedded-preview.svg", "image/svg+xml", in.SVGData)
 		if err != nil {
 			return nil, nil, err
 		}
-		svgID = rec.SHA256
 	}
 	if len(in.PNGData) > 0 {
-		rec, err := v.StoreBlobAsset(ctx, "embedded-preview.png", "image/png", in.PNGData)
+		pngRec, err = v.StoreBlobObject(ctx, "embedded-preview.png", "image/png", in.PNGData)
 		if err != nil {
 			return nil, nil, err
 		}
-		pngID = rec.SHA256
 	}
 
 	v.mu.Lock()
@@ -342,8 +460,8 @@ func (v *Vault) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in Em
 	version := in.Version
 	if version <= 0 {
 		maxVersion := cacheMaxVersion
-		for key := range node.EmbeddedDrawings {
-			if ver, ok := embeddedDrawingVersion(key, drawingID); ok && ver > maxVersion {
+		for key := range node.Sidecars {
+			if id, ver, _, ok := ParseEmbeddedDrawingSidecarKey(key); ok && id == drawingID && ver > maxVersion {
 				maxVersion = ver
 			}
 		}
@@ -352,19 +470,36 @@ func (v *Vault) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in Em
 			version = 1
 		}
 	}
-	key := transfer.DrawingKey(drawingID, version)
-	entry := EmbeddedDrawing{
-		Title:         strings.TrimSpace(in.Title),
-		WidthPx:       width,
-		HeightPx:      height,
-		SchemaAssetID: blobRec.SHA256,
-		SVGAssetID:    svgID,
-		PNGAssetID:    pngID,
+	title := strings.TrimSpace(in.Title)
+	meta := embeddedDrawingMeta(title, width, height)
+	node.SetSidecar(EmbeddedDrawingSidecarKey(drawingID, version, "schema"), ObjectRef{
+		ObjectID: schemaRec.SHA256,
+		MimeType: "application/json",
+		ByteSize: schemaRec.ByteSize,
+		Meta:     meta,
+	})
+	entry := EmbeddedDrawingRef{
+		Title:          title,
+		WidthPx:        width,
+		HeightPx:       height,
+		SchemaObjectID: schemaRec.SHA256,
 	}
-	if node.EmbeddedDrawings == nil {
-		node.EmbeddedDrawings = map[string]EmbeddedDrawing{}
+	if svgRec != nil {
+		node.SetSidecar(EmbeddedDrawingSidecarKey(drawingID, version, "svg"), ObjectRef{
+			ObjectID: svgRec.SHA256,
+			MimeType: svgRec.MediaType,
+			ByteSize: svgRec.ByteSize,
+		})
+		entry.SVGObjectID = svgRec.SHA256
 	}
-	node.EmbeddedDrawings[key] = entry
+	if pngRec != nil {
+		node.SetSidecar(EmbeddedDrawingSidecarKey(drawingID, version, "png"), ObjectRef{
+			ObjectID: pngRec.SHA256,
+			MimeType: pngRec.MediaType,
+			ByteSize: pngRec.ByteSize,
+		})
+		entry.PNGObjectID = pngRec.SHA256
+	}
 	if err := normalizeNodePayload(node); err != nil {
 		return nil, nil, err
 	}
@@ -372,7 +507,7 @@ func (v *Vault) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in Em
 		return nil, nil, err
 	}
 	bumpNode(node, v.now())
-	v.attachAssetReader(node)
+	v.attachObjectReader(node)
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, nil, err
 	}
@@ -381,7 +516,7 @@ func (v *Vault) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in Em
 	}
 	rec := &EmbeddedDrawingRecord{
 		HostNodeID: node.ID,
-		Key:        key,
+		Key:        transfer.DrawingKey(drawingID, version),
 		DrawingID:  drawingID,
 		Version:    version,
 		Title:      entry.Title,
@@ -393,7 +528,7 @@ func (v *Vault) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in Em
 }
 
 // CreateDrawingNodeFromEmbedded creates a standalone Drawing node reusing the
-// content-addressed assets of an embedded drawing revision.
+// content-addressed objects of an embedded drawing revision.
 func (v *Vault) CreateDrawingNodeFromEmbedded(ctx context.Context, hostDocID, drawingID string, version int64, title string, parentID *string) (*Node, error) {
 	if v == nil {
 		return nil, fmt.Errorf("vault: nil vault")
@@ -408,14 +543,15 @@ func (v *Vault) CreateDrawingNodeFromEmbedded(ctx context.Context, hostDocID, dr
 	if host.IsDeleted() {
 		return nil, ErrNodeDeleted
 	}
-	entry, ok := host.EmbeddedDrawings[transfer.DrawingKey(drawingID, version)]
+	refs := ExtractEmbeddedDrawingRefs(host.Sidecars)
+	entry, ok := refs[transfer.DrawingKey(drawingID, version)]
 	if !ok {
 		return nil, ErrDrawingNotFound
 	}
-	if entry.SchemaAssetID == "" {
-		return nil, fmt.Errorf("%w: embedded drawing has no schema asset", ErrInvalidDrawing)
+	if entry.SchemaObjectID == "" {
+		return nil, fmt.Errorf("%w: embedded drawing has no schema object", ErrInvalidDrawing)
 	}
-	rec, err := v.GetAssetRecord(ctx, entry.SchemaAssetID)
+	rec, err := v.GetObjectRecord(ctx, entry.SchemaObjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -429,22 +565,71 @@ func (v *Vault) CreateDrawingNodeFromEmbedded(ctx context.Context, hostDocID, dr
 	filename := drawingFilename(name, fmt.Sprintf("%s-v%d.drawing.json", drawingID, version))
 	width, height := entry.WidthPx, entry.HeightPx
 	if width <= 0 || height <= 0 {
-		if entry.SVGAssetID != "" {
-			if _, svg, rerr := v.ReadAssetBytes(ctx, entry.SVGAssetID); rerr == nil {
+		if entry.SVGObjectID != "" {
+			if _, svg, rerr := v.ReadObjectBytes(ctx, entry.SVGObjectID); rerr == nil {
 				width, height = transfer.ExtractSVGDimensions(svg)
 			}
 		}
 	}
+	var sidecars map[string]ObjectRef
+	if entry.SVGObjectID != "" {
+		if svgRec, serr := v.GetObjectRecord(ctx, entry.SVGObjectID); serr == nil {
+			sidecars = map[string]ObjectRef{}
+			sidecars[SidecarPreviewSVG] = ObjectRef{
+				ObjectID: svgRec.SHA256,
+				MimeType: svgRec.MediaType,
+				ByteSize: svgRec.ByteSize,
+			}
+		} else if svgRef, exists := host.Sidecar(EmbeddedDrawingSidecarKey(drawingID, version, "svg")); exists {
+			sidecars = map[string]ObjectRef{}
+			sidecars[SidecarPreviewSVG] = ObjectRef{
+				ObjectID: svgRef.ObjectID,
+				MimeType: svgRef.MimeType,
+				ByteSize: svgRef.ByteSize,
+			}
+		}
+	}
+	if entry.PNGObjectID != "" {
+		if sidecars == nil {
+			sidecars = map[string]ObjectRef{}
+		}
+		if pngRec, perr := v.GetObjectRecord(ctx, entry.PNGObjectID); perr == nil {
+			sidecars[SidecarPreviewPNG] = ObjectRef{
+				ObjectID: pngRec.SHA256,
+				MimeType: pngRec.MediaType,
+				ByteSize: pngRec.ByteSize,
+			}
+		} else if pngRef, exists := host.Sidecar(EmbeddedDrawingSidecarKey(drawingID, version, "png")); exists {
+			sidecars[SidecarPreviewPNG] = ObjectRef{
+				ObjectID: pngRef.ObjectID,
+				MimeType: pngRef.MimeType,
+				ByteSize: pngRef.ByteSize,
+			}
+		}
+	}
+	var meta map[string]any
+	if width > 0 || height > 0 {
+		meta = map[string]any{}
+		if width > 0 {
+			meta["width_px"] = width
+		}
+		if height > 0 {
+			meta["height_px"] = height
+		}
+	}
 	return v.CreateNode(ctx, CreateNodeInput{
-		Kind:              NodeKindDocument,
-		DocType:           DocTypeDrawing,
-		Title:             name,
-		ParentID:          parentID,
-		Blob:              &NodeBlob{AssetID: rec.SHA256, Filename: filename, MimeType: DrawingMimeType, ByteSize: rec.ByteSize},
-		PreviewSVGAssetID: entry.SVGAssetID,
-		PreviewPNGAssetID: entry.PNGAssetID,
-		WidthPx:           width,
-		HeightPx:          height,
+		Kind:     NodeKindDocument,
+		DocType:  DocTypeDrawing,
+		Title:    name,
+		ParentID: parentID,
+		Payload: &ObjectRef{
+			ObjectID: rec.SHA256,
+			Filename: filename,
+			MimeType: DrawingMimeType,
+			ByteSize: rec.ByteSize,
+		},
+		Sidecars: sidecars,
+		Meta:     meta,
 	})
 }
 
@@ -454,7 +639,7 @@ func (v *Vault) ReadDrawingSchemaJSON(ctx context.Context, docID string) (*Node,
 	if err != nil {
 		return nil, nil, err
 	}
-	data, err := v.readNodeBlobBytes(node)
+	data, err := v.readNodePayloadBytes(node)
 	if err != nil {
 		return node, nil, err
 	}
@@ -473,12 +658,13 @@ func embeddedDrawingData(ctx context.Context, v *Vault, drawingID string, versio
 	}
 	key := transfer.DrawingKey(drawingID, version)
 	var chosen *Node
-	var entry EmbeddedDrawing
+	var entry EmbeddedDrawingRef
 	for _, node := range nodes {
 		if node == nil || node.IsDeleted() {
 			continue
 		}
-		e, ok := node.EmbeddedDrawings[key]
+		refs := ExtractEmbeddedDrawingRefs(node.Sidecars)
+		e, ok := refs[key]
 		if !ok {
 			continue
 		}
@@ -490,11 +676,11 @@ func embeddedDrawingData(ctx context.Context, v *Vault, drawingID string, versio
 	if chosen == nil {
 		return nil, ErrDrawingNotFound
 	}
-	read := func(assetID string) ([]byte, error) {
-		if assetID == "" {
+	read := func(objectID string) ([]byte, error) {
+		if objectID == "" {
 			return nil, ErrNotFound
 		}
-		return readAssetBytesDirect(v.AssetsDir(), v.Cipher(), v.MaxAssetBytes(), assetID)
+		return readObjectBytesDirect(v.ObjectsDir(), v.Cipher(), v.MaxObjectBytes(), objectID)
 	}
 	snap := DrawingSnapshot{
 		DrawingID: drawingID,
@@ -505,7 +691,7 @@ func embeddedDrawingData(ctx context.Context, v *Vault, drawingID string, versio
 		StoredAt:  chosen.UpdatedAt,
 	}
 	data := &DrawingData{Snapshot: snap}
-	if raw, rerr := read(entry.SchemaAssetID); rerr == nil && len(raw) > 0 {
+	if raw, rerr := read(entry.SchemaObjectID); rerr == nil && len(raw) > 0 {
 		data.Schema = raw
 		snap.HasSchema = true
 		snap.SchemaSHA256 = SumSHA256Hex(raw)
@@ -515,7 +701,7 @@ func embeddedDrawingData(ctx context.Context, v *Vault, drawingID string, versio
 			snap.ExtractedText = strings.TrimSpace(transfer.ExtractDrawingText(schema))
 		}
 	}
-	if raw, rerr := read(entry.SVGAssetID); rerr == nil && len(raw) > 0 {
+	if raw, rerr := read(entry.SVGObjectID); rerr == nil && len(raw) > 0 {
 		data.SVG = raw
 		snap.HasSVG = true
 		snap.SVGSHA256 = SumSHA256Hex(raw)
@@ -524,7 +710,7 @@ func embeddedDrawingData(ctx context.Context, v *Vault, drawingID string, versio
 			snap.WidthPx, snap.HeightPx = transfer.ExtractSVGDimensions(raw)
 		}
 	}
-	if raw, rerr := read(entry.PNGAssetID); rerr == nil && len(raw) > 0 {
+	if raw, rerr := read(entry.PNGObjectID); rerr == nil && len(raw) > 0 {
 		data.PNG = raw
 		snap.HasPNG = true
 		snap.PNGSHA256 = SumSHA256Hex(raw)

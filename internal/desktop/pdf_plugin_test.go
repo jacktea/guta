@@ -35,9 +35,9 @@ func TestProtocolServesPDFJSStaticAssetsAndAssetRangeStreaming(t *testing.T) {
 	}
 	defer func() { _ = v.Close() }()
 	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n")
-	rec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", pdfBytes)
+	rec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", pdfBytes)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	handler := desktop.NewProtocolHandler(frontendFS, desktop.NewVaultAssetResolver(func() *vault.Vault { return v }))
 
@@ -131,25 +131,32 @@ func TestHostBridgeExportAnnotatedPDFWritesCopyAndLeavesBlobImmutable(t *testing
 	}
 	v := state.App().ActiveVault()
 	original := []byte("%PDF-1.4\noriginal bytes\n")
-	pdfRec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", original)
+	pdfRec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", original)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
-	annRec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[]}`))
+	annRec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[]}`))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset ann: %v", err)
+		t.Fatalf("StoreBlobObject ann: %v", err)
 	}
 	node, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Paper",
-		Blob: &vault.NodeBlob{
-			AssetID:  pdfRec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256,
 			Filename: "paper.pdf",
 			MimeType: "application/pdf",
 			ByteSize: pdfRec.ByteSize,
 		},
-		AnnotationsAssetID: annRec.SHA256,
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {
+				ObjectID: annRec.SHA256,
+				Filename: "annotations.json",
+				MimeType: "application/json",
+				ByteSize: annRec.ByteSize,
+			},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode: %v", err)
@@ -172,8 +179,8 @@ func TestHostBridgeExportAnnotatedPDFWritesCopyAndLeavesBlobImmutable(t *testing
 	if err != nil || !bytes.Equal(raw, annotated) {
 		t.Fatalf("exported file = %q err=%v", string(raw), err)
 	}
-	// Original PDF blob and node envelope references remain untouched.
-	_, originalAfter, err := v.ReadAssetBytes(ctx, pdfRec.SHA256)
+	// Original PDF object and node envelope references remain untouched.
+	_, originalAfter, err := v.ReadObjectBytes(ctx, pdfRec.SHA256)
 	if err != nil || !bytes.Equal(originalAfter, original) {
 		t.Fatalf("original blob mutated: %q err=%v", string(originalAfter), err)
 	}
@@ -181,7 +188,7 @@ func TestHostBridgeExportAnnotatedPDFWritesCopyAndLeavesBlobImmutable(t *testing
 	if err != nil {
 		t.Fatalf("GetNode: %v", err)
 	}
-	if nodeAfter.Blob == nil || nodeAfter.Blob.AssetID != pdfRec.SHA256 || nodeAfter.AnnotationsAssetID != annRec.SHA256 || nodeAfter.Rev != node.Rev {
+	if nodeAfter.Payload == nil || nodeAfter.Payload.ObjectID != pdfRec.SHA256 || nodeAfter.SidecarObjectID(vault.SidecarAnnotations) != annRec.SHA256 || nodeAfter.Rev != node.Rev {
 		t.Fatalf("export mutated node envelope: before=%+v after=%+v", node, nodeAfter)
 	}
 
@@ -211,12 +218,12 @@ func TestHostBridgeExportAnnotatedPDFUsesSavePickerWhenOutPathMissing(t *testing
 		t.Fatalf("CreateVault: %v", err)
 	}
 	v := state.App().ActiveVault()
-	pdfRec, _ := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\n"))
+	pdfRec, _ := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\n"))
 	node, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Paper",
-		Blob:    &vault.NodeBlob{AssetID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode: %v", err)
@@ -255,20 +262,22 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 		t.Fatalf("CreateVault: %v", err)
 	}
 	v := state.App().ActiveVault()
-	pdfRec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nbody\n"))
+	pdfRec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nbody\n"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset pdf: %v", err)
+		t.Fatalf("StoreBlobObject pdf: %v", err)
 	}
-	baseAnn, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[]}`))
+	baseAnn, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[]}`))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset base ann: %v", err)
+		t.Fatalf("StoreBlobObject base ann: %v", err)
 	}
 	node, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
-		Kind:               vault.NodeKindDocument,
-		DocType:            vault.DocTypeFile,
-		Title:              "Paper",
-		Blob:               &vault.NodeBlob{AssetID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
-		AnnotationsAssetID: baseAnn.SHA256,
+		Kind:    vault.NodeKindDocument,
+		DocType: vault.DocTypeFile,
+		Title:   "Paper",
+		Payload: &vault.ObjectRef{ObjectID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {ObjectID: baseAnn.SHA256, Filename: "annotations.json", MimeType: "application/json", ByteSize: baseAnn.ByteSize},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode: %v", err)
@@ -280,7 +289,7 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 		t.Fatalf("initial sync: %v", err)
 	}
 
-	localAnn, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{
+	localAnn, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(`{
 		"version":"1.0",
 		"annotations":[
 			{"id":"a1","pageIndex":0,"type":"highlight","metadata":{"createdAt":100,"updatedAt":300,"content":"local newer"}},
@@ -288,10 +297,15 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 		]
 	}`))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset local ann: %v", err)
+		t.Fatalf("StoreBlobObject local ann: %v", err)
 	}
 	updatePDFNodeLocal(t, v, node.ID, func(in *vault.ResolvedNodeInput) {
-		in.AnnotationsAssetID = &localAnn.SHA256
+		if in.Sidecars == nil {
+			in.Sidecars = map[string]vault.ObjectRef{}
+		}
+		in.Sidecars[vault.SidecarAnnotations] = vault.ObjectRef{
+			ObjectID: localAnn.SHA256, Filename: "annotations.json", MimeType: "application/json", ByteSize: localAnn.ByteSize,
+		}
 	})
 	remoteRaw := []byte(`{
 		"version":"1.0",
@@ -303,10 +317,12 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 	}`)
 	remoteAnnSHA := putDesktopRemoteAsset(t, srv, "annotations.json", "application/json", remoteRaw)
 	remote := desktopRemoteDoc(t, srv, node.ID)
-	remote.AnnotationsAssetID = remoteAnnSHA
+	remote.SetSidecar(vault.SidecarAnnotations, vault.ObjectRef{
+		ObjectID: remoteAnnSHA, Filename: "annotations.json", MimeType: "application/json", ByteSize: int64(len(remoteRaw)),
+	})
 	remote.Rev++
-	if remote.Blob != nil {
-		remote.ContentHash = vault.BlobContentHash(remote.Blob.AssetID)
+	if remote.Payload != nil {
+		remote.ContentHash = vault.ObjectContentHash(remote.Payload.ObjectID)
 	}
 	if remote.Tags == nil {
 		remote.Tags = []string{}
@@ -315,7 +331,7 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CanonicalEnvelopeJSON remote: %v", err)
 	}
-	srv.SetFile("docs/"+remote.ID+vault.NodeFileSuffix, remoteRawEnvelope)
+	srv.SetFile("nodes/"+remote.ID+vault.NodeFileSuffix, remoteRawEnvelope)
 	if res, err := state.SyncNow(ctx); err != nil || res.Conflicts != 1 {
 		t.Fatalf("conflict sync = %+v err=%v", res, err)
 	}
@@ -331,7 +347,7 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 	if panel.File == nil || panel.File.AnnotationsMerge == nil {
 		t.Fatalf("panel missing annotations merge detail: %+v", panel)
 	}
-	if !panel.File.AnnotationsOnly || panel.File.BlobConflict {
+	if !panel.File.AnnotationsOnly || panel.File.PayloadConflict {
 		t.Fatalf("panel classification = %+v", panel.File)
 	}
 	auto := panel.File.AnnotationsMerge
@@ -356,15 +372,16 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 	if resolved.Rev != beforeResolve.Rev+1 {
 		t.Fatalf("resolved rev = %d, want %d", resolved.Rev, beforeResolve.Rev+1)
 	}
-	if resolved.Blob == nil || resolved.Blob.AssetID != pdfRec.SHA256 {
-		t.Fatalf("PDF blob changed during annotations merge: %+v", resolved.Blob)
+	if resolved.Payload == nil || resolved.Payload.ObjectID != pdfRec.SHA256 {
+		t.Fatalf("PDF payload changed during annotations merge: %+v", resolved.Payload)
 	}
-	if resolved.AnnotationsAssetID == "" || resolved.AnnotationsAssetID == localAnn.SHA256 || resolved.AnnotationsAssetID == remoteAnnSHA {
-		t.Fatalf("annotations sidecar not re-created: %q", resolved.AnnotationsAssetID)
+	resolvedAnnID := resolved.SidecarObjectID(vault.SidecarAnnotations)
+	if resolvedAnnID == "" || resolvedAnnID == localAnn.SHA256 || resolvedAnnID == remoteAnnSHA {
+		t.Fatalf("annotations sidecar not re-created: %q", resolvedAnnID)
 	}
-	_, mergedRaw, err := v.ReadAssetBytes(ctx, resolved.AnnotationsAssetID)
+	_, mergedRaw, err := v.ReadObjectBytes(ctx, resolvedAnnID)
 	if err != nil {
-		t.Fatalf("ReadAssetBytes merged: %v", err)
+		t.Fatalf("ReadObjectBytes merged: %v", err)
 	}
 	var merged struct {
 		Version     string `json:"version"`
@@ -395,7 +412,7 @@ func TestDesktopPDFAnnotationConflictPanelMergeByIDAndUpdatedAt(t *testing.T) {
 		t.Fatalf("post-merge sync = %+v err=%v", res, err)
 	}
 	// Original PDF bytes still unchanged after sync.
-	_, pdfAfter, err := v.ReadAssetBytes(ctx, pdfRec.SHA256)
+	_, pdfAfter, err := v.ReadObjectBytes(ctx, pdfRec.SHA256)
 	if err != nil || string(pdfAfter) != "%PDF-1.4\nbody\n" {
 		t.Fatalf("original PDF bytes changed: %q err=%v", string(pdfAfter), err)
 	}
@@ -412,15 +429,13 @@ func updatePDFNodeLocal(t *testing.T, v *vault.Vault, id string, fn func(*vault.
 		Title:     node.Title,
 		SortOrder: node.SortOrder,
 		Tags:      append([]string(nil), node.Tags...),
-		Blob:      node.Blob,
+		Payload:   node.Payload,
+		Sidecars:  vault.CloneSidecars(node.Sidecars),
+		Meta:      vault.CloneMeta(node.Meta),
 	}
 	if node.ParentID != nil {
 		p := *node.ParentID
 		in.ParentID = &p
-	}
-	if node.AnnotationsAssetID != "" {
-		ann := node.AnnotationsAssetID
-		in.AnnotationsAssetID = &ann
 	}
 	fn(&in)
 	if _, err := v.ApplyResolvedNode(ctx, id, in); err != nil {
@@ -435,7 +450,7 @@ func putDesktopRemoteAsset(t *testing.T, srv *webtest.Server, filename, _ string
 	if ext == "" {
 		ext = "json"
 	}
-	rel := "assets/" + sha[:2] + "/" + sha + "." + ext
+	rel := "objects/" + sha[:2] + "/" + sha + "." + ext
 	srv.SetFile(rel, data)
 	return sha
 }
@@ -455,16 +470,16 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 	}
 	v := state.App().ActiveVault()
 	pdfBytes := []byte("%PDF-1.4\noriginal pdf immutable\n%%EOF\n")
-	pdfRec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", pdfBytes)
+	pdfRec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", pdfBytes)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset pdf: %v", err)
+		t.Fatalf("StoreBlobObject pdf: %v", err)
 	}
 	pdfNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Paper",
-		Blob: &vault.NodeBlob{
-			AssetID:  pdfRec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256,
 			Filename: "paper.pdf",
 			MimeType: "application/pdf",
 			ByteSize: pdfRec.ByteSize,
@@ -484,7 +499,7 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenTab pdf: %v", err)
 	}
-	if !pdfTab.AssetReady || pdfTab.DocType != "file" || pdfTab.MimeType != "application/pdf" {
+	if !pdfTab.ObjectReady || pdfTab.DocType != "file" || pdfTab.MimeType != "application/pdf" {
 		t.Fatalf("pdf tab = %+v", pdfTab)
 	}
 
@@ -520,19 +535,20 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode after switch: %v", err)
 	}
-	if nodeAfterSwitch.Rev != pdfNode.Rev+1 || nodeAfterSwitch.AnnotationsAssetID == "" {
+	switchAnnID := nodeAfterSwitch.SidecarObjectID(vault.SidecarAnnotations)
+	if nodeAfterSwitch.Rev != pdfNode.Rev+1 || switchAnnID == "" {
 		t.Fatalf("sidecar not saved on tab switch: %+v", nodeAfterSwitch)
 	}
-	if nodeAfterSwitch.Blob == nil || nodeAfterSwitch.Blob.AssetID != pdfRec.SHA256 {
-		t.Fatalf("original PDF blob rewritten: %+v", nodeAfterSwitch.Blob)
+	if nodeAfterSwitch.Payload == nil || nodeAfterSwitch.Payload.ObjectID != pdfRec.SHA256 {
+		t.Fatalf("original PDF payload rewritten: %+v", nodeAfterSwitch.Payload)
 	}
-	_, pdfDataAfter, err := v.ReadAssetBytes(ctx, pdfRec.SHA256)
+	_, pdfDataAfter, err := v.ReadObjectBytes(ctx, pdfRec.SHA256)
 	if err != nil || !bytes.Equal(pdfDataAfter, pdfBytes) {
 		t.Fatalf("PDF bytes changed: %q err=%v", string(pdfDataAfter), err)
 	}
-	_, savedAnn, err := v.ReadAssetBytes(ctx, nodeAfterSwitch.AnnotationsAssetID)
+	_, savedAnn, err := v.ReadObjectBytes(ctx, switchAnnID)
 	if err != nil {
-		t.Fatalf("ReadAssetBytes annotations: %v", err)
+		t.Fatalf("ReadObjectBytes annotations: %v", err)
 	}
 	var decoded map[string]any
 	if err := json.Unmarshal(savedAnn, &decoded); err != nil || decoded["version"] != "1.0" {
@@ -557,7 +573,7 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 	if res, err := state.SyncNow(ctx); err != nil || res.Pushed == 0 || res.Conflicts != 0 {
 		t.Fatalf("SyncNow after sidecar save = %+v err=%v", res, err)
 	}
-	sidecarRel := "assets/" + nodeAfterSwitch.AnnotationsAssetID[:2] + "/" + nodeAfterSwitch.AnnotationsAssetID + ".json"
+	sidecarRel := "objects/" + switchAnnID[:2] + "/" + switchAnnID + ".json"
 	if !srv.Exists(sidecarRel) {
 		t.Fatalf("annotations sidecar %s not pushed to WebDAV", sidecarRel)
 	}
@@ -567,7 +583,7 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 		t.Fatalf("ActivateTab pdf: %v", err)
 	}
 	applied := rt.activeDocument()
-	if applied.DocID != pdfNode.ID || applied.AnnotationsAssetID != nodeAfterSwitch.AnnotationsAssetID ||
+	if applied.DocID != pdfNode.ID || applied.Sidecars[vault.SidecarAnnotations].ObjectID != switchAnnID ||
 		applied.ViewState["page"] != float64(3) || applied.ViewState["zoom"] != 1.5 {
 		t.Fatalf("active PDF payload restore = %+v", applied)
 	}
@@ -585,7 +601,8 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 		t.Fatalf("OnWindowBlur: %v", err)
 	}
 	nodeAfterBlur, _ := v.GetNode(ctx, pdfNode.ID)
-	if nodeAfterBlur.Rev != nodeAfterSwitch.Rev+1 || nodeAfterBlur.AnnotationsAssetID == nodeAfterSwitch.AnnotationsAssetID {
+	blurAnnID := nodeAfterBlur.SidecarObjectID(vault.SidecarAnnotations)
+	if nodeAfterBlur.Rev != nodeAfterSwitch.Rev+1 || blurAnnID == switchAnnID {
 		t.Fatalf("blur flush did not save sidecar: before=%+v after=%+v", nodeAfterSwitch, nodeAfterBlur)
 	}
 	// Close flush persists a third revision.
@@ -603,22 +620,23 @@ func TestPDFSidecarFlushLifecycleViewStateAnchorAndSync(t *testing.T) {
 		t.Fatalf("CloseTab pdf: %v", err)
 	}
 	nodeAfterClose, _ := v.GetNode(ctx, pdfNode.ID)
-	if nodeAfterClose.Rev != nodeAfterBlur.Rev+1 || nodeAfterClose.AnnotationsAssetID == nodeAfterBlur.AnnotationsAssetID {
+	closeAnnID := nodeAfterClose.SidecarObjectID(vault.SidecarAnnotations)
+	if nodeAfterClose.Rev != nodeAfterBlur.Rev+1 || closeAnnID == blurAnnID {
 		t.Fatalf("close flush did not save sidecar: before=%+v after=%+v", nodeAfterBlur, nodeAfterClose)
 	}
-	if nodeAfterClose.Blob == nil || nodeAfterClose.Blob.AssetID != pdfRec.SHA256 {
-		t.Fatalf("flush lifecycle rewrote original PDF blob: %+v", nodeAfterClose.Blob)
+	if nodeAfterClose.Payload == nil || nodeAfterClose.Payload.ObjectID != pdfRec.SHA256 {
+		t.Fatalf("flush lifecycle rewrote original PDF payload: %+v", nodeAfterClose.Payload)
 	}
 
 	// #page_N anchor payload carries annotations sidecar and view state for restore.
-	rt.current = desktop.ActiveDocument{}
+	rt.current = desktop.ActiveNodePayload{}
 	if _, err := state.OpenDocumentAt(ctx, pdfNode.ID, "page_2", 0); err != nil {
 		t.Fatalf("OpenDocumentAt pdf anchor: %v", err)
 	}
 	anchorApplied := rt.activeDocument()
 	if anchorApplied.DocID != pdfNode.ID || anchorApplied.Anchor != "page_2" ||
-		anchorApplied.AnnotationsAssetID != nodeAfterClose.AnnotationsAssetID ||
-		anchorApplied.BlobURL != "mygo://asset/"+pdfRec.SHA256 || !anchorApplied.AssetReady {
+		anchorApplied.Sidecars[vault.SidecarAnnotations].ObjectID != closeAnnID ||
+		anchorApplied.ObjectURL != "mygo://asset/"+pdfRec.SHA256 || !anchorApplied.ObjectReady {
 		t.Fatalf("anchored PDF payload = %+v", anchorApplied)
 	}
 }
@@ -634,12 +652,14 @@ func TestDesktopPDFAnnotationConflictUsesRuntimeMergedSidecar(t *testing.T) {
 		t.Fatalf("CreateVault: %v", err)
 	}
 	v := state.App().ActiveVault()
-	pdfRec, _ := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nbody\n"))
-	baseAnn, _ := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[]}`))
+	pdfRec, _ := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\nbody\n"))
+	baseAnn, _ := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[]}`))
 	node, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Paper",
-		Blob:               &vault.NodeBlob{AssetID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
-		AnnotationsAssetID: baseAnn.SHA256,
+		Payload: &vault.ObjectRef{ObjectID: pdfRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {ObjectID: baseAnn.SHA256, Filename: "annotations.json", MimeType: "application/json", ByteSize: baseAnn.ByteSize},
+		},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode: %v", err)
@@ -650,21 +670,30 @@ func TestDesktopPDFAnnotationConflictUsesRuntimeMergedSidecar(t *testing.T) {
 	if _, err := state.SyncNow(ctx); err != nil {
 		t.Fatalf("initial sync: %v", err)
 	}
-	localAnn, _ := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[{"id":"tie","metadata":{"content":"local"}}]}`))
-	updatePDFNodeLocal(t, v, node.ID, func(in *vault.ResolvedNodeInput) { in.AnnotationsAssetID = &localAnn.SHA256 })
+	localAnn, _ := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(`{"version":"1.0","annotations":[{"id":"tie","metadata":{"content":"local"}}]}`))
+	updatePDFNodeLocal(t, v, node.ID, func(in *vault.ResolvedNodeInput) {
+		if in.Sidecars == nil {
+			in.Sidecars = map[string]vault.ObjectRef{}
+		}
+		in.Sidecars[vault.SidecarAnnotations] = vault.ObjectRef{
+			ObjectID: localAnn.SHA256, Filename: "annotations.json", MimeType: "application/json", ByteSize: localAnn.ByteSize,
+		}
+	})
 	remoteRaw := []byte(`{"version":"1.0","annotations":[{"id":"tie","metadata":{"content":"remote"}}]}`)
 	remoteSHA := putDesktopRemoteAsset(t, srv, "annotations.json", "application/json", remoteRaw)
 	remote := desktopRemoteDoc(t, srv, node.ID)
-	remote.AnnotationsAssetID = remoteSHA
+	remote.SetSidecar(vault.SidecarAnnotations, vault.ObjectRef{
+		ObjectID: remoteSHA, Filename: "annotations.json", MimeType: "application/json", ByteSize: int64(len(remoteRaw)),
+	})
 	remote.Rev++
-	if remote.Blob != nil {
-		remote.ContentHash = vault.BlobContentHash(remote.Blob.AssetID)
+	if remote.Payload != nil {
+		remote.ContentHash = vault.ObjectContentHash(remote.Payload.ObjectID)
 	}
 	if remote.Tags == nil {
 		remote.Tags = []string{}
 	}
 	envRaw, _ := vault.CanonicalEnvelopeJSON(remote)
-	srv.SetFile("docs/"+remote.ID+vault.NodeFileSuffix, envRaw)
+	srv.SetFile("nodes/"+remote.ID+vault.NodeFileSuffix, envRaw)
 	if res, err := state.SyncNow(ctx); err != nil || res.Conflicts != 1 {
 		t.Fatalf("conflict sync = %+v err=%v", res, err)
 	}
@@ -696,10 +725,10 @@ func TestDesktopPDFAnnotationConflictUsesRuntimeMergedSidecar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfirmConflictMerge: %v", err)
 	}
-	if resolved.Blob == nil || resolved.Blob.AssetID != pdfRec.SHA256 {
-		t.Fatalf("PDF blob changed: %+v", resolved.Blob)
+	if resolved.Payload == nil || resolved.Payload.ObjectID != pdfRec.SHA256 {
+		t.Fatalf("PDF payload changed: %+v", resolved.Payload)
 	}
-	_, mergedRaw, _ := v.ReadAssetBytes(ctx, resolved.AnnotationsAssetID)
+	_, mergedRaw, _ := v.ReadObjectBytes(ctx, resolved.SidecarObjectID(vault.SidecarAnnotations))
 	if !strings.Contains(string(mergedRaw), "runtime remote choice") {
 		t.Fatalf("runtime merged annotations not persisted: %s", mergedRaw)
 	}

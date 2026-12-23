@@ -162,7 +162,7 @@ func (v *Vault) StoreDrawing(ctx context.Context, in DrawingInput) (*DrawingSnap
 }
 
 // GetDrawing loads the snapshot payloads for one drawing revision. Active Node
-// Envelope embedded_drawings assets are preferred; historical read-only
+// Envelope embedded_drawing sidecar objects are preferred; historical read-only
 // .vault/cache/drawings snapshots remain as a backward-compatible fallback.
 func (v *Vault) GetDrawing(ctx context.Context, drawingID string, version int64) (*DrawingData, error) {
 	if !IsValidDrawingID(drawingID) {

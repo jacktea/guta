@@ -1,216 +1,49 @@
 @import "@docfabric/kdoc-editor-bundle/styles.css";
 @import "@docfabric/kdoc-editor-bundle/diff/styles.css";
-@import "@docfabric/kdoc-editor-bundle/theme.css";
 
 :root {
   --gota-bg: #ffffff;
   --gota-bg-secondary: #f6f6f6;
+  --gota-surface-hover: #eaeaea;
   --gota-border: #e4e4e4;
+  --gota-border-strong: #c8cdd3;
+  --gota-canvas: #f1f2f4;
   --gota-fg: #222222;
-  --gota-muted: #707070;
-  --gota-accent: #2563eb;
-  --gota-accent-soft: rgba(37, 99, 235, 0.12);
-  --gota-scrollbar-thumb: rgba(31, 35, 40, 0.22);
-  --gota-scrollbar-thumb-hover: rgba(31, 35, 40, 0.38);
+  --gota-muted: #6b7280;
+  --gota-accent: #7c3aed;
+  --gota-accent-hover: #6d28d9;
+  --gota-accent-soft: rgba(124, 58, 237, 0.16);
+  --gota-accent-fg: #ffffff;
+  --gota-link: #6d28d9;
+  --gota-danger: #dc2626;
+  --gota-warning: #d97706;
+  --gota-success: #16a34a;
+  --gota-scrollbar-thumb: rgba(0, 0, 0, 0.22);
+  --gota-scrollbar-thumb-hover: rgba(0, 0, 0, 0.38);
 
-  /* Override DocFabric's default green admin-console fallback tokens with a
-     clean neutral gray + blue palette shared by kdoc-editor, portals, and diff. */
-  --console-surface: #ffffff;
+  /* Fallback palette before JS applies the active theme via theme.ts.
+     kdoc-editor/theme.css consumes --console-* (and --kdoc-editor-tok-*)
+     natively across the editor, portals, and diff views. */
+  --console-surface: var(--gota-bg);
   --console-surface-channels: 255 255 255;
-  --console-sidebar: #f6f8fa;
-  --console-canvas: #f3f4f6;
-  --console-hover: #eaeef2;
-  --console-selected: #e8f0fe;
-  --console-selection-line: #bfd4fa;
-  --console-line: #d8dee4;
-  --console-control-line: #c4cdd5;
-  --console-ink: #1f2328;
-  --console-secondary: #424a53;
-  --console-muted: #59636e;
-  --console-accent: #7c3aed;
-  --console-accent-strong: #6d28d9;
+  --console-sidebar: var(--gota-bg-secondary);
+  --console-canvas: var(--gota-canvas);
+  --console-hover: var(--gota-surface-hover);
+  --console-selected: var(--gota-accent-soft);
+  --console-selection-line: var(--gota-border-strong);
+  --console-line: var(--gota-border);
+  --console-control-line: var(--gota-border-strong);
+  --console-ink: var(--gota-fg);
+  --console-secondary: var(--gota-fg);
+  --console-muted: var(--gota-muted);
+  --console-accent: var(--gota-accent);
+  --console-accent-strong: var(--gota-accent-hover);
   --console-accent-channels: 124 58 237;
-  --console-on-accent: #ffffff;
-  --primary: #7c3aed;
-  --ring: #7c3aed;
-}
-
-/* Override DocFabric's theme.css (especially `[data-kdoc-editor-theme="light"]`,
-   which otherwise replaces all `--kdoc-editor-*` and `.kdoc-body` tokens with
-   hardcoded pure white + green `#eef2ef`/`#e1efe7`/`#1a5e48` literals). Using
-   `html[data-gota-theme-id]` ensures every built-in and custom theme controls
-   the editor page, tables, inline code, block handles, portals, and diffs. */
-html[data-gota-theme-id] [data-kdoc-editor],
-html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="light"],
-html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="dark"],
-html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="auto"],
-html[data-gota-theme-id] [data-kdoc-editor-portal],
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="light"],
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="dark"],
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"],
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="light"] .kdoc-ui-dialog-content,
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="dark"] .kdoc-ui-dialog-content,
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"] .kdoc-ui-dialog-content,
-html[data-gota-theme-id] .kdoc-editor-portals,
-html[data-gota-theme-id] .document-editor,
-html[data-gota-theme-id] .snippet-body-preview,
-html[data-gota-theme-id] .kdoc-diff,
-html[data-gota-theme-id] .editor-workspace {
-  --kdoc-editor-page: var(--gota-bg);
-  --kdoc-editor-surface: var(--gota-bg);
-  --kdoc-editor-surface-channels: var(--gota-surface-channels, 255 255 255);
-  --kdoc-editor-recessed: var(--gota-bg-secondary);
-  --kdoc-editor-subtle: var(--gota-canvas, var(--gota-bg-secondary));
-  --kdoc-editor-hover: var(--gota-surface-hover, var(--gota-bg-secondary));
-  --kdoc-editor-selected: var(--gota-accent-soft);
-  --kdoc-editor-selection-border: var(--gota-border-strong, var(--gota-border));
-
-  --kdoc-editor-border: var(--gota-border);
-  --kdoc-editor-control-border: var(--gota-border-strong, var(--gota-border));
-
-  --kdoc-editor-text: var(--gota-fg);
-  --kdoc-editor-secondary: var(--gota-fg);
-  --kdoc-editor-muted: var(--gota-muted);
-  --kdoc-editor-placeholder: var(--gota-muted);
-
-  --kdoc-editor-accent: var(--gota-accent);
-  --kdoc-editor-accent-strong: var(--gota-accent-hover, var(--gota-accent));
-  --kdoc-editor-accent-channels: var(--gota-accent-channels, 124 58 237);
-  --kdoc-editor-accent-fg: var(--gota-accent-fg, #ffffff);
-  --kdoc-editor-link: var(--gota-link, var(--gota-accent));
-
-  --kdoc-editor-inline-code-bg: var(--gota-bg-secondary);
-  --kdoc-editor-inline-code-border: var(--gota-border);
-
-  --kdoc-editor-quote-border: var(--gota-quote-border, var(--gota-accent));
-  --kdoc-editor-quote-bg: var(--gota-quote-bg, var(--gota-bg-secondary));
-
-  --kdoc-editor-step-bg: var(--gota-accent-soft);
-  --kdoc-editor-step-color: var(--gota-accent);
-  --kdoc-editor-step-border: var(--gota-border-strong, var(--gota-border));
-  --kdoc-editor-step-line: var(--gota-border-strong, var(--gota-border));
-
-  --kdoc-editor-tabs-bg: var(--gota-bg);
-  --kdoc-editor-tabs-bar-bg: var(--gota-bg-secondary);
-  --kdoc-editor-tabs-border: var(--gota-border);
-  --kdoc-editor-tabs-text: var(--gota-muted);
-  --kdoc-editor-tabs-hover-bg: var(--gota-surface-hover, var(--gota-bg-secondary));
-  --kdoc-editor-tabs-active-bg: var(--gota-bg);
-  --kdoc-editor-tabs-active-color: var(--gota-accent);
-  --kdoc-editor-tabs-active-indicator: var(--gota-accent);
-
-  --kdoc-editor-details-bg: var(--gota-bg);
-  --kdoc-editor-details-border: var(--gota-border);
-  --kdoc-editor-details-summary-hover: var(--gota-accent);
-
-  --kdoc-editor-snippet-bg: var(--gota-bg-secondary);
-  --kdoc-editor-snippet-border: var(--gota-border);
-  --kdoc-editor-snippet-label-color: var(--gota-muted);
-  --kdoc-editor-snippet-badge-bg: var(--gota-accent-soft);
-  --kdoc-editor-snippet-badge-fg: var(--gota-accent);
-  --kdoc-editor-snippet-action-bg: var(--gota-bg);
-  --kdoc-editor-snippet-action-border: var(--gota-border-strong, var(--gota-border));
-  --kdoc-editor-snippet-action-fg: var(--gota-fg);
-
-  --kdoc-editor-ref-bg: var(--gota-bg);
-  --kdoc-editor-ref-border: var(--gota-border);
-  --kdoc-editor-ref-badge-bg: var(--gota-accent-soft);
-  --kdoc-editor-ref-badge-fg: var(--gota-accent);
-
-  --kdoc-editor-attachment-bg: var(--gota-bg);
-  --kdoc-editor-attachment-border: var(--gota-border);
-
-  --kdoc-editor-table-header-bg: var(--gota-code-bar, var(--gota-bg-secondary));
-  --kdoc-editor-table-border: var(--gota-border);
-
-  --kdoc-editor-math-hover-bg: var(--gota-surface-hover, var(--gota-bg-secondary));
-  --kdoc-editor-anchor-highlight-bg: var(--gota-accent-soft);
-}
-
-/* Map KDoc content/code-block/table tokens from the active root theme variables
-   so every built-in and custom theme flows cleanly into editors, portals, and diffs. */
-.kdoc-body,
-[data-kdoc-editor] .kdoc-body,
-[data-kdoc-editor-portal] .kdoc-body,
-html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="light"] .kdoc-body,
-html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="dark"] .kdoc-body,
-html[data-gota-theme-id] [data-kdoc-editor][data-kdoc-editor-theme="auto"] .kdoc-body,
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="light"] .kdoc-body,
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="dark"] .kdoc-body,
-html[data-gota-theme-id] [data-kdoc-editor-portal][data-kdoc-editor-theme="auto"] .kdoc-body,
-.kdoc-diff .kdoc-body,
-.kdoc-diff-body.kdoc-body {
-  --kdoc-text: var(--gota-fg);
-  --kdoc-muted: var(--gota-muted);
-  --kdoc-border: var(--gota-border);
-  --kdoc-container: var(--gota-bg-secondary);
-  --kdoc-page: var(--gota-bg);
-  --kdoc-brand: var(--gota-accent);
-  --kdoc-link: var(--gota-link, var(--gota-accent));
-  --kdoc-inline-bg: var(--gota-bg-secondary);
-  --kdoc-inline-border: var(--gota-border);
-  --kdoc-table-header-bg: var(--gota-code-bar, var(--gota-bg-secondary));
-  --kdoc-table-border: var(--gota-border);
-  --kdoc-step-bg: var(--gota-accent-soft);
-  --kdoc-step-color: var(--gota-accent);
-  --kdoc-step-border: var(--gota-border-strong, var(--gota-border));
-  --kdoc-step-line: var(--gota-border-strong, var(--gota-border));
-  --kdoc-tabs-bg: var(--gota-bg);
-  --kdoc-tabs-bar-bg: var(--gota-bg-secondary);
-  --kdoc-tabs-border: var(--gota-border);
-  --kdoc-tabs-text: var(--gota-muted);
-  --kdoc-tabs-hover-bg: var(--gota-surface-hover, var(--gota-bg-secondary));
-  --kdoc-tabs-active-bg: var(--gota-bg);
-  --kdoc-tabs-active-color: var(--gota-accent);
-  --kdoc-tabs-active-indicator: var(--gota-accent);
-  --kdoc-details-bg: var(--gota-bg);
-  --kdoc-details-border: var(--gota-border);
-  --kdoc-details-summary-hover: var(--gota-accent);
-  --kdoc-snippet-bg: var(--gota-bg-secondary);
-  --kdoc-snippet-border: var(--gota-border);
-  --kdoc-snippet-label-color: var(--gota-muted);
-  --kdoc-ref-bg: var(--gota-bg);
-  --kdoc-ref-border: var(--gota-border);
-  --kdoc-ref-badge-bg: var(--gota-accent-soft);
-  --kdoc-ref-badge-fg: var(--gota-accent);
-  --kdoc-attachment-bg: var(--gota-bg);
-  --kdoc-attachment-border: var(--gota-border);
-  --kdoc-code-bg: var(--gota-code-bg, var(--gota-bg-secondary));
-  --kdoc-code-bar: var(--gota-code-bar, var(--gota-surface-hover, var(--gota-bg-secondary)));
-  --kdoc-code-border: var(--gota-code-border, var(--gota-border));
-  --kdoc-code-text: var(--gota-code-text, var(--gota-fg));
-  --kdoc-code-muted: var(--gota-code-muted, var(--gota-muted));
-  --kdoc-code-badge-bg: var(--gota-surface-hover, rgba(31, 35, 40, 0.06));
-  --kdoc-code-btn-hover: var(--gota-surface-hover, rgba(31, 35, 40, 0.08));
-  --kdoc-code-btn-active-bg: var(--gota-accent-soft);
-  --kdoc-code-btn-active-fg: var(--gota-accent);
-  --kdoc-code-copied-fg: var(--gota-success, #16a34a);
-  --kdoc-quote-border: var(--gota-quote-border, var(--gota-accent));
-  --kdoc-quote-bg: var(--gota-quote-bg, var(--gota-bg-secondary));
-  --kdoc-anchor-highlight-bg: var(--gota-accent-soft);
-  --kdoc-tok-kw: var(--gota-tok-kw, #cf222e);
-  --kdoc-tok-str: var(--gota-tok-str, #0a3069);
-  --kdoc-tok-num: var(--gota-tok-num, #0550ae);
-  --kdoc-tok-com: var(--gota-tok-com, #6e7781);
-  --kdoc-tok-fn: var(--gota-tok-fn, #6d28d9);
-  --kdoc-tok-key: var(--gota-tok-key, #116329);
-  --kdoc-tok-pun: var(--gota-tok-pun, #24292f);
-}
-
-.kdoc-diff-code,
-.kdoc-diff-source-scroll {
-  --kdoc-code-bg: var(--gota-code-bg, var(--gota-bg-secondary));
-  --kdoc-code-bar: var(--gota-code-bar, var(--gota-surface-hover, var(--gota-bg-secondary)));
-  --kdoc-code-border: var(--gota-code-border, var(--gota-border));
-  --kdoc-code-text: var(--gota-code-text, var(--gota-fg));
-  --kdoc-code-muted: var(--gota-code-muted, var(--gota-muted));
-  --kdoc-tok-kw: var(--gota-tok-kw, #cf222e);
-  --kdoc-tok-str: var(--gota-tok-str, #0a3069);
-  --kdoc-tok-num: var(--gota-tok-num, #0550ae);
-  --kdoc-tok-com: var(--gota-tok-com, #6e7781);
-  --kdoc-tok-fn: var(--gota-tok-fn, #6d28d9);
-  --kdoc-tok-key: var(--gota-tok-key, #116329);
-  --kdoc-tok-pun: var(--gota-tok-pun, #24292f);
+  --console-on-accent: var(--gota-accent-fg);
+  --console-inline-code-bg: var(--gota-bg-secondary);
+  --console-inline-code-border: var(--gota-border);
+  --primary: var(--gota-accent);
+  --ring: var(--gota-accent);
 }
 
 html,
@@ -309,7 +142,7 @@ body,
 
 .gota-diff-placeholder {
   padding: 24px;
-  color: var(--kdoc-fg, #111827);
+  color: var(--gota-fg);
 }
 
 .gota-link-picker {
@@ -319,10 +152,10 @@ body,
   flex-direction: column;
   gap: 6px;
   padding: 10px;
-  border: 1px solid var(--kdoc-border, #d1d5db);
+  border: 1px solid var(--gota-border-strong, var(--gota-border));
   border-radius: 10px;
-  background: var(--kdoc-bg, #ffffff);
-  color: var(--kdoc-fg, #111827);
+  background: var(--gota-bg);
+  color: var(--gota-fg);
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
 }
 
@@ -330,8 +163,10 @@ body,
   width: 100%;
   box-sizing: border-box;
   padding: 7px 9px;
-  border: 1px solid var(--kdoc-border, #d1d5db);
+  border: 1px solid var(--gota-border-strong, var(--gota-border));
   border-radius: 6px;
+  background: var(--gota-bg);
+  color: var(--gota-fg);
   font-size: 14px;
 }
 
@@ -456,19 +291,19 @@ body,
 
 .gota-metadata-conflict-notice {
   padding: 18px 20px;
-  border: 1px solid var(--kdoc-border, #d1d5db);
+  border: 1px solid var(--gota-border-strong, var(--gota-border));
   border-radius: 8px;
-  background: rgba(245, 158, 11, 0.08);
-  color: var(--kdoc-fg, #111827);
+  background: color-mix(in srgb, var(--gota-warning, #d97706) 10%, transparent);
+  color: var(--gota-fg);
 }
 
 .gota-merge-error {
   margin-top: 10px;
   padding: 10px 12px;
-  border: 1px solid #ef4444;
+  border: 1px solid var(--gota-danger, #dc2626);
   border-radius: 6px;
-  background: rgba(239, 68, 68, 0.08);
-  color: #b91c1c;
+  background: color-mix(in srgb, var(--gota-danger, #dc2626) 10%, transparent);
+  color: var(--gota-danger, #dc2626);
   white-space: pre-wrap;
 }
 
@@ -560,24 +395,24 @@ body,
 }
 
 .gota-doc-ai-warning {
-  border-color: rgba(217, 119, 6, 0.45);
-  background: rgba(245, 158, 11, 0.1);
-  color: #b45309;
+  border-color: color-mix(in srgb, var(--gota-warning, #d97706) 45%, transparent);
+  background: color-mix(in srgb, var(--gota-warning, #d97706) 10%, transparent);
+  color: var(--gota-warning, #b45309);
 }
 
 .gota-doc-ai-note.is-ok {
-  border-color: rgba(16, 185, 129, 0.35);
-  background: rgba(16, 185, 129, 0.08);
-  color: #047857;
+  border-color: color-mix(in srgb, var(--gota-success, #16a34a) 35%, transparent);
+  background: color-mix(in srgb, var(--gota-success, #16a34a) 10%, transparent);
+  color: var(--gota-success, #047857);
 }
 
 .gota-doc-ai-error {
   padding: 8px 10px;
   border-radius: 6px;
   font-size: 12px;
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.08);
-  color: #b91c1c;
+  border: 1px solid color-mix(in srgb, var(--gota-danger, #dc2626) 50%, transparent);
+  background: color-mix(in srgb, var(--gota-danger, #dc2626) 10%, transparent);
+  color: var(--gota-danger, #dc2626);
 }
 
 .gota-doc-ai-actions,
@@ -746,7 +581,7 @@ body,
 .gota-lazy-asset-error {
   margin: 0;
   font-size: 13px;
-  color: #b91c1c;
+  color: var(--gota-danger, #dc2626);
 }
 
 .gota-lazy-asset-progress {
@@ -877,13 +712,8 @@ body,
 
 .gota-pdf-title-input:focus,
 .gota-drawing-title-input:focus {
-  border-color: var(--gota-accent, #2563eb);
-  background: var(--kdoc-bg, var(--gota-bg));
-}
-
-.gota-drawing-plugin drawing-board-designer {
-  --drawing-board-designer-border-radius: 0px;
-  --drawing-board-designer-border-color: transparent;
+  border-color: var(--gota-accent);
+  background: var(--gota-bg);
 }
 
 .gota-pdf-status {
@@ -896,7 +726,7 @@ body,
 }
 
 .gota-pdf-status[data-error="true"] {
-  color: #b91c1c;
+  color: var(--gota-danger, #dc2626);
 }
 
 .gota-pdf-export {
@@ -957,10 +787,10 @@ body,
   gap: 10px;
   max-width: min(640px, calc(100% - 32px));
   padding: 8px 12px;
-  border: 1px solid #ef4444;
+  border: 1px solid var(--gota-danger, #dc2626);
   border-radius: 8px;
-  background: var(--gota-bg, #ffffff);
-  color: #b91c1c;
+  background: var(--gota-bg);
+  color: var(--gota-danger, #dc2626);
   font-size: 12px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
 }
@@ -979,21 +809,21 @@ body,
 .gota-embedded-drawing-btn {
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--gota-border, #e4e4e4);
+  border: 1px solid var(--gota-border);
   border-radius: 6px;
   background: transparent;
-  color: var(--gota-fg, #222222);
+  color: var(--gota-fg);
   font-size: 12px;
   cursor: pointer;
 }
 
 .gota-embedded-drawing-btn:hover:not(:disabled) {
-  background: var(--gota-bg-secondary, rgba(15, 23, 42, 0.05));
+  background: var(--gota-surface-hover, var(--gota-bg-secondary));
 }
 
 .gota-embedded-drawing-btn.is-danger {
-  border-color: #ef4444;
-  color: #b91c1c;
+  border-color: var(--gota-danger, #dc2626);
+  color: var(--gota-danger, #dc2626);
 }
 
 .gota-pdf-conflict {
@@ -1056,7 +886,7 @@ body,
 }
 
 .gota-pdf-lazy-status[data-error="true"] {
-  color: #b91c1c;
+  color: var(--gota-danger, #dc2626);
 }
 
 /* Native Markdown Document Plugin (CodeMirror 6 + safe preview + text diff) */
@@ -1119,7 +949,7 @@ body,
 }
 
 .gota-markdown-status.is-error {
-  color: #b91c1c;
+  color: var(--gota-danger, #dc2626);
 }
 
 .gota-markdown-body {
@@ -1185,17 +1015,70 @@ body,
 
 .gota-markdown-preview-content .gota-md-blocked-image,
 .gota-markdown-preview-content .gota-md-blocked-link {
-  color: #b91c1c;
-  border-bottom: 1px dashed #b91c1c;
+  color: var(--gota-danger, #dc2626);
+  border-bottom: 1px dashed var(--gota-danger, #dc2626);
+}
+
+.gota-markdown-preview-content a {
+  color: var(--gota-link, var(--gota-accent));
+}
+
+.gota-markdown-preview-content code {
+  padding: 0.12em 0.36em;
+  border-radius: 4px;
+  border: 1px solid var(--gota-border);
+  background: var(--gota-bg-secondary);
+  font-size: 0.9em;
 }
 
 .gota-markdown-preview-content .gota-md-frontmatter,
 .gota-markdown-preview-content pre {
   padding: 10px 12px;
+  border: 1px solid var(--gota-code-border, var(--gota-border));
   border-radius: 6px;
-  background: var(--gota-bg-secondary);
+  background: var(--gota-code-bg, var(--gota-bg-secondary));
+  color: var(--gota-code-text, var(--gota-fg));
   overflow: auto;
   font-size: 12.5px;
+}
+
+.gota-markdown-preview-content pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.gota-markdown-preview-content blockquote {
+  margin: 0.75em 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--gota-quote-border, var(--gota-accent));
+  background: var(--gota-quote-bg, var(--gota-bg-secondary));
+  border-radius: 0 6px 6px 0;
+}
+
+.gota-markdown-preview-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75em 0;
+}
+
+.gota-markdown-preview-content th,
+.gota-markdown-preview-content td {
+  border: 1px solid var(--gota-border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.gota-markdown-preview-content th {
+  background: var(--gota-bg-secondary);
+  font-weight: 600;
+}
+
+.gota-markdown-preview-content hr {
+  border: 0;
+  border-top: 1px solid var(--gota-border);
+  margin: 1.25em 0;
 }
 
 .gota-markdown-anchor-highlight {
@@ -1335,7 +1218,7 @@ body,
 }
 
 .gota-markdown-link-picker-error {
-  color: #b91c1c;
+  color: var(--gota-danger, #dc2626);
 }
 
 .gota-markdown-link-option {

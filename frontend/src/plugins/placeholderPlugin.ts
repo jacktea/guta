@@ -65,13 +65,20 @@ async function mountPlaceholder(
     if (payload) {
       const meta = doc.createElement("dl");
       meta.className = "gota-plugin-placeholder-meta";
+      const sidecarKeys = payload.sidecars ? Object.keys(payload.sidecars).sort() : [];
       const rows: Array<[string, string]> = [
         ["Document Type", payload.doc_type ?? config.id],
         ["MIME", payload.mime_type ?? "—"],
         ["Filename", payload.filename ?? "—"],
-        ["Asset", payload.blob_asset_id ?? "—"],
-        ["Asset Ready", payload.asset_ready ? "true" : "false"],
+        ["Object", payload.object_id ?? payload.payload?.object_id ?? "—"],
+        ["Object Ready", payload.object_ready ? "true" : "false"],
       ];
+      if (sidecarKeys.length > 0) {
+        rows.push(["Sidecars", sidecarKeys.join(", ")]);
+      }
+      if (payload.meta && Object.keys(payload.meta).length > 0) {
+        rows.push(["Meta", JSON.stringify(payload.meta)]);
+      }
       for (const [label, value] of rows) {
         const dt = doc.createElement("dt");
         dt.textContent = label;
@@ -81,10 +88,10 @@ async function mountPlaceholder(
         meta.appendChild(dd);
       }
       root.appendChild(meta);
-      if (payload.blob_url) {
+      if (payload.object_url) {
         const link = doc.createElement("a");
         link.className = "gota-plugin-placeholder-asset-link";
-        link.href = payload.blob_url;
+        link.href = payload.object_url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         link.textContent = payload.filename ?? "打开原始资产";

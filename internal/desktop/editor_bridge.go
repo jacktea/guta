@@ -12,9 +12,9 @@ import (
 )
 
 // GetActiveDocument returns the active tab's document payload for editor load.
-func (b *HostBridge) GetActiveDocument(ctx context.Context) (ActiveDocument, error) {
+func (b *HostBridge) GetActiveDocument(ctx context.Context) (ActiveNodePayload, error) {
 	if b == nil || b.state == nil {
-		return ActiveDocument{}, errors.New("desktop: missing shell state")
+		return ActiveNodePayload{}, errors.New("desktop: missing shell state")
 	}
 	return b.state.GetActiveDocument(ctx)
 }
@@ -123,9 +123,9 @@ type UploadAssetRequest struct {
 	DataBase64 string `json:"data_base64"`
 }
 
-// UploadAssetResult is the content-addressed asset identity returned to the editor.
+// UploadAssetResult is the content-addressed object identity returned to the editor host.
 type UploadAssetResult struct {
-	AssetID   string `json:"asset_id"`
+	ObjectID  string `json:"object_id"`
 	SHA256    string `json:"sha256"`
 	MediaType string `json:"media_type"`
 	Extension string `json:"extension"`
@@ -133,9 +133,9 @@ type UploadAssetResult struct {
 	Deduped   bool   `json:"deduped"`
 }
 
-// AssetInfo describes an indexed local asset.
+// AssetInfo describes an indexed local object.
 type AssetInfo struct {
-	AssetID   string `json:"asset_id"`
+	ObjectID  string `json:"object_id"`
 	SHA256    string `json:"sha256"`
 	MediaType string `json:"media_type"`
 	Extension string `json:"extension"`
@@ -154,19 +154,19 @@ func (b *HostBridge) UploadAsset(ctx context.Context, req UploadAssetRequest) (U
 	}
 	encoded := strings.TrimSpace(req.DataBase64)
 	if encoded == "" {
-		return UploadAssetResult{}, fmt.Errorf("%w: missing data_base64", vault.ErrInvalidAsset)
+		return UploadAssetResult{}, fmt.Errorf("%w: missing data_base64", vault.ErrInvalidObject)
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return UploadAssetResult{}, fmt.Errorf("%w: decode base64: %v", vault.ErrInvalidAsset, err)
+		return UploadAssetResult{}, fmt.Errorf("%w: decode base64: %v", vault.ErrInvalidObject, err)
 	}
-	rec, err := v.StoreAsset(ctx, req.Filename, req.MediaType, data)
+	rec, err := v.StoreObject(ctx, req.Filename, req.MediaType, data)
 	if err != nil {
 		b.state.setStatusError(err)
 		return UploadAssetResult{}, err
 	}
 	return UploadAssetResult{
-		AssetID:   rec.SHA256,
+		ObjectID:  rec.SHA256,
 		SHA256:    rec.SHA256,
 		MediaType: rec.MediaType,
 		Extension: rec.Extension,
@@ -184,12 +184,12 @@ func (b *HostBridge) GetAssetInfo(ctx context.Context, assetID string) (AssetInf
 	if v == nil {
 		return AssetInfo{}, app.ErrNoActiveVault
 	}
-	rec, err := v.GetAssetRecord(ctx, assetID)
+	rec, err := v.GetObjectRecord(ctx, assetID)
 	if err != nil {
 		return AssetInfo{}, err
 	}
 	return AssetInfo{
-		AssetID:   rec.SHA256,
+		ObjectID:  rec.SHA256,
 		SHA256:    rec.SHA256,
 		MediaType: rec.MediaType,
 		Extension: rec.Extension,

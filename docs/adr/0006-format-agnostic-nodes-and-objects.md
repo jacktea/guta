@@ -13,10 +13,10 @@
 
 ## Consequences
 
-- **替代关系**：本决策取代 [ADR-0001](./0001-envelope-v2-and-content-addressed-blobs.md)（待代码完成切换后删除 `0001`）。[ADR-0003](./0003-sidecar-pdf-annotations-and-offscreen-extraction.md) 与 [ADR-0004](./0004-dual-track-kdoc-and-native-markdown.md) 方向保持不变，其中 `0003` 的 `annotations_asset_id` 映射到 `sidecars["annotations"]`。
+- **替代关系**：本决策取代已删除的旧 ADR-0001（节点信封 v2 与内容寻址 Blob）。[ADR-0003](./0003-sidecar-pdf-annotations-and-offscreen-extraction.md) 与 [ADR-0004](./0004-dual-track-kdoc-and-native-markdown.md) 方向保持不变，其中 `0003` 的批注数据存储在 `sidecars["annotations"]` **Sidecar Object** 中。
 - **新设备零状态还原**：全新安装的客户端打开同步过来的 `{vault.json, nodes/, objects/}` 目录（若启用加密则提供同一密钥）即可完整重建文档树、内容、批注、预览与 `.vault/index.db`，本机 `.vault/` 目录不参与同步。
 - **统一 `content_hash` 与同步触发**：所有文档类型的 `content_hash` 统一为 `"sha256:" + payload.object_id`（`kdoc` 写入前做 canonical JSON 序列化）；`sidecars` 变更不改变 `content_hash`（例如新增 PDF 批注不会误判为原 PDF 内容冲突），但仍会因信封整文件 `file_sha256` 变化而正常同步。
 - **内嵌画板与副产物约定**：1 对多的内嵌画板以 `"embedded_drawing/<id>#<ver>/schema|svg|png"` 键存入 `sidecars`，`title`/`width_px`/`height_px` 存于对应 `/schema` 条目的 `meta`（若仅存在预览则存于首个条目）；未来新增类型的专属字段一律放入 `sidecars` 或 `meta`。
 - **GC 保守安全边界**：`Node.ReferencedObjectIDs()` 统一汇总 `payload.object_id`、`sidecars[*].object_id` 与类型适配器扫描的正文内嵌引用。若某类型适配器声明正文可能内嵌对象引用（如 `kdoc`、`markdown`）且其 `payload` 本地不可读，GC 必须标记 `Unsafe = true` 并拒绝删除任何对象；同时 `kdoc` 与 `markdown` 正文默认全量拉取，不走 **Lazy Object Fetch**。
-- **`doc_type` 粒度与未知类型兜底**：`doc_type` 保持顶层内容语义族（内置 `kdoc`、`markdown`、`drawing`、`file`），PDF/DOCX/PPTX 归在 `file` 下由插件和提取器按 `(doc_type, mime_type)` 分发；存储层不拒绝未知 `doc_type`，未知类型无损存储、同步、透传 `sidecars`/`meta`，打开时回退到占位插件。
+- **`doc_type` 粒度、标识符约束与未知类型兜底**：`doc_type` 保持顶层内容语义族（内置 `kdoc`、`markdown`、`drawing`、`file`），标识符须匹配 `^[a-z0-9][a-z0-9._-]{0,63}$`（小写字母或数字开头，总长 1–64 字符，仅允许小写字母、数字、`.`、`_`、`-`）；PDF/DOCX/PPTX 归在 `file` 下由插件和提取器按 `(doc_type, mime_type)` 分发；存储层不拒绝合法的未知 `doc_type`，未知类型无损存储、同步、透传 `sidecars`/`meta`，打开时回退到占位插件。
 - **依赖边界约束**：`internal/vault` 核心包（`Node`、树操作、GC、同步接口、SQLite 索引核心）必须保持零 import `DocFabric/pkg/kdoc`，并在验收时通过依赖检查锁定。

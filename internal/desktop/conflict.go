@@ -24,6 +24,8 @@ type ConflictMergePayload struct {
 	RemoteLabel      string                      `json:"remote_label"`
 	Local            *vault.Node                 `json:"local,omitempty"`
 	Remote           *vault.Node                 `json:"remote,omitempty"`
+	LocalKdoc        map[string]any              `json:"local_kdoc,omitempty"`
+	RemoteKdoc       map[string]any              `json:"remote_kdoc,omitempty"`
 	MetadataDefaults app.MetadataMergeChoice     `json:"metadata_defaults"`
 	Markdown         *app.MarkdownConflictDetail `json:"markdown,omitempty"`
 	Drawing          *app.DrawingConflictDetail  `json:"drawing,omitempty"`
@@ -74,9 +76,19 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 		st.setStatusError(err)
 		return ConflictMergePanel{}, err
 	}
+	if detail.DocType == vault.DocTypeKDoc && detail.ContentConflict && detail.RemotePayload != nil &&
+		detail.RemotePayload.ObjectID != "" {
+		if v := st.app.ActiveVault(); v != nil && !v.HasLocalObject(ctx, detail.RemotePayload.ObjectID) {
+			if _, ferr := st.app.FetchObject(ctx, detail.RemotePayload.ObjectID, nil); ferr == nil {
+				if refreshed, gerr := st.app.GetConflictDetail(ctx, conflictID); gerr == nil {
+					detail = refreshed
+				}
+			}
+		}
+	}
 	if detail.DocType == vault.DocTypeMarkdown && detail.ContentConflict && detail.Markdown != nil &&
-		!detail.Markdown.RemoteTextAvailable && detail.Markdown.RemoteAssetID != "" {
-		if _, ferr := st.app.FetchAsset(ctx, detail.Markdown.RemoteAssetID, nil); ferr == nil {
+		!detail.Markdown.RemoteTextAvailable && detail.Markdown.RemoteObjectID != "" {
+		if _, ferr := st.app.FetchObject(ctx, detail.Markdown.RemoteObjectID, nil); ferr == nil {
 			if refreshed, gerr := st.app.GetConflictDetail(ctx, conflictID); gerr == nil {
 				detail = refreshed
 			}
@@ -120,6 +132,15 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 	st.conflictMergeMu.Unlock()
 
 	if contentDiff && (detail.DocType == vault.DocTypeKDoc || detail.DocType == vault.DocTypeDrawing || detail.DocType == vault.DocTypeMarkdown) {
+		var localKdoc, remoteKdoc map[string]any
+		if detail.DocType == vault.DocTypeKDoc {
+			if k, kerr := st.app.ReadNodeKDoc(detail.Local); kerr == nil {
+				localKdoc = k
+			}
+			if k, kerr := st.app.ReadNodeKDoc(detail.Remote); kerr == nil {
+				remoteKdoc = k
+			}
+		}
 		payload := ConflictMergePayload{
 			ConflictID:       detail.Conflict.ID,
 			NodeID:           detail.Conflict.NodeID,
@@ -130,6 +151,8 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 			RemoteLabel:      "远端 (Remote)",
 			Local:            detail.Local,
 			Remote:           detail.Remote,
+			LocalKdoc:        localKdoc,
+			RemoteKdoc:       remoteKdoc,
 			MetadataDefaults: choice,
 			Markdown:         detail.Markdown,
 			Drawing:          detail.Drawing,
@@ -137,7 +160,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 		}
 		rt := st.EditorRuntime()
 		if rt != nil {
-			doc := ActiveDocument{
+			doc := ActiveNodePayload{
 				HasDocument:   true,
 				TabID:         "conflict_" + detail.Conflict.ID,
 				DocID:         detail.Conflict.NodeID,
@@ -146,21 +169,20 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 				ViewMode:      TabViewDiff,
 				Rev:           detail.Local.Rev,
 				ContentHash:   detail.Local.ContentHash,
-				Kdoc:          detail.Local.Kdoc,
+				Payload:       cloneObjectRef(detail.Local.Payload),
+				Sidecars:      vault.CloneSidecars(detail.Local.Sidecars),
+				Meta:          vault.CloneMeta(detail.Local.Meta),
+				Kdoc:          localKdoc,
 				ConflictMerge: &payload,
 			}
-			if detail.Local.Blob != nil && detail.Local.Blob.AssetID != "" {
-				doc.BlobAssetID = detail.Local.Blob.AssetID
-				doc.BlobURL = "mygo://asset/" + detail.Local.Blob.AssetID
-				doc.MimeType = detail.Local.Blob.MimeType
-				doc.Filename = detail.Local.Blob.Filename
-			}
-			if detail.DocType == vault.DocTypeDrawing {
-				doc.PreviewSVGAssetID = detail.Local.PreviewSVGAssetID
-				doc.PreviewPNGAssetID = detail.Local.PreviewPNGAssetID
+			if detail.Local.Payload != nil && detail.Local.Payload.ObjectID != "" {
+				doc.ObjectID = detail.Local.Payload.ObjectID
+				doc.ObjectURL = "mygo://asset/" + detail.Local.Payload.ObjectID
+				doc.MimeType = detail.Local.Payload.MimeType
+				doc.Filename = detail.Local.Payload.Filename
 			}
 			if detail.DocType == vault.DocTypeMarkdown && detail.Markdown != nil {
-				doc.Payload = map[string]any{"markdown_text": detail.Markdown.LocalText}
+				doc.MarkdownText = detail.Markdown.LocalText
 			}
 			if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
 				panel.Error = aerr.Error()
@@ -173,7 +195,7 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 			}
 		}
 	} else if contentDiff && detail.DocType == vault.DocTypeFile && detail.File != nil &&
-		detail.File.AnnotationsOnly && !detail.File.BlobConflict &&
+		detail.File.AnnotationsOnly && !detail.File.PayloadConflict &&
 		detail.Local != nil && detail.Remote != nil {
 		payload := ConflictMergePayload{
 			ConflictID:       detail.Conflict.ID,
@@ -192,34 +214,34 @@ func (st *ShellState) OpenConflictMerge(ctx context.Context, conflictID string) 
 		}
 		rt := st.EditorRuntime()
 		if rt != nil {
-			blobID := ""
-			if detail.Local.Blob != nil {
-				blobID = detail.Local.Blob.AssetID
-			}
-			blobURL := ""
-			if blobID != "" {
-				blobURL = "mygo://asset/" + blobID
-			}
+			objectID := ""
 			filename := ""
-			if detail.Local.Blob != nil {
-				filename = detail.Local.Blob.Filename
+			if detail.Local.Payload != nil {
+				objectID = detail.Local.Payload.ObjectID
+				filename = detail.Local.Payload.Filename
 			}
-			doc := ActiveDocument{
-				HasDocument:        true,
-				TabID:              "conflict_" + detail.Conflict.ID,
-				DocID:              detail.Conflict.NodeID,
-				Title:              "冲突合并: " + title,
-				DocType:            string(vault.DocTypeFile),
-				MimeType:           vault.NodeMimeType(detail.Local),
-				Filename:           filename,
-				BlobAssetID:        blobID,
-				BlobURL:            blobURL,
-				AssetReady:         nodeAssetReady(st.app.ActiveVault(), detail.Local),
-				AnnotationsAssetID: detail.Local.AnnotationsAssetID,
-				ViewMode:           TabViewConflict,
-				Rev:                detail.Local.Rev,
-				ContentHash:        detail.Local.ContentHash,
-				ConflictMerge:      &payload,
+			objectURL := ""
+			if objectID != "" {
+				objectURL = "mygo://asset/" + objectID
+			}
+			doc := ActiveNodePayload{
+				HasDocument:   true,
+				TabID:         "conflict_" + detail.Conflict.ID,
+				DocID:         detail.Conflict.NodeID,
+				Title:         "冲突合并: " + title,
+				DocType:       string(vault.DocTypeFile),
+				MimeType:      vault.NodeMimeType(detail.Local),
+				Filename:      filename,
+				ObjectID:      objectID,
+				ObjectURL:     objectURL,
+				ObjectReady:   nodeObjectReady(st.app.ActiveVault(), detail.Local),
+				Payload:       cloneObjectRef(detail.Local.Payload),
+				Sidecars:      vault.CloneSidecars(detail.Local.Sidecars),
+				Meta:          vault.CloneMeta(detail.Local.Meta),
+				ViewMode:      TabViewConflict,
+				Rev:           detail.Local.Rev,
+				ContentHash:   detail.Local.ContentHash,
+				ConflictMerge: &payload,
 			}
 			if aerr := rt.ApplyDocument(ctx, doc); aerr != nil {
 				panel.Error = aerr.Error()
@@ -255,17 +277,17 @@ func (st *ShellState) ensureDrawingConflictAssets(ctx context.Context, conflictI
 		return detail
 	}
 	targets := []string{
-		detail.Drawing.RemotePreviewSVGAssetID,
-		detail.Drawing.RemotePreviewPNGAssetID,
-		detail.Drawing.RemoteBlobAssetID,
+		detail.Drawing.RemotePreviewSVGObjectID,
+		detail.Drawing.RemotePreviewPNGObjectID,
+		detail.Drawing.RemotePayloadObjectID,
 	}
 	svgErr := ""
 	for _, rawID := range targets {
-		if rawID == "" || v.HasLocalAsset(ctx, rawID) {
+		if rawID == "" || v.HasLocalObject(ctx, rawID) {
 			continue
 		}
-		if _, err := st.app.FetchAsset(ctx, rawID, nil); err != nil {
-			if rawID == detail.Drawing.RemotePreviewSVGAssetID && svgErr == "" {
+		if _, err := st.app.FetchObject(ctx, rawID, nil); err != nil {
+			if rawID == detail.Drawing.RemotePreviewSVGObjectID && svgErr == "" {
 				svgErr = err.Error()
 			}
 		}
@@ -275,7 +297,7 @@ func (st *ShellState) ensureDrawingConflictAssets(ctx context.Context, conflictI
 		detail = refreshed
 	}
 	if detail.Drawing != nil {
-		detail.Drawing.RemotePreviewSVGAvailable = detail.Drawing.RemotePreviewSVGAssetID != "" && v.HasLocalAsset(ctx, detail.Drawing.RemotePreviewSVGAssetID)
+		detail.Drawing.RemotePreviewSVGAvailable = detail.Drawing.RemotePreviewSVGObjectID != "" && v.HasLocalObject(ctx, detail.Drawing.RemotePreviewSVGObjectID)
 		if svgErr != "" && !detail.Drawing.RemotePreviewSVGAvailable {
 			detail.Drawing.RemotePreviewSVGError = svgErr
 		}
@@ -379,7 +401,7 @@ func (st *ShellState) ConfirmConflictMerge(ctx context.Context) (*vault.Node, er
 	st.conflictMergeMu.Unlock()
 
 	pdfAnnotationsOnly := panel.DocType == string(vault.DocTypeFile) && panel.File != nil &&
-		panel.File.AnnotationsOnly && !panel.File.BlobConflict
+		panel.File.AnnotationsOnly && !panel.File.PayloadConflict
 	var mergedKdoc map[string]any
 	if panel.ContentConflict && panel.DocType == string(vault.DocTypeDrawing) {
 		return nil, st.setConflictMergeError(&panel, app.ErrConflictActionRequired)
@@ -751,28 +773,28 @@ func (b *HostBridge) ResolveConflict(ctx context.Context, req app.ConflictResolv
 	return nodeInfoFromNode(node), nil
 }
 
-// CleanupUnreferencedAssets runs the manual safe asset GC pass.
-func (b *HostBridge) CleanupUnreferencedAssets(ctx context.Context) (app.AssetGCResult, error) {
+// CleanupUnreferencedObjects runs the manual safe object GC pass.
+func (b *HostBridge) CleanupUnreferencedObjects(ctx context.Context) (app.ObjectGCResult, error) {
 	if b == nil || b.state == nil {
-		return app.AssetGCResult{}, errors.New("desktop: missing shell state")
+		return app.ObjectGCResult{}, errors.New("desktop: missing shell state")
 	}
-	return b.state.CleanupUnreferencedAssets(ctx)
+	return b.state.CleanupUnreferencedObjects(ctx)
 }
 
-// SetAssetGCSafetyDays updates the asset GC safety window via HostBridge.
-func (b *HostBridge) SetAssetGCSafetyDays(ctx context.Context, days int) error {
+// SetObjectGCSafetyDays updates the object GC safety window via HostBridge.
+func (b *HostBridge) SetObjectGCSafetyDays(ctx context.Context, days int) error {
 	if b == nil || b.state == nil {
 		return errors.New("desktop: missing shell state")
 	}
-	return b.state.SetAssetGCSafetyDays(ctx, days)
+	return b.state.SetObjectGCSafetyDays(ctx, days)
 }
 
-// GetAssetGCSafetyDays returns the active asset GC safety window in days.
-func (b *HostBridge) GetAssetGCSafetyDays(_ context.Context) int {
+// GetObjectGCSafetyDays returns the active object GC safety window in days.
+func (b *HostBridge) GetObjectGCSafetyDays(_ context.Context) int {
 	if b == nil || b.state == nil || b.state.app == nil {
 		return 0
 	}
-	return int(b.state.app.AssetGCSafetyWindow() / (24 * time.Hour))
+	return int(b.state.app.ObjectGCSafetyWindow() / (24 * time.Hour))
 }
 
 type conflictFieldRow struct {

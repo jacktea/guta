@@ -20,9 +20,9 @@ import (
 )
 
 var (
-	// ErrExternalEditUnsupported indicates the node has no blob-backed asset to
+	// ErrExternalEditUnsupported indicates the node has no payload object to
 	// export for external editing.
-	ErrExternalEditUnsupported = errors.New("app: external edit requires a blob-backed document")
+	ErrExternalEditUnsupported = errors.New("app: external edit requires a payload-backed document")
 	// ErrExternalEditSessionNotFound indicates no External Edit Copy session is active.
 	ErrExternalEditSessionNotFound = errors.New("app: external edit session not found")
 	// ErrExternalEditFileMissing indicates the external edit copy was removed.
@@ -34,7 +34,7 @@ var (
 // ExternalEditSession describes one External Edit Copy tracked by the app.
 type ExternalEditSession struct {
 	NodeID         string `json:"node_id"`
-	AssetID        string `json:"asset_id"`
+	ObjectID       string `json:"object_id"`
 	OriginalSHA256 string `json:"original_sha256"`
 	CopyPath       string `json:"copy_path"`
 	CopySHA256     string `json:"copy_sha256"`
@@ -45,7 +45,7 @@ type ExternalEditSession struct {
 	DetectedAt     string `json:"detected_at,omitempty"`
 }
 
-// OriginalFileExportResult reports an exported original file blob.
+// OriginalFileExportResult reports an exported original payload object.
 type OriginalFileExportResult struct {
 	NodeID    string `json:"node_id"`
 	Filename  string `json:"filename"`
@@ -295,10 +295,10 @@ func (a *App) prepareExternalEditCopy(ctx context.Context, nodeID string, open b
 	if node.IsDeleted() {
 		return ExternalEditSession{}, vault.ErrNodeDeleted
 	}
-	if node.Kind != vault.NodeKindDocument || node.Blob == nil {
+	if node.Kind != vault.NodeKindDocument || node.Payload == nil {
 		return ExternalEditSession{}, ErrExternalEditUnsupported
 	}
-	rawFilename := strings.TrimSpace(node.Blob.Filename)
+	rawFilename := strings.TrimSpace(node.Payload.Filename)
 	if rawFilename == "" {
 		rawFilename = node.ID + ".bin"
 	}
@@ -306,7 +306,7 @@ func (a *App) prepareExternalEditCopy(ctx context.Context, nodeID string, open b
 	if err != nil {
 		return ExternalEditSession{}, err
 	}
-	mimeType := node.Blob.MimeType
+	mimeType := node.Payload.MimeType
 	if strings.TrimSpace(mimeType) == "" {
 		mimeType = "application/octet-stream"
 	}
@@ -322,7 +322,7 @@ func (a *App) prepareExternalEditCopy(ctx context.Context, nodeID string, open b
 	if filepath.Dir(target) != nodeDir {
 		return ExternalEditSession{}, fmt.Errorf("%w: unsafe external edit path", ErrExternalEditUnsupported)
 	}
-	if err := exportAssetToFile(ctx, v, node.Blob.AssetID, target); err != nil {
+	if err := exportObjectToFile(ctx, v, node.Payload.ObjectID, target); err != nil {
 		return ExternalEditSession{}, err
 	}
 	copySHA, err := hashFile(ctx, target)
@@ -331,13 +331,13 @@ func (a *App) prepareExternalEditCopy(ctx context.Context, nodeID string, open b
 	}
 	sess := ExternalEditSession{
 		NodeID:         node.ID,
-		AssetID:        node.Blob.AssetID,
+		ObjectID:       node.Payload.ObjectID,
 		OriginalSHA256: copySHA,
 		CopyPath:       target,
 		CopySHA256:     copySHA,
 		Filename:       filename,
 		MimeType:       mimeType,
-		ByteSize:       node.Blob.ByteSize,
+		ByteSize:       node.Payload.ByteSize,
 	}
 	m := a.externalEditManagerFor(v)
 	m.mu.Lock()

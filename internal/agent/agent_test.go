@@ -166,11 +166,16 @@ func agentTestDoc(blockID, text string) map[string]any {
 	}
 }
 
-func kdocFirstText(node *vault.Node) string {
+func kdocFirstText(t *testing.T, a *app.App, node *vault.Node) string {
+	t.Helper()
 	if node == nil {
 		return ""
 	}
-	paras, _ := node.Kdoc["content"].([]any)
+	doc, err := a.ReadNodeKDoc(node)
+	if err != nil {
+		t.Fatalf("ReadNodeKDoc(%s): %v", node.ID, err)
+	}
+	paras, _ := doc["content"].([]any)
 	if len(paras) == 0 {
 		return ""
 	}
@@ -489,8 +494,8 @@ func TestServiceOpenAIMultiRoundContextToolProposeAcceptStale(t *testing.T) {
 		t.Fatalf("ListProposals = %+v err=%v", props, err)
 	}
 	nodeAfter, _ := f.app.GetNode(f.ctx, f.doc.ID)
-	if kdocFirstText(nodeAfter) != "Original body" || nodeAfter.Rev != 1 {
-		t.Fatalf("propose modified document: %q rev=%d", kdocFirstText(nodeAfter), nodeAfter.Rev)
+	if kdocFirstText(t, f.app, nodeAfter) != "Original body" || nodeAfter.Rev != 1 {
+		t.Fatalf("propose modified document: %q rev=%d", kdocFirstText(t, f.app, nodeAfter), nodeAfter.Rev)
 	}
 
 	// Event stream covers start/append/tool/finish.
@@ -527,8 +532,8 @@ func TestServiceOpenAIMultiRoundContextToolProposeAcceptStale(t *testing.T) {
 		t.Fatalf("accept result = %+v", acceptRes)
 	}
 	nodeAccepted, _ := f.app.GetNode(f.ctx, f.doc.ID)
-	if kdocFirstText(nodeAccepted) != "AI proposed text" {
-		t.Fatalf("accepted doc text = %q", kdocFirstText(nodeAccepted))
+	if kdocFirstText(t, f.app, nodeAccepted) != "AI proposed text" {
+		t.Fatalf("accepted doc text = %q", kdocFirstText(t, f.app, nodeAccepted))
 	}
 	props, _ = f.app.ListProposals(f.ctx)
 	if len(props) != 0 {
@@ -542,7 +547,7 @@ func TestServiceOpenAIMultiRoundContextToolProposeAcceptStale(t *testing.T) {
 	if last.Role != agent.RoleAssistant || len(last.ToolCalls) == 0 || last.ToolCalls[0].Proposal.Status != agent.ProposalCardStatusAccepted {
 		t.Fatalf("proposal card status after accept = %+v", last.ToolCalls)
 	}
-	if applied := f.ui.currentEditorNode(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 || kdocFirstText(applied) != "AI proposed text" {
+	if applied := f.ui.currentEditorNode(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 || kdocFirstText(t, f.app, applied) != "AI proposed text" {
 		t.Fatalf("UI editor document after accept = %+v", applied)
 	}
 
@@ -614,8 +619,8 @@ func TestServiceStaleProposalAcceptOpensDiffAndRejectClearsProposal(t *testing.T
 		t.Fatalf("UI diff view proposal = %q, want %q", opened, proposalID)
 	}
 	node, _ := f.app.GetNode(f.ctx, f.doc.ID)
-	if kdocFirstText(node) != "Latest human edit" {
-		t.Fatalf("stale accept must not overwrite local edit: %q", kdocFirstText(node))
+	if kdocFirstText(t, f.app, node) != "Latest human edit" {
+		t.Fatalf("stale accept must not overwrite local edit: %q", kdocFirstText(t, f.app, node))
 	}
 	snap := f.service.Snapshot()
 	last := snap.Messages[len(snap.Messages)-1]
@@ -864,10 +869,10 @@ func TestServiceAutoApplyForcesApplyAndSecretHeaders(t *testing.T) {
 		t.Fatalf("tool result = %+v", card.Result)
 	}
 	node, err := f.app.GetNode(f.ctx, f.doc.ID)
-	if err != nil || node.Rev != 2 || kdocFirstText(node) != "Auto applied text" {
-		t.Fatalf("doc after auto-apply = %q rev=%d err=%v", kdocFirstText(node), node.Rev, err)
+	if err != nil || node.Rev != 2 || kdocFirstText(t, f.app, node) != "Auto applied text" {
+		t.Fatalf("doc after auto-apply = %q rev=%d err=%v", kdocFirstText(t, f.app, node), node.Rev, err)
 	}
-	if applied := f.ui.currentEditorNode(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 || kdocFirstText(applied) != "Auto applied text" {
+	if applied := f.ui.currentEditorNode(); applied == nil || applied.ID != f.doc.ID || applied.Rev != 2 || kdocFirstText(t, f.app, applied) != "Auto applied text" {
 		t.Fatalf("UI editor document after auto-apply = %+v", applied)
 	}
 	props, _ := f.app.ListProposals(f.ctx)
@@ -1272,7 +1277,7 @@ func TestServiceExcludesAndBlocksUserOnlyProposalResolve(t *testing.T) {
 				t.Fatalf("proposal was not left pending: %+v err=%v", props, err)
 			}
 			node, err := f.app.GetNode(f.ctx, f.doc.ID)
-			if err != nil || node.Rev != 1 || kdocFirstText(node) != "Original body" {
+			if err != nil || node.Rev != 1 || kdocFirstText(t, f.app, node) != "Original body" {
 				t.Fatalf("proposal_resolve bypass modified document: %+v err=%v", node, err)
 			}
 		})

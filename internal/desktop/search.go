@@ -23,7 +23,7 @@ type EditorBlockScroller interface {
 // EditorDocumentRefresher is an optional editor runtime capability used for
 // clean-editor hot refresh after an external disk update.
 type EditorDocumentRefresher interface {
-	RefreshDocument(ctx context.Context, doc ActiveDocument) error
+	RefreshDocument(ctx context.Context, doc ActiveNodePayload) error
 }
 
 // EditorAnchorScroller is an optional plugin runtime capability used to jump
@@ -90,7 +90,7 @@ func (st *ShellState) stopVaultWatcher() {
 	}
 }
 
-// StopWatcher stops any running docs/ watcher without closing the vault.
+// StopWatcher stops any running nodes/ watcher without closing the vault.
 func (st *ShellState) StopWatcher() {
 	st.stopVaultWatcher()
 }

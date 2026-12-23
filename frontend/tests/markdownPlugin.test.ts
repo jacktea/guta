@@ -153,16 +153,14 @@ function markdownPayload(
     doc_type: "markdown",
     mime_type: "text/markdown",
     filename: "notes.md",
-    blob_asset_id: SHA_B,
-    blob_url: `mygo://asset/${SHA_B}`,
-    asset_ready: true,
+    object_id: SHA_B,
+    object_url: `mygo://asset/${SHA_B}`,
+    object_ready: true,
     view_mode: "view",
     scroll_top: 0,
     rev: 1,
     content_hash: `sha256:${SHA_B}`,
-    payload: {
-      markdown_text: "# Notes\n\nHello **world**\n\n![pic](kdoc://asset/" + SHA_A + ")\n",
-    },
+    markdown_text: "# Notes\n\nHello **world**\n\n![pic](kdoc://asset/" + SHA_A + ")\n",
     ...overrides,
   };
 }
@@ -326,7 +324,7 @@ test("markdown plugin mounts CodeMirror, switches modes, restores view state and
         scroll_top: 140,
         view_state: { mode: "split", scrollTop: 140 },
         anchor: "sec_2",
-        payload: { markdown_text: content },
+        markdown_text: content,
       }),
     );
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -401,7 +399,7 @@ test("markdown plugin pastes/drops images through host upload without base64 fal
   try {
     const content = "# Notes\r\n\nindent\r\n  keep\n\r\n";
     await instance.load(
-      markdownPayload({ payload: { markdown_text: content } }),
+      markdownPayload({ markdown_text: content }),
     );
     const root = container.querySelector(".gota-markdown-plugin") as HTMLElement;
 
@@ -484,7 +482,7 @@ test("markdown plugin pastes/drops images through host upload without base64 fal
     const failingInstance = await mountMarkdownPlugin(failingContainer, failing.host);
     try {
       await failingInstance.load(
-        markdownPayload({ payload: { markdown_text: "# Base\n" } }),
+        markdownPayload({ markdown_text: "# Base\n" }),
       );
       const failFile = new win.File(["img"], "fail.png", {
         type: "image/png",

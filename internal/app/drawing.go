@@ -37,8 +37,8 @@ func (a *App) ReadDrawingSchemaJSON(ctx context.Context, docID string) (*vault.N
 	return v.ReadDrawingSchemaJSON(ctx, docID)
 }
 
-// SaveEmbeddedDrawing validates and records one embedded drawing revision on a
-// host KDoc node envelope without mutating the KDoc AST.
+// SaveEmbeddedDrawing validates and records one embedded drawing revision under
+// a host KDoc node's sidecars without mutating the KDoc AST.
 func (a *App) SaveEmbeddedDrawing(ctx context.Context, hostDocID string, in vault.EmbeddedDrawingInput) (*vault.Node, *vault.EmbeddedDrawingRecord, error) {
 	v, err := a.requireVault()
 	if err != nil {
@@ -58,7 +58,7 @@ func (a *App) GetEmbeddedDrawing(ctx context.Context, drawingID string, version 
 }
 
 // SaveEmbeddedDrawingAsNode creates a standalone Drawing node from an embedded
-// drawing revision, sharing its content-addressed assets.
+// drawing revision, sharing its content-addressed objects.
 func (a *App) SaveEmbeddedDrawingAsNode(ctx context.Context, hostDocID, drawingID string, version int64, title string, parentID *string) (*vault.Node, error) {
 	v, err := a.requireVault()
 	if err != nil {

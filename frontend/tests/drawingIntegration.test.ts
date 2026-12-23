@@ -226,9 +226,9 @@ test("drawing plugin lazy-loads designer, probes dirty canvas and flushes bundle
       doc_type: "drawing",
       mime_type: "application/vnd.drawing-board.view+json",
       filename: "board.drawing.json",
-      blob_asset_id: "a".repeat(64),
-      blob_url: `mygo://asset/${"a".repeat(64)}`,
-      asset_ready: true,
+      object_id: "a".repeat(64),
+      object_url: `mygo://asset/${"a".repeat(64)}`,
+      object_ready: true,
       view_mode: "view",
       scroll_top: 0,
       rev: 1,
@@ -329,12 +329,10 @@ test("drawing plugin removes shell border radius, saves latest schema-change pay
       content_hash: `sha256:${"a".repeat(64)}`,
     });
 
-    // Standalone designer removes outer border and border-radius.
-    assert.equal(fakeEl.style?.getPropertyValue("--drawing-board-designer-border-radius"), "0px");
-    assert.equal(fakeEl.style?.getPropertyValue("--drawing-board-designer-border-color"), "transparent");
-    const injected = fakeEl.shadowRoot?.querySelector('style[data-gota-drawing-standalone="1"]');
-    assert.ok(injected);
-    assert.ok((injected?.textContent ?? "").includes("border-radius: 0"));
+    // Upstream @drawing-board/designer ships without outer border/radius by default;
+    // standalone host no longer injects redundant border-reset CSS overrides.
+    assert.equal(fakeEl.shadowRoot?.querySelector('style[data-gota-drawing-standalone="1"]'), null);
+    assert.ok(fakeEl.shadowRoot?.querySelector('style[data-gota-theme="1"]'));
 
     // Simulate real @drawing-board/designer behavior: getter `viewSchema` stays
     // at initial input while edits arrive via `schema-change` event detail.
@@ -412,11 +410,11 @@ test("drawing plugin renders dual-SVG conflict view with three resolution action
         node_id: "doc-draw",
         kind: "content",
         doc_type: "drawing",
-        local: { id: "doc-draw", title: "Local Board", preview_svg_asset_id: localSVG },
-        remote: { id: "doc-draw", title: "Remote Board", preview_svg_asset_id: remoteSVG },
+        local: { id: "doc-draw", title: "Local Board", sidecars: { preview_svg: { object_id: localSVG } } },
+        remote: { id: "doc-draw", title: "Remote Board", sidecars: { preview_svg: { object_id: remoteSVG } } },
         drawing: {
-          local_preview_svg_asset_id: localSVG,
-          remote_preview_svg_asset_id: remoteSVG,
+          local_preview_svg_object_id: localSVG,
+          remote_preview_svg_object_id: remoteSVG,
           dual_svg_compare: true,
         },
       },
@@ -487,11 +485,11 @@ test("drawing plugin renders graceful message when remote conflict SVG unavailab
         node_id: "doc-draw",
         kind: "content",
         doc_type: "drawing",
-        local: { id: "doc-draw", title: "Local", preview_svg_asset_id: "1".repeat(64) },
-        remote: { id: "doc-draw", title: "Remote", preview_svg_asset_id: "2".repeat(64) },
+        local: { id: "doc-draw", title: "Local", sidecars: { preview_svg: { object_id: "1".repeat(64) } } },
+        remote: { id: "doc-draw", title: "Remote", sidecars: { preview_svg: { object_id: "2".repeat(64) } } },
         drawing: {
-          local_preview_svg_asset_id: "1".repeat(64),
-          remote_preview_svg_asset_id: "2".repeat(64),
+          local_preview_svg_object_id: "1".repeat(64),
+          remote_preview_svg_object_id: "2".repeat(64),
           remote_preview_svg_available: false,
           remote_preview_svg_error: "fetch failed",
           dual_svg_compare: true,

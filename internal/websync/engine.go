@@ -14,6 +14,7 @@ import (
 
 	"github.com/jacktea/gota/internal/secretstore"
 	"github.com/jacktea/gota/internal/vault"
+	_ "github.com/jacktea/gota/internal/vault/adapters/kdoc"
 )
 
 var (
@@ -79,8 +80,8 @@ type Result struct {
 	Conflicts       int           `json:"conflicts"`
 	Purged          int           `json:"purged,omitempty"`
 	PseudoConflicts int           `json:"pseudo_conflicts"`
-	AssetsUploaded  int           `json:"assets_uploaded"`
-	AssetsDeferred  int           `json:"assets_deferred,omitempty"`
+	ObjectsUploaded int           `json:"objects_uploaded"`
+	ObjectsDeferred int           `json:"objects_deferred,omitempty"`
 	Duration        time.Duration `json:"duration"`
 	Status          Status        `json:"status"`
 }
@@ -135,9 +136,9 @@ type Options struct {
 	Guard         HostGuard
 	Refresher     HotRefresher
 	ConfigPath    string
-	// LazyAssetThresholdBytes overrides the default 5 MiB Lazy Asset Fetch
+	// LazyObjectThresholdBytes overrides the default 5 MiB Lazy Object Fetch
 	// hot-pull threshold when > 0.
-	LazyAssetThresholdBytes int64
+	LazyObjectThresholdBytes int64
 	// SyncAllOffline enables pulling all large offline copies automatically.
 	SyncAllOffline bool
 	OnEvent        func(Event)
@@ -168,8 +169,8 @@ type Engine struct {
 	config          Config
 	hasConfig       bool
 	client          *Client
-	assetsEnsured   map[string]bool
-	remoteAssetDirs map[string]map[string]remoteAssetEntry
+	objectsEnsured   map[string]bool
+	remoteObjectDirs map[string]map[string]remoteObjectEntry
 	status          Status
 	lazyThreshold   int64
 	syncAllOffline  bool
@@ -228,28 +229,28 @@ func NewEngine(opts Options) (*Engine, error) {
 	if strings.TrimSpace(cfgPath) == "" {
 		cfgPath = DefaultConfigPath(opts.Vault)
 	}
-	explicitLazy := opts.LazyAssetThresholdBytes > 0
-	lazyThreshold := opts.LazyAssetThresholdBytes
+	explicitLazy := opts.LazyObjectThresholdBytes > 0
+	lazyThreshold := opts.LazyObjectThresholdBytes
 	if lazyThreshold <= 0 {
-		lazyThreshold = DefaultLazyAssetThreshold
+		lazyThreshold = DefaultLazyObjectThreshold
 	}
 	e := &Engine{
-		vault:           opts.Vault,
-		secretStore:     store,
-		clock:           clock,
-		hc:              opts.HTTPClient,
-		cipher:          cipher,
-		debounceDelay:   debounce,
-		pollInterval:    poll,
-		guard:           opts.Guard,
-		refresher:       opts.Refresher,
-		configStore:     NewConfigStore(cfgPath),
-		conflicts:       NewConflictStore(opts.Vault.Root(), cipher),
-		assetsEnsured:   make(map[string]bool),
-		remoteAssetDirs: make(map[string]map[string]remoteAssetEntry),
-		status:          Status{State: "unconfigured"},
-		lazyThreshold:   lazyThreshold,
-		syncAllOffline:  opts.SyncAllOffline,
+		vault:            opts.Vault,
+		secretStore:      store,
+		clock:            clock,
+		hc:               opts.HTTPClient,
+		cipher:           cipher,
+		debounceDelay:    debounce,
+		pollInterval:     poll,
+		guard:            opts.Guard,
+		refresher:        opts.Refresher,
+		configStore:      NewConfigStore(cfgPath),
+		conflicts:        NewConflictStore(opts.Vault.Root(), cipher),
+		objectsEnsured:   make(map[string]bool),
+		remoteObjectDirs: make(map[string]map[string]remoteObjectEntry),
+		status:           Status{State: "unconfigured"},
+		lazyThreshold:    lazyThreshold,
+		syncAllOffline:   opts.SyncAllOffline,
 	}
 	if opts.OnEvent != nil {
 		e.eventListeners = append(e.eventListeners, opts.OnEvent)
@@ -260,8 +261,8 @@ func NewEngine(opts Options) (*Engine, error) {
 	if cfg, ok, err := e.configStore.Load(); err != nil {
 		return nil, err
 	} else if ok && (cfg.VaultID == "" || cfg.VaultID == opts.Vault.Meta().VaultID) {
-		if cfg.LazyAssetThresholdBytes > 0 && !explicitLazy {
-			e.lazyThreshold = cfg.LazyAssetThresholdBytes
+		if cfg.LazyObjectThresholdBytes > 0 && !explicitLazy {
+			e.lazyThreshold = cfg.LazyObjectThresholdBytes
 		}
 		if cfg.SyncAllOffline {
 			e.syncAllOffline = true
@@ -566,7 +567,7 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 	startEpoch := e.debounceEpoch
 	e.debounceMu.Unlock()
 	e.mu.Lock()
-	e.remoteAssetDirs = make(map[string]map[string]remoteAssetEntry)
+	e.remoteObjectDirs = make(map[string]map[string]remoteObjectEntry)
 	e.mu.Unlock()
 	cfg, ok := e.Config()
 	if !ok || strings.TrimSpace(cfg.RemoteURL) == "" {
@@ -637,10 +638,10 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 		return res, err
 	}
 
-	resources, perr := client.Propfind(ctx, "docs/", "1")
+	resources, perr := client.Propfind(ctx, vault.NodesDirName+"/", "1")
 	if errors.Is(perr, ErrRemoteNotFound) {
 		// Bypass the ensured cache: the remote collection was observed missing.
-		if eerr := client.Mkcol(ctx, "docs/"); eerr != nil {
+		if eerr := client.Mkcol(ctx, vault.NodesDirName+"/"); eerr != nil {
 			return res, eerr
 		}
 		resources = nil
@@ -705,7 +706,7 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 	}
 
 	fetchRemote := func(id string, listing Resource) (*vault.Node, string, string, time.Time, error) {
-		raw, etag, mod, gerr := client.Get(ctx, path.Join("docs", vault.NodeFilename(id)))
+		raw, etag, mod, gerr := client.Get(ctx, path.Join(vault.NodesDirName, vault.NodeFilename(id)))
 		if gerr != nil {
 			return nil, "", "", time.Time{}, gerr
 		}
@@ -777,6 +778,13 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 			cp := conflict
 			e.emit(Event{Type: EventConflict, NodeID: id, Conflict: &cp, Message: "sync conflict staged"})
 		}
+		if remoteNode != nil && remoteNode.Payload != nil && isInlineRefPayload(e.vault, remoteNode, remoteNode.Payload.ObjectID) {
+			deferred, derr := e.downloadReferencedObjects(ctx, client, remoteNode)
+			res.ObjectsDeferred += deferred
+			if derr != nil {
+				appendErr(derr)
+			}
+		}
 		return nil
 	}
 
@@ -788,10 +796,10 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 	}
 
 	pushLocal := func(id string, localNode *vault.Node, baselineETag string, rec vault.SyncRecord) {
-		uploaded, uerr := e.uploadReferencedAssets(ctx, client, localNode)
-		res.AssetsUploaded += uploaded
+		uploaded, uerr := e.uploadReferencedObjects(ctx, client, localNode)
+		res.ObjectsUploaded += uploaded
 		if uerr != nil {
-			appendErr(fmt.Errorf("websync: upload assets for %s: %w", id, uerr))
+			appendErr(fmt.Errorf("websync: upload objects for %s: %w", id, uerr))
 			return
 		}
 		etag, perr := e.pushNode(ctx, client, localNode, baselineETag)
@@ -924,8 +932,8 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 					}
 					continue
 				}
-				deferred, derr := e.downloadReferencedAssets(ctx, client, remoteNode)
-				res.AssetsDeferred += deferred
+				deferred, derr := e.downloadReferencedObjects(ctx, client, remoteNode)
+				res.ObjectsDeferred += deferred
 				if derr != nil {
 					appendErr(derr)
 				}
@@ -1019,8 +1027,8 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 				}
 				continue
 			}
-			deferred, derr := e.downloadReferencedAssets(ctx, client, remoteNode)
-			res.AssetsDeferred += deferred
+			deferred, derr := e.downloadReferencedObjects(ctx, client, remoteNode)
+			res.ObjectsDeferred += deferred
 			if derr != nil {
 				appendErr(derr)
 			}
@@ -1038,9 +1046,9 @@ func (e *Engine) syncOnce(ctx context.Context, trigger Trigger) (res Result, err
 		}
 	}
 
-	// Re-evaluate deferred remote-only assets for unchanged nodes when the
-	// Lazy Asset Fetch threshold or SyncAllOffline toggle now allows fetching.
-	e.pullPendingNodeAssets(ctx, client, local, &res, appendErr)
+	// Re-evaluate deferred remote-only objects for unchanged nodes when the
+	// Lazy Object Fetch threshold or SyncAllOffline toggle now allows fetching.
+	e.pullPendingNodeObjects(ctx, client, local, &res, appendErr)
 
 	// Auto-purge soft-deleted nodes past retention (default 30 days) remotely and locally.
 	e.purgeExpiredTrash(ctx, client, &res, appendErr)
@@ -1185,7 +1193,7 @@ func (e *Engine) bindRemoteWithClient(ctx context.Context, client *Client, force
 		// Matching vault_id still must not silently mix arbitrary foreign root files.
 		foreign := false
 		for name := range top {
-			if name != "docs" && name != "assets" {
+			if name != vault.NodesDirName && name != vault.ObjectsDirName {
 				foreign = true
 			}
 		}
@@ -1205,7 +1213,7 @@ func (e *Engine) bindRemoteWithClient(ctx context.Context, client *Client, force
 	// No remote vault.json: check for foreign files in non-empty remote dirs.
 	foreign := false
 	for name, entry := range top {
-		if name == "docs" || name == "assets" {
+		if name == vault.NodesDirName || name == vault.ObjectsDirName {
 			if !entry.IsCollection {
 				foreign = true
 				continue
@@ -1264,10 +1272,10 @@ func (e *Engine) writeRemoteVaultJSON(ctx context.Context, client *Client) error
 }
 
 func (e *Engine) ensureRemoteCollections(ctx context.Context, client *Client) error {
-	if err := client.EnsureCollection(ctx, "docs"); err != nil {
+	if err := client.EnsureCollection(ctx, vault.NodesDirName); err != nil {
 		return err
 	}
-	if err := client.EnsureCollection(ctx, "assets"); err != nil {
+	if err := client.EnsureCollection(ctx, vault.ObjectsDirName); err != nil {
 		return err
 	}
 	return nil
@@ -1298,10 +1306,10 @@ func (e *Engine) pushNode(ctx context.Context, client *Client, node *vault.Node,
 	if err != nil {
 		return "", err
 	}
-	if err := client.EnsureCollection(ctx, "docs"); err != nil {
+	if err := client.EnsureCollection(ctx, vault.NodesDirName); err != nil {
 		return "", err
 	}
-	rel := path.Join("docs", vault.NodeFilename(node.ID))
+	rel := path.Join(vault.NodesDirName, vault.NodeFilename(node.ID))
 	return e.putConditional(ctx, client, rel, sealed, baselineETag)
 }
 

@@ -18,16 +18,28 @@ export type ConflictMergeKind =
   | "remote_deleted"
   | (string & {});
 
+export interface ConflictObjectRef {
+  object_id: string;
+  filename?: string;
+  mime_type?: string;
+  byte_size?: number;
+  schema_version?: number;
+  meta?: Record<string, unknown>;
+}
+
 export interface ConflictNodeMeta {
   id: string;
   title?: string;
+  doc_type?: string;
   parent_id?: string | null;
   sort_order?: number;
   tags?: string[];
   deleted_at?: string | null;
   rev?: number;
   content_hash?: string;
-  kdoc?: Record<string, unknown> | null;
+  payload?: ConflictObjectRef | null;
+  sidecars?: Record<string, ConflictObjectRef>;
+  meta?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -59,15 +71,17 @@ export interface PDFAnnotationsMergeDetailLike {
 export interface FileConflictDetailLike {
   local?: Record<string, unknown> | null;
   remote?: Record<string, unknown> | null;
-  blob_conflict?: boolean;
+  payload_conflict?: boolean;
   annotations_conflict?: boolean;
   annotations_only?: boolean;
+  local_annotations_object_id?: string;
+  remote_annotations_object_id?: string;
   annotations_merge?: PDFAnnotationsMergeDetailLike | null;
 }
 
 export interface MarkdownConflictDetail {
-  local_asset_id?: string;
-  remote_asset_id?: string;
+  local_object_id?: string;
+  remote_object_id?: string;
   local_text?: string;
   remote_text?: string;
   local_text_available?: boolean;
@@ -85,12 +99,16 @@ export interface ConflictMergePayload {
   remote_label?: string;
   local?: ConflictNodeMeta | null;
   remote?: ConflictNodeMeta | null;
+  local_kdoc?: Record<string, unknown> | null;
+  remote_kdoc?: Record<string, unknown> | null;
   metadata_defaults?: Partial<MetadataMergeChoice>;
   drawing?: {
-    local_preview_svg_asset_id?: string;
-    remote_preview_svg_asset_id?: string;
-    local_preview_png_asset_id?: string;
-    remote_preview_png_asset_id?: string;
+    local_payload_object_id?: string;
+    remote_payload_object_id?: string;
+    local_preview_svg_object_id?: string;
+    remote_preview_svg_object_id?: string;
+    local_preview_png_object_id?: string;
+    remote_preview_png_object_id?: string;
     dual_svg_compare?: boolean;
     [key: string]: unknown;
   } | null;
@@ -121,6 +139,7 @@ export interface ProposalMergePayload {
   local_label?: string;
   target_label?: string;
   local?: ConflictNodeMeta | null;
+  local_kdoc?: Record<string, unknown> | null;
   target_kdoc?: Record<string, unknown> | null;
   target_text?: string;
   local_text?: string;
@@ -207,8 +226,8 @@ export function computeMergedConflictKdoc(
   payload: ConflictMergePayload,
   decisions: KdocDiffMergeDecisions = {},
 ): Record<string, unknown> {
-  const localKdoc = payload.local?.kdoc;
-  const remoteKdoc = payload.remote?.kdoc;
+  const localKdoc = payload.local_kdoc;
+  const remoteKdoc = payload.remote_kdoc;
   if (!localKdoc || !remoteKdoc) {
     throw new Error("Conflict merge requires both local and remote KDoc content");
   }
@@ -230,7 +249,7 @@ export function computeMergedProposalKdoc(
   payload: ProposalMergePayload,
   decisions: KdocDiffMergeDecisions = {},
 ): Record<string, unknown> {
-  const localKdoc = payload.local?.kdoc;
+  const localKdoc = payload.local_kdoc;
   const targetKdoc = payload.target_kdoc;
   if (!localKdoc || !targetKdoc) {
     throw new Error("Proposal merge requires both local and target KDoc content");

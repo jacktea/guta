@@ -11,7 +11,7 @@ import (
 )
 
 // writeNodeLocked validates canonical envelope invariants, atomically writes
-// docs/<id>.kdoc.json, and updates local sync_state with the file-level hash.
+// nodes/<id>.json, and updates local sync_state with the file-level hash.
 // The caller must hold v.mu for writing.
 func (v *Vault) writeNodeLocked(ctx context.Context, node *Node) error {
 	if node == nil {
@@ -125,18 +125,18 @@ func (v *Vault) readNodeFileLocked(id string) (*Node, error) {
 	if node.Tags == nil {
 		node.Tags = []string{}
 	}
-	v.attachAssetReader(&node)
+	v.attachObjectReader(&node)
 	return &node, nil
 }
 
-// loadAllNodesLocked reads every envelope under docs/. The caller must hold v.mu.
+// loadAllNodesLocked reads every envelope under nodes/. The caller must hold v.mu.
 func (v *Vault) loadAllNodesLocked() ([]*Node, error) {
-	entries, err := os.ReadDir(v.DocsDir())
+	entries, err := os.ReadDir(v.NodesDir())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("vault: read docs dir: %w", err)
+		return nil, fmt.Errorf("vault: read nodes dir: %w", err)
 	}
 	nodes := make([]*Node, 0, len(entries))
 	for _, entry := range entries {
@@ -150,7 +150,7 @@ func (v *Vault) loadAllNodesLocked() ([]*Node, error) {
 		id := strings.TrimSuffix(name, NodeFileSuffix)
 		node, err := v.readNodeFileLocked(id)
 		if err != nil {
-			// External processes may drop malformed files into docs/. Ignore them
+			// External processes may drop malformed files into nodes/. Ignore them
 			// safely instead of breaking every vault operation.
 			continue
 		}
@@ -177,5 +177,5 @@ func (v *Vault) deleteNodeFileLocked(ctx context.Context, id string) error {
 }
 
 func nodeFilePathForID(root, id string) string {
-	return filepath.Join(root, DocsDirName, NodeFilename(id))
+	return filepath.Join(root, NodesDirName, NodeFilename(id))
 }

@@ -21,9 +21,9 @@ var ErrAssetFetchUnavailable = errors.New("desktop: lazy asset fetch unavailable
 // AssetFetchStatus reports the progress and outcome of a Lazy Asset Fetch.
 type AssetFetchStatus struct {
 	NodeID          string  `json:"node_id"`
-	AssetID         string  `json:"asset_id,omitempty"`
+	ObjectID        string  `json:"object_id,omitempty"`
 	State           string  `json:"state"` // ready|fetching|cancelled|error|unavailable
-	AssetReady      bool    `json:"asset_ready"`
+	AssetReady      bool    `json:"object_ready"`
 	BytesDownloaded int64   `json:"bytes_downloaded"`
 	TotalBytes      int64   `json:"total_bytes"`
 	Progress        float64 `json:"progress"`
@@ -85,16 +85,24 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 		return AssetFetchStatus{}, vault.ErrNotDocument
 	}
 	if node.EffectiveDocType() == vault.DocTypeKDoc {
-		return AssetFetchStatus{NodeID: node.ID, State: "ready", AssetReady: true, Progress: 1}, nil
+		objectID := ""
+		if node.Payload != nil {
+			objectID = node.Payload.ObjectID
+		}
+		if nodeObjectReady(v, node) {
+			return AssetFetchStatus{NodeID: node.ID, ObjectID: objectID, State: "ready", AssetReady: true, Progress: 1}, nil
+		}
 	}
-	assetID := ""
-	if node.Blob != nil {
-		assetID = node.Blob.AssetID
+	objectID := ""
+	var totalBytes int64
+	if node.Payload != nil {
+		objectID = node.Payload.ObjectID
+		totalBytes = node.Payload.ByteSize
 	}
-	ready := nodeAssetReady(v, node)
+	ready := nodeObjectReady(v, node)
 	if ready {
-		st.markTabAssetReady(node.ID, true)
-		return AssetFetchStatus{NodeID: node.ID, AssetID: assetID, State: "ready", AssetReady: true, Progress: 1}, nil
+		st.markTabObjectReady(node.ID, true)
+		return AssetFetchStatus{NodeID: node.ID, ObjectID: objectID, State: "ready", AssetReady: true, Progress: 1}, nil
 	}
 
 	ph := st.pluginHostState()
@@ -112,12 +120,11 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 	}
 	fetcher := ph.fetcher
 	if fetcher == nil {
-		// Ticket 02 wires the WebDAV streaming Lazy Asset Fetch service through
-		// App.EnsureNodeAssets; use it when a remote is configured.
+		// Use the WebDAV streaming Lazy Object Fetch service through App.EnsureNodeObjects.
 		if cfg, ok, cfgErr := st.app.WebDAVConfig(); cfgErr == nil && ok && strings.TrimSpace(cfg.RemoteURL) != "" {
 			sess := st
 			fetcher = func(fetchCtx context.Context, nodeID, _ string, progress func(int64, int64)) error {
-				err := sess.app.EnsureNodeAssets(fetchCtx, nodeID, func(p websync.AssetFetchProgress) {
+				err := sess.app.EnsureNodeObjects(fetchCtx, nodeID, func(p websync.ObjectFetchProgress) {
 					if progress != nil {
 						progress(p.BytesDownloaded, p.TotalBytes)
 					}
@@ -131,7 +138,7 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 	}
 	if fetcher == nil {
 		status := AssetFetchStatus{
-			NodeID: node.ID, AssetID: assetID, State: "unavailable",
+			NodeID: node.ID, ObjectID: objectID, State: "unavailable",
 			Error: ErrAssetFetchUnavailable.Error(),
 		}
 		ph.fetchStatus[node.ID] = &status
@@ -139,17 +146,17 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 		ph.mu.Unlock()
 		return cp, ErrAssetFetchUnavailable
 	}
-	if assetID == "" {
-		status := AssetFetchStatus{NodeID: node.ID, State: "error", Error: "node has no blob asset"}
+	if objectID == "" {
+		status := AssetFetchStatus{NodeID: node.ID, State: "error", Error: "node has no payload object"}
 		ph.fetchStatus[node.ID] = &status
 		cp := status
 		ph.mu.Unlock()
-		return cp, errors.New("desktop: node has no blob asset to fetch")
+		return cp, errors.New("desktop: node has no payload object to fetch")
 	}
 	fetchCtx, cancel := context.WithCancel(context.Background())
 	status := AssetFetchStatus{
-		NodeID: node.ID, AssetID: assetID, State: "fetching",
-		TotalBytes: node.Blob.ByteSize,
+		NodeID: node.ID, ObjectID: objectID, State: "fetching",
+		TotalBytes: totalBytes,
 	}
 	ph.fetchStatus[node.ID] = &status
 	ph.fetchCancel[node.ID] = cancel
@@ -157,7 +164,7 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 	ph.mu.Unlock()
 
 	go func() {
-		err := fetcher(fetchCtx, node.ID, assetID, func(downloaded, total int64) {
+		err := fetcher(fetchCtx, node.ID, objectID, func(downloaded, total int64) {
 			ph.mu.Lock()
 			if cur := ph.fetchStatus[node.ID]; cur != nil {
 				cur.BytesDownloaded = downloaded
@@ -190,22 +197,22 @@ func (st *ShellState) FetchNodeAsset(ctx context.Context, nodeID string) (AssetF
 		ph.mu.Unlock()
 		if err == nil {
 			if v := st.app.ActiveVault(); v != nil {
-				v.NotifyAssetAvailable(context.Background(), assetID)
+				v.NotifyObjectAvailable(context.Background(), objectID)
 			}
-			st.markTabAssetReady(node.ID, true)
+			st.markTabObjectReady(node.ID, true)
 		}
 	}()
 	return cp, nil
 }
 
-func (st *ShellState) markTabAssetReady(nodeID string, ready bool) {
+func (st *ShellState) markTabObjectReady(nodeID string, ready bool) {
 	if st == nil || nodeID == "" {
 		return
 	}
 	changed := false
 	st.tabMu.Lock()
-	if rec := st.findTabByDocLocked(nodeID); rec != nil && rec.AssetReady != ready {
-		rec.AssetReady = ready
+	if rec := st.findTabByDocLocked(nodeID); rec != nil && rec.ObjectReady != ready {
+		rec.ObjectReady = ready
 		changed = true
 	}
 	st.tabMu.Unlock()
@@ -232,21 +239,21 @@ func (st *ShellState) GetAssetFetchStatus(ctx context.Context, nodeID string) (A
 	if err != nil {
 		return AssetFetchStatus{}, err
 	}
-	assetID := ""
-	if node.Blob != nil {
-		assetID = node.Blob.AssetID
+	objectID := ""
+	if node.Payload != nil {
+		objectID = node.Payload.ObjectID
 	}
-	if nodeAssetReady(v, node) {
+	if nodeObjectReady(v, node) {
 		return AssetFetchStatus{
-			NodeID: node.ID, AssetID: assetID, State: "ready",
+			NodeID: node.ID, ObjectID: objectID, State: "ready",
 			AssetReady: true, Progress: 1,
 		}, nil
 	}
 	return AssetFetchStatus{
-		NodeID: node.ID, AssetID: assetID, State: "idle",
+		NodeID: node.ID, ObjectID: objectID, State: "idle",
 		TotalBytes: func() int64 {
-			if node.Blob != nil {
-				return node.Blob.ByteSize
+			if node.Payload != nil {
+				return node.Payload.ByteSize
 			}
 			return 0
 		}(),

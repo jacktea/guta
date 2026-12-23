@@ -820,13 +820,13 @@ export async function mountMarkdownPlugin(
   }
 
   async function resolveDocumentText(next: ActiveNodePayload): Promise<string> {
-    const inline = next.payload?.markdown_text;
+    const inline = next.markdown_text;
     if (typeof inline === "string") return inline;
-    if (next.blob_url) {
+    if (next.object_url) {
       try {
         const fetchFn = (globalThis as { fetch?: typeof fetch }).fetch;
         if (typeof fetchFn === "function") {
-          const res = await fetchFn(next.blob_url);
+          const res = await fetchFn(next.object_url);
           if (res && res.ok) return await res.text();
         }
       } catch {
@@ -902,7 +902,7 @@ export async function mountMarkdownPlugin(
       mode = "split";
     }
     let text = "";
-    const inline = next.payload?.markdown_text;
+    const inline = next.markdown_text;
     if (typeof inline === "string") {
       text = inline;
     } else {

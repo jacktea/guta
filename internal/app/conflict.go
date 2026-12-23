@@ -37,7 +37,7 @@ const (
 	ConflictActionMerge ConflictResolveAction = "merge"
 	// ConflictActionKeepLocal keeps the local working copy and pushes it next sync.
 	ConflictActionKeepLocal ConflictResolveAction = "keep_local"
-	// ConflictActionTakeRemote adopts the staged remote envelope and asset(s).
+	// ConflictActionTakeRemote adopts the staged remote envelope and object(s).
 	ConflictActionTakeRemote ConflictResolveAction = "take_remote"
 	// ConflictActionSaveAsCopy keeps local untouched and creates a new node from
 	// the staged remote envelope with a conflict timestamp suffix on the title.
@@ -46,8 +46,8 @@ const (
 
 // MarkdownConflictDetail carries text-diff classification slots for markdown.
 type MarkdownConflictDetail struct {
-	LocalAssetID        string `json:"local_asset_id,omitempty"`
-	RemoteAssetID       string `json:"remote_asset_id,omitempty"`
+	LocalObjectID       string `json:"local_object_id,omitempty"`
+	RemoteObjectID      string `json:"remote_object_id,omitempty"`
 	LocalText           string `json:"local_text,omitempty"`
 	RemoteText          string `json:"remote_text,omitempty"`
 	LocalTextAvailable  bool   `json:"local_text_available"`
@@ -57,23 +57,23 @@ type MarkdownConflictDetail struct {
 
 // DrawingConflictDetail carries dual-SVG comparison slots for drawing conflicts.
 type DrawingConflictDetail struct {
-	LocalBlobAssetID          string `json:"local_blob_asset_id,omitempty"`
-	RemoteBlobAssetID         string `json:"remote_blob_asset_id,omitempty"`
-	LocalPreviewSVGAssetID    string `json:"local_preview_svg_asset_id,omitempty"`
-	RemotePreviewSVGAssetID   string `json:"remote_preview_svg_asset_id,omitempty"`
-	LocalPreviewPNGAssetID    string `json:"local_preview_png_asset_id,omitempty"`
-	RemotePreviewPNGAssetID   string `json:"remote_preview_png_asset_id,omitempty"`
+	LocalPayloadObjectID      string `json:"local_payload_object_id,omitempty"`
+	RemotePayloadObjectID     string `json:"remote_payload_object_id,omitempty"`
+	LocalPreviewSVGObjectID   string `json:"local_preview_svg_object_id,omitempty"`
+	RemotePreviewSVGObjectID  string `json:"remote_preview_svg_object_id,omitempty"`
+	LocalPreviewPNGObjectID   string `json:"local_preview_png_object_id,omitempty"`
+	RemotePreviewPNGObjectID  string `json:"remote_preview_png_object_id,omitempty"`
 	DualSVGCompare            bool   `json:"dual_svg_compare"`
 	LocalPreviewSVGAvailable  bool   `json:"local_preview_svg_available"`
 	RemotePreviewSVGAvailable bool   `json:"remote_preview_svg_available"`
 	RemotePreviewSVGError     string `json:"remote_preview_svg_error,omitempty"`
 }
 
-// FileBlobMeta describes one side of a file node's original payload metadata.
-type FileBlobMeta struct {
+// FilePayloadMeta describes one side of a file node's original payload metadata.
+type FilePayloadMeta struct {
 	Filename  string    `json:"filename,omitempty"`
 	MimeType  string    `json:"mime_type,omitempty"`
-	AssetID   string    `json:"asset_id,omitempty"`
+	ObjectID  string    `json:"object_id,omitempty"`
 	SHA256    string    `json:"sha256,omitempty"`
 	ByteSize  int64     `json:"byte_size,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
@@ -81,14 +81,14 @@ type FileBlobMeta struct {
 
 // FileConflictDetail describes file/PDF conflict classification.
 type FileConflictDetail struct {
-	Local                    *FileBlobMeta              `json:"local,omitempty"`
-	Remote                   *FileBlobMeta              `json:"remote,omitempty"`
-	BlobConflict             bool                       `json:"blob_conflict"`
-	AnnotationsConflict      bool                       `json:"annotations_conflict"`
-	AnnotationsOnly          bool                       `json:"annotations_only"`
-	LocalAnnotationsAssetID  string                     `json:"local_annotations_asset_id,omitempty"`
-	RemoteAnnotationsAssetID string                     `json:"remote_annotations_asset_id,omitempty"`
-	AnnotationsMerge         *PDFAnnotationsMergeDetail `json:"annotations_merge,omitempty"`
+	Local                     *FilePayloadMeta           `json:"local,omitempty"`
+	Remote                    *FilePayloadMeta           `json:"remote,omitempty"`
+	PayloadConflict           bool                       `json:"payload_conflict"`
+	AnnotationsConflict       bool                       `json:"annotations_conflict"`
+	AnnotationsOnly           bool                       `json:"annotations_only"`
+	LocalAnnotationsObjectID  string                     `json:"local_annotations_object_id,omitempty"`
+	RemoteAnnotationsObjectID string                     `json:"remote_annotations_object_id,omitempty"`
+	AnnotationsMerge          *PDFAnnotationsMergeDetail `json:"annotations_merge,omitempty"`
 }
 
 // ConflictDetail exposes both sides of one staged sync conflict for UIs/MCP.
@@ -98,8 +98,8 @@ type ConflictDetail struct {
 	Remote          *vault.Node             `json:"remote,omitempty"`
 	DocType         vault.DocType           `json:"doc_type,omitempty"`
 	Tier            websync.ConflictTier    `json:"tier,omitempty"`
-	LocalBlob       *vault.NodeBlob         `json:"local_blob,omitempty"`
-	RemoteBlob      *vault.NodeBlob         `json:"remote_blob,omitempty"`
+	LocalPayload    *vault.ObjectRef        `json:"local_payload,omitempty"`
+	RemotePayload   *vault.ObjectRef        `json:"remote_payload,omitempty"`
 	Markdown        *MarkdownConflictDetail `json:"markdown,omitempty"`
 	Drawing         *DrawingConflictDetail  `json:"drawing,omitempty"`
 	File            *FileConflictDetail     `json:"file,omitempty"`
@@ -271,10 +271,10 @@ func (a *App) buildConflictDetail(ctx context.Context, eng *websync.Engine, c we
 		DefaultChoice:   DefaultMetadataMergeChoice(local, remote),
 	}
 	if local != nil {
-		detail.LocalBlob = local.Blob
+		detail.LocalPayload = local.Payload
 	}
 	if remote != nil {
-		detail.RemoteBlob = remote.Blob
+		detail.RemotePayload = remote.Payload
 	}
 	switch docType {
 	case vault.DocTypeMarkdown:
@@ -306,16 +306,16 @@ func deriveConflictTier(docType vault.DocType, local, remote *vault.Node) websyn
 	case vault.DocTypeDrawing:
 		return websync.ConflictTierDrawing
 	case vault.DocTypeFile:
-		localBlob := nodeBlobAssetID(local)
-		remoteBlob := nodeBlobAssetID(remote)
+		localPayload := nodePayloadObjectID(local)
+		remotePayload := nodePayloadObjectID(remote)
 		localAnn, remoteAnn := "", ""
 		if local != nil {
-			localAnn = local.AnnotationsAssetID
+			localAnn = local.SidecarObjectID(vault.SidecarAnnotations)
 		}
 		if remote != nil {
-			remoteAnn = remote.AnnotationsAssetID
+			remoteAnn = remote.SidecarObjectID(vault.SidecarAnnotations)
 		}
-		if local != nil && remote != nil && localBlob == remoteBlob && localAnn != remoteAnn && (isPDFNode(local) || isPDFNode(remote)) {
+		if local != nil && remote != nil && localPayload == remotePayload && localAnn != remoteAnn && (isPDFNode(local) || isPDFNode(remote)) {
 			return websync.ConflictTierPDFAnnotations
 		}
 		return websync.ConflictTierFileMetadata
@@ -324,37 +324,31 @@ func deriveConflictTier(docType vault.DocType, local, remote *vault.Node) websyn
 	}
 }
 
-func nodeBlobAssetID(node *vault.Node) string {
-	if node == nil || node.Blob == nil {
+func nodePayloadObjectID(node *vault.Node) string {
+	if node == nil || node.Payload == nil {
 		return ""
 	}
-	return node.Blob.AssetID
+	return node.Payload.ObjectID
 }
 
 func isPDFNode(node *vault.Node) bool {
-	if node == nil || node.Blob == nil {
-		return false
-	}
-	if strings.EqualFold(strings.TrimSpace(node.Blob.MimeType), "application/pdf") {
-		return true
-	}
-	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(node.Blob.Filename)), ".pdf")
+	return vault.IsPDFNode(node)
 }
 
 func buildMarkdownDetail(ctx context.Context, v *vault.Vault, local, remote *vault.Node, tier websync.ConflictTier) *MarkdownConflictDetail {
 	out := &MarkdownConflictDetail{
-		LocalAssetID:  nodeBlobAssetID(local),
-		RemoteAssetID: nodeBlobAssetID(remote),
-		TextDiff:      nodeBlobAssetID(local) != nodeBlobAssetID(remote) || tier == websync.ConflictTierMarkdown,
+		LocalObjectID:  nodePayloadObjectID(local),
+		RemoteObjectID: nodePayloadObjectID(remote),
+		TextDiff:       nodePayloadObjectID(local) != nodePayloadObjectID(remote) || tier == websync.ConflictTierMarkdown,
 	}
-	if out.LocalAssetID != "" {
-		if text, ok := readLocalAssetText(ctx, v, out.LocalAssetID); ok {
+	if out.LocalObjectID != "" {
+		if text, ok := readLocalObjectText(ctx, v, out.LocalObjectID); ok {
 			out.LocalText = text
 			out.LocalTextAvailable = true
 		}
 	}
-	if out.RemoteAssetID != "" {
-		if text, ok := readLocalAssetText(ctx, v, out.RemoteAssetID); ok {
+	if out.RemoteObjectID != "" {
+		if text, ok := readLocalObjectText(ctx, v, out.RemoteObjectID); ok {
 			out.RemoteText = text
 			out.RemoteTextAvailable = true
 		}
@@ -362,16 +356,16 @@ func buildMarkdownDetail(ctx context.Context, v *vault.Vault, local, remote *vau
 	return out
 }
 
-func readLocalAssetText(ctx context.Context, v *vault.Vault, assetID string) (string, bool) {
-	if v == nil || assetID == "" {
+func readLocalObjectText(ctx context.Context, v *vault.Vault, objectID string) (string, bool) {
+	if v == nil || objectID == "" {
 		return "", false
 	}
-	af, err := v.OpenAsset(ctx, assetID)
+	of, err := v.OpenObject(ctx, objectID)
 	if err != nil {
 		return "", false
 	}
-	defer func() { _ = af.Close() }()
-	data, err := af.Bytes()
+	defer func() { _ = of.Close() }()
+	data, err := of.Bytes()
 	if err != nil {
 		return "", false
 	}
@@ -380,55 +374,55 @@ func readLocalAssetText(ctx context.Context, v *vault.Vault, assetID string) (st
 
 func buildDrawingDetail(ctx context.Context, v *vault.Vault, local, remote *vault.Node, tier websync.ConflictTier) *DrawingConflictDetail {
 	out := &DrawingConflictDetail{
-		LocalBlobAssetID:  nodeBlobAssetID(local),
-		RemoteBlobAssetID: nodeBlobAssetID(remote),
-		DualSVGCompare:    local != nil && remote != nil && tier == websync.ConflictTierDrawing,
+		LocalPayloadObjectID:  nodePayloadObjectID(local),
+		RemotePayloadObjectID: nodePayloadObjectID(remote),
+		DualSVGCompare:        local != nil && remote != nil && tier == websync.ConflictTierDrawing,
 	}
 	if local != nil {
-		out.LocalPreviewSVGAssetID = local.PreviewSVGAssetID
-		out.LocalPreviewPNGAssetID = local.PreviewPNGAssetID
+		out.LocalPreviewSVGObjectID = local.SidecarObjectID(vault.SidecarPreviewSVG)
+		out.LocalPreviewPNGObjectID = local.SidecarObjectID(vault.SidecarPreviewPNG)
 	}
 	if remote != nil {
-		out.RemotePreviewSVGAssetID = remote.PreviewSVGAssetID
-		out.RemotePreviewPNGAssetID = remote.PreviewPNGAssetID
+		out.RemotePreviewSVGObjectID = remote.SidecarObjectID(vault.SidecarPreviewSVG)
+		out.RemotePreviewPNGObjectID = remote.SidecarObjectID(vault.SidecarPreviewPNG)
 	}
 	if v != nil {
-		out.LocalPreviewSVGAvailable = out.LocalPreviewSVGAssetID != "" && v.HasLocalAsset(ctx, out.LocalPreviewSVGAssetID)
-		out.RemotePreviewSVGAvailable = out.RemotePreviewSVGAssetID != "" && v.HasLocalAsset(ctx, out.RemotePreviewSVGAssetID)
+		out.LocalPreviewSVGAvailable = out.LocalPreviewSVGObjectID != "" && v.HasLocalObject(ctx, out.LocalPreviewSVGObjectID)
+		out.RemotePreviewSVGAvailable = out.RemotePreviewSVGObjectID != "" && v.HasLocalObject(ctx, out.RemotePreviewSVGObjectID)
 	}
 	return out
 }
 
-func fileBlobMeta(node *vault.Node) *FileBlobMeta {
-	if node == nil || node.Blob == nil {
+func filePayloadMeta(node *vault.Node) *FilePayloadMeta {
+	if node == nil || node.Payload == nil {
 		return nil
 	}
-	return &FileBlobMeta{
-		Filename:  node.Blob.Filename,
-		MimeType:  node.Blob.MimeType,
-		AssetID:   node.Blob.AssetID,
-		SHA256:    node.Blob.AssetID,
-		ByteSize:  node.Blob.ByteSize,
+	return &FilePayloadMeta{
+		Filename:  node.Payload.Filename,
+		MimeType:  node.Payload.MimeType,
+		ObjectID:  node.Payload.ObjectID,
+		SHA256:    node.Payload.ObjectID,
+		ByteSize:  node.Payload.ByteSize,
 		UpdatedAt: node.UpdatedAt,
 	}
 }
 
 func buildFileConflictDetail(ctx context.Context, v *vault.Vault, eng *websync.Engine, local, remote *vault.Node, tier websync.ConflictTier, c websync.Conflict) *FileConflictDetail {
 	out := &FileConflictDetail{
-		Local:  fileBlobMeta(local),
-		Remote: fileBlobMeta(remote),
+		Local:  filePayloadMeta(local),
+		Remote: filePayloadMeta(remote),
 	}
 	if local != nil {
-		out.LocalAnnotationsAssetID = local.AnnotationsAssetID
+		out.LocalAnnotationsObjectID = local.SidecarObjectID(vault.SidecarAnnotations)
 	}
 	if remote != nil {
-		out.RemoteAnnotationsAssetID = remote.AnnotationsAssetID
+		out.RemoteAnnotationsObjectID = remote.SidecarObjectID(vault.SidecarAnnotations)
 	}
 	if local != nil && remote != nil {
-		out.BlobConflict = nodeBlobAssetID(local) != nodeBlobAssetID(remote)
-		out.AnnotationsConflict = local.AnnotationsAssetID != remote.AnnotationsAssetID
+		out.PayloadConflict = nodePayloadObjectID(local) != nodePayloadObjectID(remote)
+		out.AnnotationsConflict = out.LocalAnnotationsObjectID != out.RemoteAnnotationsObjectID
 	}
-	out.AnnotationsOnly = (c.AnnotationsOnly || tier == websync.ConflictTierPDFAnnotations || (out.AnnotationsConflict && !out.BlobConflict && (isPDFNode(local) || isPDFNode(remote)))) && !out.BlobConflict
+	out.AnnotationsOnly = (c.AnnotationsOnly || tier == websync.ConflictTierPDFAnnotations || (out.AnnotationsConflict && !out.PayloadConflict && (isPDFNode(local) || isPDFNode(remote)))) && !out.PayloadConflict
 	if out.AnnotationsConflict {
 		localRaw := readNodeAnnotationBytes(ctx, v, local)
 		remoteRaw := readNodeAnnotationBytesEnsured(ctx, v, eng, remote)
@@ -441,10 +435,14 @@ func buildFileConflictDetail(ctx context.Context, v *vault.Vault, eng *websync.E
 }
 
 func readNodeAnnotationBytes(ctx context.Context, v *vault.Vault, node *vault.Node) []byte {
-	if v == nil || node == nil || strings.TrimSpace(node.AnnotationsAssetID) == "" {
+	if v == nil || node == nil {
 		return nil
 	}
-	_, data, err := v.ReadAssetBytes(ctx, node.AnnotationsAssetID)
+	annID := strings.TrimSpace(node.SidecarObjectID(vault.SidecarAnnotations))
+	if annID == "" {
+		return nil
+	}
+	_, data, err := v.ReadObjectBytes(ctx, annID)
 	if err != nil {
 		return nil
 	}
@@ -454,16 +452,20 @@ func readNodeAnnotationBytes(ctx context.Context, v *vault.Vault, node *vault.No
 // readNodeAnnotationBytesEnsured downloads a remote annotations sidecar when it
 // is not yet local so conflict detail/merge can inspect both sides.
 func readNodeAnnotationBytesEnsured(ctx context.Context, v *vault.Vault, eng *websync.Engine, node *vault.Node) []byte {
-	if v == nil || node == nil || strings.TrimSpace(node.AnnotationsAssetID) == "" {
+	if v == nil || node == nil {
+		return nil
+	}
+	annID := strings.TrimSpace(node.SidecarObjectID(vault.SidecarAnnotations))
+	if annID == "" {
 		return nil
 	}
 	if data := readNodeAnnotationBytes(ctx, v, node); data != nil {
 		return data
 	}
-	if eng == nil || v.HasLocalAsset(ctx, node.AnnotationsAssetID) {
+	if eng == nil || v.HasLocalObject(ctx, annID) {
 		return nil
 	}
-	if _, err := eng.FetchAsset(ctx, node.AnnotationsAssetID, nil); err == nil {
+	if _, err := eng.FetchObject(ctx, annID, nil); err == nil {
 		return readNodeAnnotationBytes(ctx, v, node)
 	}
 	return nil
@@ -534,12 +536,12 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 	c := detail.Conflict
 
 	// Save-as-copy keeps the local original untouched and creates a new node
-	// from the staged remote envelope + fetched remote assets.
+	// from the staged remote envelope + fetched remote objects.
 	if action == ConflictActionSaveAsCopy {
 		if detail.Remote == nil || c.RemoteDeleted {
 			return nil, ErrConflictActionRequired
 		}
-		if err := fetchRemoteNodeAssets(ctx, v, eng, detail.Remote); err != nil {
+		if err := fetchRemoteNodeObjects(ctx, v, eng, detail.Remote); err != nil {
 			return nil, err
 		}
 		copyNode, cerr := createConflictCopyNode(ctx, v, detail.Remote, v.Now())
@@ -572,7 +574,7 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 		if detail.Remote == nil {
 			return nil, vault.ErrNotFound
 		}
-		if err := fetchRemoteNodeAssets(ctx, v, eng, detail.Remote); err != nil {
+		if err := fetchRemoteNodeObjects(ctx, v, eng, detail.Remote); err != nil {
 			return nil, err
 		}
 		// No local working copy: adopting the staged remote copy resolves the conflict.
@@ -599,7 +601,7 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 		if detail.Remote == nil {
 			return nil, ErrConflictNotFound
 		}
-		if err := fetchRemoteNodeAssets(ctx, v, eng, detail.Remote); err != nil {
+		if err := fetchRemoteNodeObjects(ctx, v, eng, detail.Remote); err != nil {
 			return nil, err
 		}
 		if err := v.WriteRemoteNode(ctx, detail.Remote, c.RemoteETag, nil); err != nil {
@@ -614,7 +616,11 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 
 	if action == ConflictActionKeepLocal {
 		if c.RemoteDeleted {
-			resolved, aerr := v.ApplyResolvedNode(ctx, c.NodeID, resolvedInputFromLocal(detail.Local, req.Kdoc))
+			in, ierr := resolvedInputFromLocal(ctx, v, detail.Local, req.Kdoc)
+			if ierr != nil {
+				return nil, ierr
+			}
+			resolved, aerr := v.ApplyResolvedNode(ctx, c.NodeID, in)
 			if aerr != nil {
 				return nil, aerr
 			}
@@ -648,7 +654,11 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 			return nil, nerr
 		}
 		_ = choice
-		resolved, aerr := v.ApplyResolvedNode(ctx, c.NodeID, resolvedInputFromLocal(detail.Local, req.Kdoc))
+		in, ierr := resolvedInputFromLocal(ctx, v, detail.Local, req.Kdoc)
+		if ierr != nil {
+			return nil, ierr
+		}
+		resolved, aerr := v.ApplyResolvedNode(ctx, c.NodeID, in)
 		if aerr != nil {
 			return nil, aerr
 		}
@@ -668,42 +678,49 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 		return nil, ErrConflictNotFound
 	}
 
-	var inputKdoc map[string]any
-	var inputBlob *vault.NodeBlob
-	var inputAnnotations *string
-	annotationsOnlyMerge := detail.DocType == vault.DocTypeFile && detail.File != nil && detail.File.AnnotationsOnly && !detail.File.BlobConflict
+	var inputPayload *vault.ObjectRef
+	var inputSidecars map[string]vault.ObjectRef
+	annotationsOnlyMerge := detail.DocType == vault.DocTypeFile && detail.File != nil && detail.File.AnnotationsOnly && !detail.File.PayloadConflict
 	if annotationsOnlyMerge && action == ConflictActionMerge {
-		merged, mergeErr := resolvePDFAnnotationsMerge(ctx, v, detail, req)
+		annRef, mergeErr := resolvePDFAnnotationsMerge(ctx, v, detail, req)
 		if mergeErr != nil {
 			return nil, mergeErr
 		}
-		inputAnnotations = &merged
+		inputSidecars = vault.CloneSidecars(local.Sidecars)
+		if inputSidecars == nil {
+			inputSidecars = make(map[string]vault.ObjectRef, 1)
+		}
+		inputSidecars[vault.SidecarAnnotations] = annRef
 	} else if detail.ContentConflict {
 		switch detail.DocType {
 		case vault.DocTypeKDoc:
 			if req.Kdoc == nil {
 				return nil, ErrMergedKDocRequired
 			}
-			inputKdoc = req.Kdoc
+			ref, serr := v.StoreKDocPayload(ctx, req.Kdoc)
+			if serr != nil {
+				return nil, serr
+			}
+			inputPayload = ref
 		case vault.DocTypeMarkdown:
 			if req.MarkdownText == nil {
 				return nil, ErrMergedMarkdownRequired
 			}
 			filename, mediaType := "merged.md", "text/markdown"
-			if local != nil && local.Blob != nil {
-				if strings.TrimSpace(local.Blob.Filename) != "" {
-					filename = local.Blob.Filename
+			if local != nil && local.Payload != nil {
+				if strings.TrimSpace(local.Payload.Filename) != "" {
+					filename = local.Payload.Filename
 				}
-				if strings.TrimSpace(local.Blob.MimeType) != "" {
-					mediaType = local.Blob.MimeType
+				if strings.TrimSpace(local.Payload.MimeType) != "" {
+					mediaType = local.Payload.MimeType
 				}
 			}
-			rec, serr := v.StoreBlobAsset(ctx, filename, mediaType, []byte(*req.MarkdownText))
+			rec, serr := v.StoreBlobObject(ctx, filename, mediaType, []byte(*req.MarkdownText))
 			if serr != nil {
 				return nil, serr
 			}
-			inputBlob = &vault.NodeBlob{
-				AssetID:  rec.SHA256,
+			inputPayload = &vault.ObjectRef{
+				ObjectID: rec.SHA256,
 				Filename: filename,
 				MimeType: rec.MediaType,
 				ByteSize: rec.ByteSize,
@@ -711,8 +728,12 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 		default:
 			return nil, ErrConflictActionRequired
 		}
-	} else if detail.DocType == vault.DocTypeKDoc {
-		inputKdoc = req.Kdoc
+	} else if detail.DocType == vault.DocTypeKDoc && req.Kdoc != nil {
+		ref, serr := v.StoreKDocPayload(ctx, req.Kdoc)
+		if serr != nil {
+			return nil, serr
+		}
+		inputPayload = ref
 	}
 
 	titleNode := pickNode(choice.Title, local, remote)
@@ -737,15 +758,14 @@ func (a *App) ResolveConflict(ctx context.Context, req ConflictResolveRequest) (
 		}
 	}
 	input := vault.ResolvedNodeInput{
-		Title:              titleNode.Title,
-		ParentID:           parentID,
-		SortOrder:          sortNode.SortOrder,
-		Tags:               append([]string(nil), tagsNode.Tags...),
-		DeletedAt:          deletedAt,
-		DeletedBatchID:     deletedBatch,
-		Kdoc:               inputKdoc,
-		Blob:               inputBlob,
-		AnnotationsAssetID: inputAnnotations,
+		Title:          titleNode.Title,
+		ParentID:       parentID,
+		SortOrder:      sortNode.SortOrder,
+		Tags:           append([]string(nil), tagsNode.Tags...),
+		DeletedAt:      deletedAt,
+		DeletedBatchID: deletedBatch,
+		Payload:        inputPayload,
+		Sidecars:       inputSidecars,
 	}
 	resolved, err := v.ApplyResolvedNode(ctx, c.NodeID, input)
 	if err != nil {
@@ -772,26 +792,26 @@ func normalizeConflictAction(action ConflictResolveAction) (ConflictResolveActio
 	}
 }
 
-func fetchRemoteNodeAssets(ctx context.Context, v *vault.Vault, eng *websync.Engine, remote *vault.Node) error {
+func fetchRemoteNodeObjects(ctx context.Context, v *vault.Vault, eng *websync.Engine, remote *vault.Node) error {
 	if remote == nil {
 		return nil
 	}
 	seen := make(map[string]bool)
 	for {
-		refs := v.NodeReferencedAssetIDs(remote)
+		refs := v.NodeReferencedObjectIDs(remote)
 		progressed := false
 		for _, rawID := range refs {
-			sha, err := vault.NormalizeAssetSHA256(rawID)
+			sha, err := vault.NormalizeObjectSHA256(rawID)
 			if err != nil || seen[sha] {
 				continue
 			}
 			seen[sha] = true
 			progressed = true
-			if v.HasLocalAsset(ctx, sha) {
+			if v.HasLocalObject(ctx, sha) {
 				continue
 			}
-			if _, err := eng.FetchAsset(ctx, sha, nil); err != nil {
-				return fmt.Errorf("app: fetch remote asset %s: %w", sha, err)
+			if _, err := eng.FetchObject(ctx, sha, nil); err != nil {
+				return fmt.Errorf("app: fetch remote object %s: %w", sha, err)
 			}
 		}
 		if !progressed {
@@ -803,30 +823,21 @@ func fetchRemoteNodeAssets(ctx context.Context, v *vault.Vault, eng *websync.Eng
 
 func createConflictCopyNode(ctx context.Context, v *vault.Vault, remote *vault.Node, now time.Time) (*vault.Node, error) {
 	input := vault.CreateNodeInput{
-		Kind:               remote.Kind,
-		DocType:            remote.EffectiveDocType(),
-		Title:              fmt.Sprintf("%s (conflict %s)", strings.TrimSpace(remote.Title), now.UTC().Format("20060102-150405")),
-		Tags:               append([]string(nil), remote.Tags...),
-		Kdoc:               remote.Kdoc,
-		PreviewSVGAssetID:  remote.PreviewSVGAssetID,
-		PreviewPNGAssetID:  remote.PreviewPNGAssetID,
-		WidthPx:            remote.WidthPx,
-		HeightPx:           remote.HeightPx,
-		AnnotationsAssetID: remote.AnnotationsAssetID,
+		Kind:     remote.Kind,
+		DocType:  remote.EffectiveDocType(),
+		Title:    fmt.Sprintf("%s (conflict %s)", strings.TrimSpace(remote.Title), now.UTC().Format("20060102-150405")),
+		Tags:     append([]string(nil), remote.Tags...),
+		Sidecars: vault.CloneSidecars(remote.Sidecars),
+		Meta:     vault.CloneMeta(remote.Meta),
 	}
 	if remote.ParentID != nil {
 		p := *remote.ParentID
 		input.ParentID = &p
 	}
-	if remote.Blob != nil {
-		blob := *remote.Blob
-		input.Blob = &blob
-	}
-	if len(remote.EmbeddedDrawings) > 0 {
-		input.EmbeddedDrawings = make(map[string]vault.EmbeddedDrawing, len(remote.EmbeddedDrawings))
-		for k, drw := range remote.EmbeddedDrawings {
-			input.EmbeddedDrawings[k] = drw
-		}
+	if remote.Payload != nil {
+		payload := *remote.Payload
+		payload.Meta = vault.CloneMeta(remote.Payload.Meta)
+		input.Payload = &payload
 	}
 	node, err := v.CreateNode(ctx, input)
 	if err != nil && input.ParentID != nil && (errors.Is(err, vault.ErrParentNotFound) || errors.Is(err, vault.ErrParentDeleted)) {
@@ -837,12 +848,18 @@ func createConflictCopyNode(ctx context.Context, v *vault.Vault, remote *vault.N
 	return node, err
 }
 
-func resolvedInputFromLocal(local *vault.Node, kdoc map[string]any) vault.ResolvedNodeInput {
+func resolvedInputFromLocal(ctx context.Context, v *vault.Vault, local *vault.Node, kdoc map[string]any) (vault.ResolvedNodeInput, error) {
 	in := vault.ResolvedNodeInput{
 		Title:     local.Title,
 		SortOrder: local.SortOrder,
 		Tags:      append([]string(nil), local.Tags...),
-		Kdoc:      kdoc,
+	}
+	if kdoc != nil {
+		ref, err := v.StoreKDocPayload(ctx, kdoc)
+		if err != nil {
+			return vault.ResolvedNodeInput{}, err
+		}
+		in.Payload = ref
 	}
 	if local.ParentID != nil {
 		p := *local.ParentID
@@ -856,5 +873,5 @@ func resolvedInputFromLocal(local *vault.Node, kdoc map[string]any) vault.Resolv
 			in.DeletedBatchID = &b
 		}
 	}
-	return in
+	return in, nil
 }

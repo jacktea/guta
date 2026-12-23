@@ -82,7 +82,7 @@ test("plugin registry matches document types and lazily loads built-in plugins",
   clearPluginCacheForTests();
   assert.deepEqual(
     listBuiltinPlugins().map((p) => p.id),
-    ["kdoc", "markdown", "drawing", "pdf", "file"],
+    ["kdoc", "markdown", "drawing", "pdf", "file", "placeholder"],
   );
   assert.equal(matchDocumentPlugin({ doc_id: "a", title: "A" }).id, "kdoc");
   assert.equal(
@@ -190,9 +190,9 @@ test("App routes kdoc and non-kdoc nodes to matching plugins", async () => {
     doc_type: "markdown",
     mime_type: "text/markdown",
     filename: "notes.md",
-    blob_asset_id: "a".repeat(64),
-    blob_url: `mygo://asset/${"a".repeat(64)}`,
-    asset_ready: true,
+    object_id: "a".repeat(64),
+    object_url: `mygo://asset/${"a".repeat(64)}`,
+    object_ready: true,
     view_mode: "view",
     scroll_top: 0,
     rev: 1,
@@ -278,9 +278,9 @@ test("Lazy Asset Fetch progress view supports cancel and ready fallback", async 
     doc_type: "file",
     mime_type: "application/pdf",
     filename: "big.pdf",
-    blob_asset_id: "b".repeat(64),
-    blob_url: `mygo://asset/${"b".repeat(64)}`,
-    asset_ready: false,
+    object_id: "b".repeat(64),
+    object_url: `mygo://asset/${"b".repeat(64)}`,
+    object_ready: false,
     view_mode: "view",
     scroll_top: 0,
     rev: 1,
@@ -295,7 +295,7 @@ test("Lazy Asset Fetch progress view supports cancel and ready fallback", async 
       if (method === "HostBridge.FetchNodeAsset") {
         return {
           node_id: "doc-pdf",
-          asset_id: "b".repeat(64),
+          object_id: "b".repeat(64),
           state: "fetching",
           bytes_downloaded: 25,
           total_bytes: 100,
@@ -368,10 +368,10 @@ test("Lazy Asset Fetch progress view supports cancel and ready fallback", async 
         activeCalls += 1;
         return activeCalls === 1
           ? unreadyPayload
-          : { ...unreadyPayload, asset_ready: true };
+          : { ...unreadyPayload, object_ready: true };
       }
       if (method === "HostBridge.FetchNodeAsset") {
-        return { node_id: "doc-pdf", state: "ready", asset_ready: true };
+        return { node_id: "doc-pdf", state: "ready", object_ready: true };
       }
       if (method === "HostBridge.SampleAssetSHA256") return "c".repeat(64);
       return null;
@@ -636,8 +636,8 @@ test("iframe adapter mount enforces sandbox and exchanges ready/open/dirty/save/
       doc_type: "file",
       mime_type: "application/pdf",
       filename: "a.pdf",
-      blob_url: `mygo://asset/${"a".repeat(64)}`,
-      asset_ready: true,
+      object_url: `mygo://asset/${"a".repeat(64)}`,
+      object_ready: true,
       view_mode: "view",
       scroll_top: 0,
       rev: 1,
@@ -700,6 +700,84 @@ test("iframe adapter mount enforces sandbox and exchanges ready/open/dirty/save/
   } finally {
     instance?.unmount();
     (win.document as unknown as { createElement: typeof win.document.createElement }).createElement = origCreate;
+    container.remove();
+  }
+});
+
+test("unknown doc_type falls back to placeholder plugin and renders payload/sidecars/meta safely", async () => {
+  clearPluginCacheForTests();
+  const reg = matchDocumentPlugin({
+    doc_id: "doc-mystery",
+    title: "Future Mindmap",
+    doc_type: "mindmap.v2",
+    mime_type: "application/x-mindmap+json",
+    filename: "map.mindmap.json",
+  });
+  assert.equal(reg.id, "placeholder");
+
+  const plugin = await loadDocumentPluginForNode({
+    doc_id: "doc-mystery",
+    title: "Future Mindmap",
+    doc_type: "mindmap.v2",
+  });
+  assert.equal(plugin.id, "placeholder");
+  assert.equal(plugin.capabilities.editable, false);
+
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const instance = await plugin.mount(container as unknown as HTMLElement, {
+    locale: "zh-CN",
+    themeMode: "light",
+    shortcuts: [],
+    bridgeCall: async <T>() => null as T,
+    resolveAssetUrl: (id) => `mygo://asset/${id}`,
+    uploadAsset: async () => ({ assetId: "a".repeat(64) }),
+    searchDocuments: async () => [],
+    openDocument: async () => {},
+    notifyDirty: () => {},
+  });
+  try {
+    await instance.load({
+      has_document: true,
+      tab_id: "tab-mystery",
+      doc_id: "doc-mystery",
+      title: "Future Mindmap",
+      doc_type: "mindmap.v2",
+      mime_type: "application/x-mindmap+json",
+      filename: "map.mindmap.json",
+      object_id: "f".repeat(64),
+      object_url: `mygo://asset/${"f".repeat(64)}`,
+      object_ready: true,
+      payload: {
+        object_id: "f".repeat(64),
+        filename: "map.mindmap.json",
+        mime_type: "application/x-mindmap+json",
+        byte_size: 42,
+        schema_version: 2,
+      },
+      sidecars: {
+        thumbnail: {
+          object_id: "e".repeat(64),
+          mime_type: "image/png",
+          byte_size: 128,
+        },
+      },
+      meta: { layout: "radial" },
+      view_mode: "view",
+      scroll_top: 0,
+      rev: 1,
+      content_hash: `sha256:${"f".repeat(64)}`,
+    });
+    const text = container.textContent ?? "";
+    assert.ok(text.includes("Future Mindmap"));
+    assert.ok(text.includes("mindmap.v2"));
+    assert.ok(text.includes("f".repeat(64)));
+    assert.ok(text.includes("thumbnail"));
+    assert.ok(text.includes("radial"));
+    assert.equal(instance.probeDirty().dirty, false);
+    assert.equal(await instance.flush(), null);
+  } finally {
+    instance.unmount();
     container.remove();
   }
 });

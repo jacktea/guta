@@ -149,22 +149,50 @@ func (v *Vault) UpdateNodeMeta(ctx context.Context, id string, expectedRev *int6
 	return node, nil
 }
 
-// UpdateDocumentIfRev replaces a document body only when its current rev
-// matches expectedRev, returning *RevisionConflictError on mismatch.
+// UpdateDocumentIfRev replaces a KDoc document payload only when its current
+// rev matches expectedRev, returning *RevisionConflictError on mismatch.
 func (v *Vault) UpdateDocumentIfRev(ctx context.Context, id string, expectedRev int64, kdoc map[string]any) (*Node, error) {
+	id = strings.TrimSpace(id)
+	pre, err := v.GetNode(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if pre.IsDeleted() {
+		return nil, ErrNodeDeleted
+	}
+	if pre.Rev != expectedRev {
+		return nil, &RevisionConflictError{NodeID: pre.ID, ExpectedRev: expectedRev, ActualRev: pre.Rev}
+	}
+	if pre.Kind != NodeKindDocument {
+		return nil, ErrNotDocument
+	}
+	if pre.EffectiveDocType() != DocTypeKDoc {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, pre.EffectiveDocType())
+	}
+	ref, err := v.StoreKDocPayload(ctx, kdoc)
+	if err != nil {
+		return nil, err
+	}
+
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	node, err := v.loadActiveNodeLocked(strings.TrimSpace(id))
+	node, err := v.loadActiveNodeLocked(id)
 	if err != nil {
 		return nil, err
 	}
 	if node.Rev != expectedRev {
 		return nil, &RevisionConflictError{NodeID: node.ID, ExpectedRev: expectedRev, ActualRev: node.Rev}
 	}
-	if err := applyKDocUpdate(node, kdoc); err != nil {
-		return nil, err
+	if node.Kind != NodeKindDocument {
+		return nil, ErrNotDocument
 	}
+	if node.EffectiveDocType() != DocTypeKDoc {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidDocType, node.EffectiveDocType())
+	}
+	node.Payload = ref
+	node.ContentHash = ObjectContentHash(ref.ObjectID)
 	bumpNode(node, v.now())
+	v.attachObjectReader(node)
 	if err := v.writeNodeLocked(ctx, node); err != nil {
 		return nil, err
 	}

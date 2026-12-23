@@ -72,6 +72,20 @@ const builtinRegistrations: BuiltinPluginRegistration[] = [
     match: (node) => effectiveDocType(node) === "file",
     load: () => import("./filePlugin.ts").then((m) => m.filePlugin),
   },
+  {
+    id: "placeholder",
+    match: () => true,
+    load: () =>
+      import("./placeholderPlugin.ts").then((m) =>
+        m.createPlaceholderPlugin({
+          id: "placeholder",
+          match: () => true,
+          label: "Unsupported Document Type",
+          description: "未注册文档插件，已回退为只读占位视图（保留 payload / sidecars / meta）",
+          editable: false,
+        }),
+      ),
+  },
 ];
 
 const pluginCache = new Map<string, Promise<DocumentPlugin>>();

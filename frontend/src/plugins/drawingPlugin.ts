@@ -23,7 +23,6 @@ import {
   normalizeDrawingSchema,
   parseDrawingSchemaJson,
   prepareDrawingBundle,
-  STANDALONE_DESIGNER_CHROME_CSS,
   type DrawingDesignerElementLike,
   type DrawingDesignerModuleLike,
 } from "./drawingShared.ts";
@@ -35,10 +34,9 @@ export interface DrawingPluginOptions {
 
 interface DrawingConflictNode {
   title?: string;
-  preview_svg_asset_id?: string;
-  preview_png_asset_id?: string;
-  blob_asset_id?: string;
-  blob?: { asset_id?: string; filename?: string };
+  payload?: { object_id?: string; filename?: string };
+  sidecars?: Record<string, { object_id?: string }>;
+  meta?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -48,10 +46,12 @@ interface DrawingConflictMerge {
   local?: DrawingConflictNode | null;
   remote?: DrawingConflictNode | null;
   drawing?: {
-    local_preview_svg_asset_id?: string;
-    remote_preview_svg_asset_id?: string;
-    local_preview_png_asset_id?: string;
-    remote_preview_png_asset_id?: string;
+    local_payload_object_id?: string;
+    remote_payload_object_id?: string;
+    local_preview_svg_object_id?: string;
+    remote_preview_svg_object_id?: string;
+    local_preview_png_object_id?: string;
+    remote_preview_png_object_id?: string;
     local_preview_svg_available?: boolean;
     remote_preview_svg_available?: boolean;
     remote_preview_svg_error?: string;
@@ -280,15 +280,7 @@ async function mountDrawingPlugin(
       darkTheme: DEFAULT_DARK_THEME,
     });
 
-  const injectStandaloneChromeStyle = (el: DrawingDesignerElementLike) => {
-    const shadow = el.shadowRoot;
-    if (!shadow) return;
-    if (!shadow.querySelector?.('style[data-gota-drawing-standalone="1"]')) {
-      const style = doc.createElement("style");
-      style.setAttribute("data-gota-drawing-standalone", "1");
-      style.textContent = STANDALONE_DESIGNER_CHROME_CSS;
-      shadow.appendChild(style);
-    }
+  const syncDesignerTheme = (el: DrawingDesignerElementLike) => {
     syncDrawingDesignerShadowTheme(el, doc, currentThemeDef());
   };
 
@@ -388,13 +380,13 @@ async function mountDrawingPlugin(
     const localSVG =
       drawing.local_preview_svg_available === false
         ? null
-        : (previewSrc(drawing.local_preview_svg_asset_id) ??
-          previewSrc(localNode?.preview_svg_asset_id));
+        : (previewSrc(drawing.local_preview_svg_object_id) ??
+          previewSrc(localNode?.sidecars?.preview_svg?.object_id));
     const remoteSVG =
       drawing.remote_preview_svg_available === false
         ? null
-        : (previewSrc(drawing.remote_preview_svg_asset_id) ??
-          previewSrc(remoteNode?.preview_svg_asset_id));
+        : (previewSrc(drawing.remote_preview_svg_object_id) ??
+          previewSrc(remoteNode?.sidecars?.preview_svg?.object_id));
     const remoteSVGError =
       typeof drawing.remote_preview_svg_error === "string"
         ? drawing.remote_preview_svg_error.trim()
@@ -535,7 +527,7 @@ async function mountDrawingPlugin(
   };
 
   const loadDesignerSchema = async (next: ActiveNodePayload) => {
-    const fromPayload = next.payload?.schema_json;
+    const fromPayload = next.schema_json;
     if (typeof fromPayload === "string") {
       const parsed = parseDrawingSchemaJson(fromPayload);
       if (parsed) return parsed;
@@ -552,9 +544,9 @@ async function mountDrawingPlugin(
         // Fall through to optional blob fetch / empty schema.
       }
     }
-    if (next.blob_url) {
+    if (next.object_url) {
       try {
-        const resp = await fetch(next.blob_url);
+        const resp = await fetch(next.object_url);
         if (resp.ok) {
           const parsed = parseDrawingSchemaJson(await resp.text());
           if (parsed) return parsed;
@@ -593,8 +585,6 @@ async function mountDrawingPlugin(
       el.style.display = "block";
       el.style.width = "100%";
       el.style.height = "100%";
-      el.style.setProperty?.("--drawing-board-designer-border-radius", "0px");
-      el.style.setProperty?.("--drawing-board-designer-border-color", "transparent");
     }
     el.modelElements = [];
     el.viewSchema = initialSchema;
@@ -634,10 +624,10 @@ async function mountDrawingPlugin(
     });
     stage.appendChild(el as unknown as Node);
     designer = el;
-    injectStandaloneChromeStyle(el);
+    syncDesignerTheme(el);
     if (typeof MutationObserver === "function" && el.shadowRoot) {
       shadowObserver = new MutationObserver(() => {
-        injectStandaloneChromeStyle(el);
+        syncDesignerTheme(el);
       });
       shadowObserver.observe(el.shadowRoot, { childList: true, subtree: true });
     }
@@ -646,7 +636,7 @@ async function mountDrawingPlugin(
     } catch {
       // custom element may not expose updateComplete in lightweight hosts
     }
-    injectStandaloneChromeStyle(el);
+    syncDesignerTheme(el);
     setStatus("");
   };
 

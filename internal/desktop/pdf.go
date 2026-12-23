@@ -26,8 +26,8 @@ type ExportAnnotatedPDFRequest struct {
 // (or home directory) without touching the vault.
 func defaultAnnotatedPDFPath(node *vault.Node, fallbackName string) string {
 	name := strings.TrimSpace(fallbackName)
-	if node != nil && node.Blob != nil && strings.TrimSpace(node.Blob.Filename) != "" {
-		name = filepath.Base(node.Blob.Filename)
+	if node != nil && node.Payload != nil && strings.TrimSpace(node.Payload.Filename) != "" {
+		name = filepath.Base(node.Payload.Filename)
 	}
 	if name == "" {
 		name = "document.pdf"

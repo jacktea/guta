@@ -63,7 +63,7 @@ func (v *Vault) WriteRemoteNode(ctx context.Context, node *Node, etag string, re
 		return err
 	}
 	indexed := *node
-	v.attachAssetReader(&indexed)
+	v.attachObjectReader(&indexed)
 	return v.syncNodeIndexLocked(ctx, &indexed)
 }
 
@@ -125,36 +125,36 @@ func (v *Vault) RemoveLocalNode(ctx context.Context, id string) error {
 	return v.syncState.Delete(ctx, id)
 }
 
-// ImportAsset stores remote asset bytes content-addressed with any safe
+// ImportObject stores remote object bytes content-addressed with any safe
 // extension (^[a-z0-9]{1,12}$).
-func (v *Vault) ImportAsset(ctx context.Context, ext string, data []byte) (*AssetRecord, error) {
-	return v.ImportAssetFromReader(ctx, ext, bytes.NewReader(data))
+func (v *Vault) ImportObject(ctx context.Context, ext string, data []byte) (*ObjectRecord, error) {
+	return v.ImportObjectFromReader(ctx, ext, bytes.NewReader(data))
 }
 
-// ImportAssetFromReader streams remote asset bytes from r into a temp file
-// while computing SHA-256, then atomically renames into assets/ with any safe
+// ImportObjectFromReader streams remote object bytes from r into a temp file
+// while computing SHA-256, then atomically renames into objects/ with any safe
 // extension (^[a-z0-9]{1,12}$).
-func (v *Vault) ImportAssetFromReader(ctx context.Context, ext string, r io.Reader) (*AssetRecord, error) {
-	return v.importAssetReader(ctx, ext, "", r)
+func (v *Vault) ImportObjectFromReader(ctx context.Context, ext string, r io.Reader) (*ObjectRecord, error) {
+	return v.importObjectReader(ctx, ext, "", r)
 }
 
-// ImportVerifiedAssetFromReader streams remote asset bytes from r into a temp
+// ImportVerifiedObjectFromReader streams remote object bytes from r into a temp
 // file, verifies the SHA-256 digest equals expectedSHA, and only then atomically
-// renames it into assets/. On mismatch or cancellation no partial asset is left.
-func (v *Vault) ImportVerifiedAssetFromReader(ctx context.Context, ext, expectedSHA string, r io.Reader) (*AssetRecord, error) {
-	sha, err := NormalizeAssetSHA256(expectedSHA)
+// renames it into objects/. On mismatch or cancellation no partial object is left.
+func (v *Vault) ImportVerifiedObjectFromReader(ctx context.Context, ext, expectedSHA string, r io.Reader) (*ObjectRecord, error) {
+	sha, err := NormalizeObjectSHA256(expectedSHA)
 	if err != nil {
 		return nil, err
 	}
-	return v.importAssetReader(ctx, ext, sha, r)
+	return v.importObjectReader(ctx, ext, sha, r)
 }
 
-func (v *Vault) importAssetReader(ctx context.Context, ext, expectedSHA string, r io.Reader) (*AssetRecord, error) {
-	safeExt, ok := normalizeAssetExtension(ext)
+func (v *Vault) importObjectReader(ctx context.Context, ext, expectedSHA string, r io.Reader) (*ObjectRecord, error) {
+	safeExt, ok := normalizeObjectExtension(ext)
 	if !ok {
-		return nil, fmt.Errorf("%w: unsupported asset extension %q", ErrInvalidAsset, ext)
+		return nil, fmt.Errorf("%w: unsupported object extension %q", ErrInvalidObject, ext)
 	}
-	return v.storeAssetFromReaderExpected(ctx, r, expectedSHA, func(sniff []byte) (string, string, error) {
+	return v.storeObjectFromReaderExpected(ctx, r, expectedSHA, func(sniff []byte) (string, string, error) {
 		mediaType := inferMediaTypeForExtension(safeExt)
 		if mediaType == "" && len(sniff) > 0 {
 			mediaType = normalizeMediaType(http.DetectContentType(sniff))

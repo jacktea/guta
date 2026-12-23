@@ -21,7 +21,7 @@ import (
 type fakeEditorRuntime struct {
 	mu       sync.Mutex
 	buf      desktop.EditorBuffer
-	current  desktop.ActiveDocument
+	current  desktop.ActiveNodePayload
 	probeErr error
 	applyErr error
 	ackErr   error
@@ -36,7 +36,7 @@ func (f *fakeEditorRuntime) Probe(_ context.Context) (desktop.EditorBuffer, erro
 	return f.buf, nil
 }
 
-func (f *fakeEditorRuntime) ApplyDocument(_ context.Context, doc desktop.ActiveDocument) error {
+func (f *fakeEditorRuntime) ApplyDocument(_ context.Context, doc desktop.ActiveNodePayload) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.applyErr != nil {
@@ -77,7 +77,7 @@ func (f *fakeEditorRuntime) Clear(_ context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.buf = desktop.EditorBuffer{}
-	f.current = desktop.ActiveDocument{}
+	f.current = desktop.ActiveNodePayload{}
 	return nil
 }
 
@@ -101,7 +101,7 @@ func (f *fakeEditorRuntime) buffer() desktop.EditorBuffer {
 
 // activeDocument returns the current observable editor document/view state
 // (content, rev, view mode, replace options) without exposing spy call history.
-func (f *fakeEditorRuntime) activeDocument() desktop.ActiveDocument {
+func (f *fakeEditorRuntime) activeDocument() desktop.ActiveNodePayload {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.current
@@ -349,8 +349,9 @@ func TestFlushBeforeTabSwitchViewSwitchWindowBlurAndClose(t *testing.T) {
 	if nodeA.Rev != 2 {
 		t.Fatalf("tab switch did not flush A: rev=%d, want 2", nodeA.Rev)
 	}
-	if nodeA.ContentHash == "" || nodeA.Rev != 2 || kdocTextMap(nodeA.Kdoc, "p1") != "Tab switch draft" {
-		t.Fatalf("tab switch did not persist draft A: rev=%d text=%q", nodeA.Rev, kdocTextMap(nodeA.Kdoc, "p1"))
+	nodeAKdoc := readDesktopNodeKDoc(t, state.App().ActiveVault(), nodeA)
+	if nodeA.ContentHash == "" || nodeA.Rev != 2 || kdocTextMap(nodeAKdoc, "p1") != "Tab switch draft" {
+		t.Fatalf("tab switch did not persist draft A: rev=%d text=%q", nodeA.Rev, kdocTextMap(nodeAKdoc, "p1"))
 	}
 	applied := rt.activeDocument()
 	if applied.DocID != docB.ID {
@@ -502,12 +503,13 @@ func TestDirtyProbeDetectsUnsignaledKdocMutationAndFlushPersists(t *testing.T) {
 		t.Fatalf("FlushActive = %+v, want saved rev=2", flushed)
 	}
 	node, err := state.App().GetNode(ctx, docA.ID)
-	if err != nil || node.Rev != 2 || kdocTextMap(node.Kdoc, "p1") != "Unsignaled mutation" {
+	nodeKdoc := readDesktopNodeKDoc(t, state.App().ActiveVault(), node)
+	if err != nil || node.Rev != 2 || kdocTextMap(nodeKdoc, "p1") != "Unsignaled mutation" {
 		t.Fatalf("persisted node = %+v err=%v", node, err)
 	}
 	// After ack/baseline update the unchanged live document is clean.
 	rt.setBuffer(desktop.EditorBuffer{
-		DocID: docA.ID, Dirty: false, EditSeq: 0, ScrollTop: 14, Kdoc: node.Kdoc,
+		DocID: docA.ID, Dirty: false, EditSeq: 0, ScrollTop: 14, Kdoc: nodeKdoc,
 	})
 	status, err = state.ProbeDirtyBuffer(ctx)
 	if err != nil || status.Dirty {
@@ -558,11 +560,11 @@ func TestHostBridgeAssetUploadDedupeAndValidation(t *testing.T) {
 		t.Fatalf("UploadAsset first: %v", err)
 	}
 	wantSHA := vault.SumSHA256Hex(pngData)
-	if first.AssetID != wantSHA || first.SHA256 != wantSHA || first.Extension != "png" || first.MediaType != "image/png" || first.Deduped {
+	if first.ObjectID != wantSHA || first.SHA256 != wantSHA || first.Extension != "png" || first.MediaType != "image/png" || first.Deduped {
 		t.Fatalf("first upload = %+v, want sha=%s png non-deduped", first, wantSHA)
 	}
-	if len(first.AssetID) != 64 || first.AssetID != wantSHA {
-		t.Fatalf("assetId must be pure sha256, got %q", first.AssetID)
+	if len(first.ObjectID) != 64 || first.ObjectID != wantSHA {
+		t.Fatalf("objectId must be pure sha256, got %q", first.ObjectID)
 	}
 
 	second, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{
@@ -575,7 +577,7 @@ func TestHostBridgeAssetUploadDedupeAndValidation(t *testing.T) {
 		t.Fatalf("second upload = %+v, want deduped same sha", second)
 	}
 
-	info, err := bridge.GetAssetInfo(ctx, first.AssetID)
+	info, err := bridge.GetAssetInfo(ctx, first.ObjectID)
 	if err != nil {
 		t.Fatalf("GetAssetInfo: %v", err)
 	}
@@ -584,12 +586,12 @@ func TestHostBridgeAssetUploadDedupeAndValidation(t *testing.T) {
 	}
 
 	// Invalid base64 and non-image bytes are rejected.
-	if _, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{Filename: "x.png", DataBase64: "!!!!"}); !errors.Is(err, vault.ErrInvalidAsset) {
-		t.Fatalf("invalid base64 err = %v, want ErrInvalidAsset", err)
+	if _, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{Filename: "x.png", DataBase64: "!!!!"}); !errors.Is(err, vault.ErrInvalidObject) {
+		t.Fatalf("invalid base64 err = %v, want ErrInvalidObject", err)
 	}
 	bad := base64.StdEncoding.EncodeToString([]byte("not an image"))
-	if _, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{Filename: "fake.png", MediaType: "image/png", DataBase64: bad}); !errors.Is(err, vault.ErrInvalidAsset) {
-		t.Fatalf("non-image err = %v, want ErrInvalidAsset", err)
+	if _, err := bridge.UploadAsset(ctx, desktop.UploadAssetRequest{Filename: "fake.png", MediaType: "image/png", DataBase64: bad}); !errors.Is(err, vault.ErrInvalidObject) {
+		t.Fatalf("non-image err = %v, want ErrInvalidObject", err)
 	}
 }
 
@@ -973,8 +975,9 @@ func TestTabBarDropdownMenuSwitchCloseOtherAndCloseAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode B: %v", err)
 	}
-	if nodeB.Rev != 2 || kdocTextMap(nodeB.Kdoc, "p1") != "CloseAll flushed" {
-		t.Fatalf("CloseAll did not flush dirty active tab B: rev=%d text=%q", nodeB.Rev, kdocTextMap(nodeB.Kdoc, "p1"))
+	nodeBKdoc := readDesktopNodeKDoc(t, state.App().ActiveVault(), nodeB)
+	if nodeB.Rev != 2 || kdocTextMap(nodeBKdoc, "p1") != "CloseAll flushed" {
+		t.Fatalf("CloseAll did not flush dirty active tab B: rev=%d text=%q", nodeB.Rev, kdocTextMap(nodeBKdoc, "p1"))
 	}
 	if rt.activeDocument().HasDocument {
 		t.Fatalf("expected runtime cleared after CloseAll, got %+v", rt.activeDocument())

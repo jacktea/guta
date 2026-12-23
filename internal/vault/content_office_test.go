@@ -15,16 +15,16 @@ import (
 
 func storeFileNodeForExtraction(t *testing.T, v *vault.Vault, filename, mediaType string, data []byte) *vault.Node {
 	t.Helper()
-	rec, err := v.StoreBlobAsset(context.Background(), filename, mediaType, data)
+	rec, err := v.StoreBlobObject(context.Background(), filename, mediaType, data)
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(%s): %v", filename, err)
+		t.Fatalf("StoreBlobObject(%s): %v", filename, err)
 	}
 	node, err := v.CreateNode(context.Background(), vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   strings.TrimSuffix(filename, filepath.Ext(filename)),
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: filename,
 			MimeType: rec.MediaType,
 			ByteSize: rec.ByteSize,

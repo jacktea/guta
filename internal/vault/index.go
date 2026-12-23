@@ -10,12 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
-
-// KDocMimeType is the canonical media type reported for inline KDoc nodes.
-const KDocMimeType = "application/vnd.docfabric.kdoc+json"
 
 // documentIndex is the complete derived FTS/backlink payload for one node.
 type documentIndex struct {
@@ -23,7 +18,7 @@ type documentIndex struct {
 	Kind        NodeKind
 	DocType     DocType
 	MimeType    string
-	AssetReady  bool
+	ObjectReady bool
 	ByteSize    int64
 	Title       string
 	ParentID    *string
@@ -32,16 +27,16 @@ type documentIndex struct {
 	ContentHash string
 	UpdatedAt   time.Time
 	Tags        []string
-	Blocks      []kdoc.ExtractedBlock
-	Headings    []kdoc.HeadingItem
-	DocLinks    []kdoc.DocumentLinkRef
-	AssetIDs    []string
-	DrawingRefs []kdoc.DrawingRef
+	Blocks      []ExtractedBlock
+	Headings    []ExtractedHeading
+	DocLinks    []ExtractedDocumentLink
+	ObjectIDs   []string
+	DrawingRefs []ExtractedDrawingRef
 
-	BlockPages        map[string]int
-	NoTextLayer       bool
-	PageCount         int
-	ExtractionAssetID string
+	BlockPages         map[string]int
+	NoTextLayer        bool
+	PageCount          int
+	ExtractionObjectID string
 }
 
 // NodeMimeType returns the reported media type of a node.
@@ -49,12 +44,12 @@ func NodeMimeType(node *Node) string {
 	if node == nil || node.Kind != NodeKindDocument {
 		return ""
 	}
-	if node.Blob != nil {
-		if mt := strings.TrimSpace(node.Blob.MimeType); mt != "" {
+	if node.Payload != nil {
+		if mt := strings.TrimSpace(node.Payload.MimeType); mt != "" {
 			return mt
 		}
-		if node.Blob.Filename != "" {
-			ext, _ := normalizeAssetExtension(filepath.Ext(node.Blob.Filename))
+		if node.Payload.Filename != "" {
+			ext, _ := normalizeObjectExtension(filepath.Ext(node.Payload.Filename))
 			if ext != "" {
 				if mt := inferMediaTypeForExtension(ext); mt != "" {
 					return mt
@@ -71,33 +66,25 @@ func NodeMimeType(node *Node) string {
 
 // NodeByteSize returns the reported payload byte size of a node.
 func NodeByteSize(node *Node) int64 {
-	if node == nil || node.Kind != NodeKindDocument {
+	if node == nil || node.Kind != NodeKindDocument || node.Payload == nil {
 		return 0
 	}
-	if node.Blob != nil {
-		return node.Blob.ByteSize
-	}
-	if node.Kdoc != nil {
-		if raw, err := json.Marshal(node.Kdoc); err == nil {
-			return int64(len(raw))
-		}
-	}
-	return 0
+	return node.Payload.ByteSize
 }
 
-// NodeAssetReady reports whether the node's primary payload is locally readable.
-func (v *Vault) NodeAssetReady(node *Node) bool {
-	if node == nil || node.Kind != NodeKindDocument || node.Blob == nil {
+// NodeObjectReady reports whether the node's primary payload is locally readable.
+func (v *Vault) NodeObjectReady(node *Node) bool {
+	if node == nil || node.Kind != NodeKindDocument || node.Payload == nil {
 		return true
 	}
 	if v == nil {
-		return node.Blob.AssetID != ""
+		return node.Payload.ObjectID != ""
 	}
-	sha, err := NormalizeAssetSHA256(node.Blob.AssetID)
+	sha, err := NormalizeObjectSHA256(node.Payload.ObjectID)
 	if err != nil {
 		return false
 	}
-	_, _, _, err = findAssetFileOnDisk(v.AssetsDir(), sha)
+	_, _, _, err = findObjectFileOnDisk(v.ObjectsDir(), sha)
 	return err == nil
 }
 
@@ -134,14 +121,14 @@ func buildBaseDocumentIndex(v *Vault, node *Node) documentIndex {
 		ContentHash: node.ContentHash,
 		UpdatedAt:   node.UpdatedAt,
 		Tags:        normalizeTags(node.Tags),
-		AssetReady:  true,
+		ObjectReady: true,
 	}
 	if node.Kind == NodeKindDocument {
 		out.DocType = node.EffectiveDocType()
 		out.MimeType = NodeMimeType(node)
 		out.ByteSize = NodeByteSize(node)
-		out.AssetReady = v.NodeAssetReady(node)
-		out.AssetIDs = node.ReferencedAssetIDs()
+		out.ObjectReady = v.NodeObjectReady(node)
+		out.ObjectIDs = node.ReferencedObjectIDs()
 	}
 	return out
 }
@@ -156,25 +143,25 @@ func buildFullDocumentIndex(v *Vault, node *Node, extracted ExtractedContent) do
 	out.BlockPages = extracted.BlockPages
 	out.NoTextLayer = extracted.NoTextLayer
 	out.PageCount = extracted.PageCount
-	if extracted.ExtractionComplete && node != nil && node.Blob != nil {
-		if sha, err := NormalizeAssetSHA256(node.Blob.AssetID); err == nil {
-			out.ExtractionAssetID = sha
+	if extracted.ExtractionComplete && node != nil && node.Payload != nil {
+		if sha, err := NormalizeObjectSHA256(node.Payload.ObjectID); err == nil {
+			out.ExtractionObjectID = sha
 		}
 	}
 	seen := map[string]struct{}{}
-	for _, id := range out.AssetIDs {
+	for _, id := range out.ObjectIDs {
 		if id != "" {
 			seen[id] = struct{}{}
 		}
 	}
-	for _, id := range extracted.AssetIDs {
+	for _, id := range extracted.ObjectIDs {
 		if id != "" {
-			if sha, err := NormalizeAssetSHA256(id); err == nil {
+			if sha, err := NormalizeObjectSHA256(id); err == nil {
 				seen[sha] = struct{}{}
 			}
 		}
 	}
-	out.AssetIDs = sortedAssetIDs(seen)
+	out.ObjectIDs = sortedObjectIDs(seen)
 	return out
 }
 
@@ -205,20 +192,20 @@ func (v *Vault) syncNodeIndexLocked(ctx context.Context, node *Node) error {
 		return err
 	}
 	if node.Kind == NodeKindDocument && v.indexQueue != nil {
-		v.attachAssetReader(node)
+		v.attachObjectReader(node)
 		v.indexQueue.Schedule(node)
 	}
 	return nil
 }
 
 // trySyncPDFNodeIndexLocked incrementally refreshes one PDF document whose
-// pages were already extracted from the same blob asset. It preserves page
+// pages were already extracted from the same payload object. It preserves page
 // blocks and only rebuilds annotation comment shards (no page re-extraction).
 func (v *Vault) trySyncPDFNodeIndexLocked(ctx context.Context, node *Node) (bool, error) {
-	if v == nil || v.index == nil || node == nil || node.Blob == nil || isDeletedNode(node) {
+	if v == nil || v.index == nil || node == nil || node.Payload == nil || isDeletedNode(node) {
 		return false, nil
 	}
-	sha, err := NormalizeAssetSHA256(node.Blob.AssetID)
+	sha, err := NormalizeObjectSHA256(node.Payload.ObjectID)
 	if err != nil {
 		return false, nil
 	}
@@ -226,7 +213,7 @@ func (v *Vault) trySyncPDFNodeIndexLocked(ctx context.Context, node *Node) (bool
 	if err != nil || !found {
 		return false, err
 	}
-	if !state.complete() || state.ExtractionAssetID != sha {
+	if !state.complete() || state.ExtractionObjectID != sha {
 		return false, nil
 	}
 	existing, err := v.index.queryDocumentBlocks(ctx, node.ID)
@@ -234,7 +221,7 @@ func (v *Vault) trySyncPDFNodeIndexLocked(ctx context.Context, node *Node) (bool
 		return false, err
 	}
 	v.cancelIndexJob(node.ID)
-	v.attachAssetReader(node)
+	v.attachObjectReader(node)
 	extracted := ExtractedContent{
 		NoTextLayer:        state.NoTextLayer,
 		PageCount:          state.PageCount,
@@ -252,7 +239,7 @@ func (v *Vault) trySyncPDFNodeIndexLocked(ctx context.Context, node *Node) (bool
 		if page > 0 {
 			extracted.BlockPages[b.BlockID] = page
 		}
-		extracted.Blocks = append(extracted.Blocks, kdoc.ExtractedBlock{
+		extracted.Blocks = append(extracted.Blocks, ExtractedBlock{
 			BlockID:         b.BlockID,
 			TopLevelBlockID: b.TopLevelBlockID,
 			BlockType:       b.BlockType,
@@ -260,15 +247,15 @@ func (v *Vault) trySyncPDFNodeIndexLocked(ctx context.Context, node *Node) (bool
 			Text:            b.Text,
 		})
 	}
-	commentBlocks, commentPages := pdfAnnotationBlocks(ctx, node, func(c context.Context, assetID string) ([]byte, error) {
+	commentBlocks, commentPages := pdfAnnotationBlocks(ctx, node, func(c context.Context, objectID string) ([]byte, error) {
 		if c != nil && c.Err() != nil {
 			return nil, c.Err()
 		}
-		sha, err := NormalizeAssetSHA256(assetID)
+		sha, err := NormalizeObjectSHA256(objectID)
 		if err != nil {
 			return nil, err
 		}
-		return readAssetBytesDirect(v.AssetsDir(), v.Cipher(), v.MaxAssetBytes(), sha)
+		return readObjectBytesDirect(v.ObjectsDir(), v.Cipher(), v.MaxObjectBytes(), sha)
 	})
 	extracted.Blocks = append(extracted.Blocks, commentBlocks...)
 	for id, page := range commentPages {
@@ -304,38 +291,35 @@ func (v *Vault) extractNodeContent(ctx context.Context, node *Node) (ExtractedCo
 	if v == nil || node == nil || node.Kind != NodeKindDocument {
 		return ExtractedContent{}, nil
 	}
-	if v.extractors == nil {
-		return ExtractedContent{}, nil
-	}
-	attach := func(c context.Context, assetID string) ([]byte, error) {
+	attach := func(c context.Context, objectID string) ([]byte, error) {
 		if c != nil && c.Err() != nil {
 			return nil, c.Err()
 		}
-		if node.assetReader != nil {
-			return node.assetReader(assetID)
+		if node.objectReader != nil {
+			return node.objectReader(objectID)
 		}
-		sha, err := NormalizeAssetSHA256(assetID)
+		sha, err := NormalizeObjectSHA256(objectID)
 		if err != nil {
 			return nil, err
 		}
-		return readAssetBytesDirect(v.AssetsDir(), v.Cipher(), v.MaxAssetBytes(), sha)
+		return readObjectBytesDirect(v.ObjectsDir(), v.Cipher(), v.MaxObjectBytes(), sha)
 	}
 	input := ContentExtractionInput{
 		Node:             node,
-		ReadAsset:        attach,
+		ReadObject:       attach,
 		PDFPageExtractor: v.PDFPageExtractor(),
-		AssetAvailable:   v.NodeAssetReady(node),
-		ReadBlob: func(c context.Context) ([]byte, error) {
-			if node.Blob == nil {
-				return nil, ErrAssetNotReady
+		ObjectAvailable:  v.NodeObjectReady(node),
+		ReadPayload: func(c context.Context) ([]byte, error) {
+			if node.Payload == nil {
+				return nil, ErrObjectNotReady
 			}
 			if c != nil && c.Err() != nil {
 				return nil, c.Err()
 			}
-			return attach(c, node.Blob.AssetID)
+			return attach(c, node.Payload.ObjectID)
 		},
 	}
-	return v.extractors.Extract(ctx, node.EffectiveDocType(), input)
+	return v.extractWithAdapter(ctx, node.EffectiveDocType(), input)
 }
 
 func (v *Vault) recordIndexWarning(docID string, err error) {
@@ -389,13 +373,13 @@ func insertDocumentIndexTx(ctx context.Context, tx *sql.Tx, idx documentIndex) e
 	if idx.ParentID != nil {
 		parentID = *idx.ParentID
 	}
-	assetReady := 0
-	if idx.AssetReady {
-		assetReady = 1
+	objectReady := 0
+	if idx.ObjectReady {
+		objectReady = 1
 	}
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO indexed_docs (doc_id, kind, title, parent_id, sort_order, rev, content_hash, tags_json, updated_at, deleted_at, doc_type, mime_type, asset_ready, byte_size, no_text_layer, page_count, extraction_asset_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`, idx.DocID, string(idx.Kind), idx.Title, parentID, idx.SortOrder, idx.Rev, idx.ContentHash, string(tagsJSON), idx.UpdatedAt.UTC().Format(time.RFC3339Nano), string(idx.DocType), idx.MimeType, assetReady, idx.ByteSize, boolToInt(idx.NoTextLayer), idx.PageCount, idx.ExtractionAssetID); err != nil {
+INSERT INTO indexed_docs (doc_id, kind, title, parent_id, sort_order, rev, content_hash, tags_json, updated_at, deleted_at, doc_type, mime_type, object_ready, byte_size, no_text_layer, page_count, extraction_object_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`, idx.DocID, string(idx.Kind), idx.Title, parentID, idx.SortOrder, idx.Rev, idx.ContentHash, string(tagsJSON), idx.UpdatedAt.UTC().Format(time.RFC3339Nano), string(idx.DocType), idx.MimeType, objectReady, idx.ByteSize, boolToInt(idx.NoTextLayer), idx.PageCount, idx.ExtractionObjectID); err != nil {
 		return fmt.Errorf("vault: insert indexed doc %s: %w", idx.DocID, err)
 	}
 	for _, tag := range tags {
@@ -444,12 +428,12 @@ VALUES (?, ?, ?, ?, ?, ?)`, idx.DocID, link.OccurrenceID, link.SourceBlockID, li
 			return fmt.Errorf("vault: insert doc link: %w", err)
 		}
 	}
-	for _, assetID := range idx.AssetIDs {
-		if assetID == "" {
+	for _, objectID := range idx.ObjectIDs {
+		if objectID == "" {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO asset_refs (doc_id, asset_id) VALUES (?, ?)`, idx.DocID, assetID); err != nil {
-			return fmt.Errorf("vault: insert asset ref: %w", err)
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO object_refs (doc_id, object_id) VALUES (?, ?)`, idx.DocID, objectID); err != nil {
+			return fmt.Errorf("vault: insert object ref: %w", err)
 		}
 	}
 	for _, drawing := range idx.DrawingRefs {
@@ -478,7 +462,7 @@ func deleteDocumentIndexTx(ctx context.Context, tx *sql.Tx, docID string) error 
 		`DELETE FROM headings WHERE doc_id = ?`,
 		`DELETE FROM doc_links WHERE source_doc_id = ?`,
 		`DELETE FROM doc_tags WHERE doc_id = ?`,
-		`DELETE FROM asset_refs WHERE doc_id = ?`,
+		`DELETE FROM object_refs WHERE doc_id = ?`,
 		`DELETE FROM drawing_refs WHERE doc_id = ?`,
 		`DELETE FROM indexed_docs WHERE doc_id = ?`,
 	}
@@ -547,7 +531,7 @@ func (s *IndexDB) rebuildIndex(ctx context.Context, docs []documentIndex) error 
 		`DELETE FROM headings`,
 		`DELETE FROM doc_links`,
 		`DELETE FROM doc_tags`,
-		`DELETE FROM asset_refs`,
+		`DELETE FROM object_refs`,
 		`DELETE FROM drawing_refs`,
 		`DELETE FROM indexed_docs`,
 	} {
@@ -612,12 +596,12 @@ func normalizeNodeForIndex(node *Node, bumpFrom int64, bump bool, now time.Time)
 // reconcileIndexLocked rebuilds the derived index deterministically from all
 // valid, non-deleted node files on disk. Invalid files are skipped safely.
 func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
-	entries, err := os.ReadDir(v.DocsDir())
+	entries, err := os.ReadDir(v.NodesDir())
 	if err != nil {
 		if os.IsNotExist(err) {
 			entries = nil
 		} else {
-			return fmt.Errorf("vault: read docs dir: %w", err)
+			return fmt.Errorf("vault: read nodes dir: %w", err)
 		}
 	}
 	ids := make([]string, 0, len(entries))
@@ -662,7 +646,7 @@ func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
 		if normalized.IsDeleted() {
 			continue
 		}
-		v.attachAssetReader(normalized)
+		v.attachObjectReader(normalized)
 		docs = append(docs, buildBaseDocumentIndex(v, normalized))
 		indexNodes = append(indexNodes, normalized)
 	}
@@ -679,7 +663,7 @@ func (v *Vault) reconcileIndexLocked(ctx context.Context) error {
 			}
 		}
 	}
-	return v.reconcileAssetsLocked(ctx)
+	return v.reconcileObjectsLocked(ctx)
 }
 
 func (s *IndexDB) indexedRev(ctx context.Context, docID string) (int64, error) {
@@ -730,13 +714,13 @@ func (v *Vault) RebuildIndex(ctx context.Context) error {
 }
 
 type documentExtractionState struct {
-	ExtractionAssetID string
-	NoTextLayer       bool
-	PageCount         int
+	ExtractionObjectID string
+	NoTextLayer        bool
+	PageCount          int
 }
 
 func (s documentExtractionState) complete() bool {
-	return strings.TrimSpace(s.ExtractionAssetID) != ""
+	return strings.TrimSpace(s.ExtractionObjectID) != ""
 }
 
 func (s *IndexDB) documentExtractionState(ctx context.Context, docID string) (documentExtractionState, bool, error) {
@@ -750,8 +734,8 @@ func (s *IndexDB) documentExtractionState(ctx context.Context, docID string) (do
 		noTextLayer int
 	)
 	err := s.db.QueryRowContext(ctx, `
-SELECT extraction_asset_id, no_text_layer, page_count
-FROM indexed_docs WHERE doc_id = ?`, docID).Scan(&state.ExtractionAssetID, &noTextLayer, &state.PageCount)
+SELECT extraction_object_id, no_text_layer, page_count
+FROM indexed_docs WHERE doc_id = ?`, docID).Scan(&state.ExtractionObjectID, &noTextLayer, &state.PageCount)
 	if err == sql.ErrNoRows {
 		return documentExtractionState{}, false, nil
 	}
@@ -762,27 +746,27 @@ FROM indexed_docs WHERE doc_id = ?`, docID).Scan(&state.ExtractionAssetID, &noTe
 	return state, true, nil
 }
 
-func (s *IndexDB) documentIDsForAsset(ctx context.Context, sha string) ([]string, error) {
+func (s *IndexDB) documentIDsForObject(ctx context.Context, sha string) ([]string, error) {
 	if s == nil || s.db == nil {
 		return nil, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT doc_id FROM asset_refs WHERE asset_id = ? ORDER BY doc_id`, sha)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT doc_id FROM object_refs WHERE object_id = ? ORDER BY doc_id`, sha)
 	if err != nil {
-		return nil, fmt.Errorf("vault: lookup asset refs: %w", err)
+		return nil, fmt.Errorf("vault: lookup object refs: %w", err)
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("vault: scan asset ref doc: %w", err)
+			return nil, fmt.Errorf("vault: scan object ref doc: %w", err)
 		}
 		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("vault: iterate asset ref docs: %w", err)
+		return nil, fmt.Errorf("vault: iterate object ref docs: %w", err)
 	}
 	return ids, nil
 }

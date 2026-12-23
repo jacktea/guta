@@ -94,12 +94,12 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
           left: {
             label: conflictMerge.local_label || "本地 (Local)",
             format: "kdoc",
-            content: conflictMerge.local?.kdoc ?? EMPTY_KDOC,
+            content: conflictMerge.local_kdoc ?? EMPTY_KDOC,
           },
           right: {
             label: conflictMerge.remote_label || "远端 (Remote)",
             format: "kdoc",
-            content: conflictMerge.remote?.kdoc ?? EMPTY_KDOC,
+            content: conflictMerge.remote_kdoc ?? EMPTY_KDOC,
           },
           mode: "merge",
           decisions: mergeDecisions,
@@ -134,7 +134,7 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
                 left: {
                   label: proposalMerge.local_label || "当前本地 (Local)",
                   format: "kdoc",
-                  content: proposalMerge.local?.kdoc ?? EMPTY_KDOC,
+                  content: proposalMerge.local_kdoc ?? EMPTY_KDOC,
                 },
                 right: {
                   label: proposalMerge.target_label || "提案目标 (Proposal)",

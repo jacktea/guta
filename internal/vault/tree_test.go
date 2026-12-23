@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/jacktea/gota/internal/vault"
@@ -38,7 +37,7 @@ func sha256Hex(data []byte) string {
 
 func readEnvelopeFile(t *testing.T, root, nodeID string) (map[string]any, []byte) {
 	t.Helper()
-	path := filepath.Join(root, "docs", nodeID+".kdoc.json")
+	path := filepath.Join(root, "nodes", nodeID+".json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read node envelope %s: %v", path, err)
@@ -48,6 +47,15 @@ func readEnvelopeFile(t *testing.T, root, nodeID string) (map[string]any, []byte
 		t.Fatalf("node envelope %s is not valid JSON: %v", path, err)
 	}
 	return envelope, raw
+}
+
+func mustCreateKDoc(t *testing.T, v *vault.Vault, in vault.CreateKDocNodeInput) *vault.Node {
+	t.Helper()
+	n, err := v.CreateKDocNode(context.Background(), in)
+	if err != nil {
+		t.Fatalf("CreateKDocNode(%q) failed: %v", in.Title, err)
+	}
+	return n
 }
 
 func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
@@ -60,7 +68,7 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 	}
 	defer v.Close()
 
-	// 1. Folder node: kdoc null, content_hash empty, stable file name.
+	// 1. Folder node: no doc_type/payload/sidecars/meta, content_hash empty, stable file name.
 	folder, err := v.CreateNode(ctx, vault.CreateNodeInput{
 		Kind:  vault.NodeKindFolder,
 		Title: "Projects",
@@ -78,8 +86,8 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 	if folder.ContentHash != "" {
 		t.Fatalf("folder.ContentHash = %q, want empty", folder.ContentHash)
 	}
-	if folder.Kdoc != nil {
-		t.Fatalf("folder.Kdoc = %#v, want nil", folder.Kdoc)
+	if folder.DocType != "" || folder.Payload != nil || len(folder.Sidecars) > 0 || folder.Meta != nil {
+		t.Fatalf("folder has unexpected content fields: %+v", folder)
 	}
 	if !vault.IsValidNodeID(folder.ID) {
 		t.Fatalf("folder ID %q is not a valid stable ID", folder.ID)
@@ -88,8 +96,10 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 	if got := envelope["kind"]; got != "folder" {
 		t.Fatalf("envelope kind = %v, want folder", got)
 	}
-	if got, ok := envelope["kdoc"]; !ok || got != nil {
-		t.Fatalf("envelope kdoc = %#v (present=%v), want null", got, ok)
+	for _, forbidden := range []string{"doc_type", "payload", "sidecars", "meta", "kdoc"} {
+		if _, exists := envelope[forbidden]; exists {
+			t.Fatalf("folder envelope must not contain %q: %+v", forbidden, envelope)
+		}
 	}
 	if got := envelope["content_hash"]; got != "" {
 		t.Fatalf("envelope content_hash = %v, want empty", got)
@@ -115,8 +125,8 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 	if !found {
 		t.Fatalf("sync state missing for folder %s", folder.ID)
 	}
-	if rec.Path != "docs/"+folder.ID+".kdoc.json" {
-		t.Fatalf("sync path = %q, want docs/%s.kdoc.json", rec.Path, folder.ID)
+	if rec.Path != "nodes/"+folder.ID+".json" {
+		t.Fatalf("sync path = %q, want nodes/%s.json", rec.Path, folder.ID)
 	}
 	if rec.FileSHA256 != sha256Hex(raw) {
 		t.Fatalf("sync file_sha256 = %q, want sha256(file bytes) %q", rec.FileSHA256, sha256Hex(raw))
@@ -126,35 +136,37 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 	}
 
 	// 2. Document under folder (folder as parent).
-	doc, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:      vault.NodeKindDocument,
+	doc, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title:     "Design Notes",
 		ParentID:  &folder.ID,
-		SortOrder: func() *int64 { v := int64(1000); return &v }(),
+		SortOrder: func() *int64 { val := int64(1000); return &val }(),
 		Tags:      []string{"architecture", "go"},
 		Kdoc:      sampleKDoc("hello"),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(document) failed: %v", err)
+		t.Fatalf("CreateKDocNode(document) failed: %v", err)
 	}
-	if doc.Rev != 1 || doc.Kind != vault.NodeKindDocument {
-		t.Fatalf("document node = %+v, want kind document rev 1", doc)
+	if doc.Rev != 1 || doc.Kind != vault.NodeKindDocument || doc.Payload == nil {
+		t.Fatalf("document node = %+v, want kind document rev 1 with payload", doc)
 	}
 	docEnvelope, docRaw := readEnvelopeFile(t, root, doc.ID)
-	kdocOnDisk, ok := docEnvelope["kdoc"].(map[string]any)
-	if !ok {
-		t.Fatalf("document kdoc = %#v, want object", docEnvelope["kdoc"])
+	if _, hasInline := docEnvelope["kdoc"]; hasInline {
+		t.Fatalf("document envelope must not contain inline kdoc")
 	}
-	expectedKDocJSON, err := json.Marshal(kdocOnDisk)
-	if err != nil {
-		t.Fatalf("marshal kdoc: %v", err)
-	}
-	wantContentHash := "sha256:" + sha256Hex(expectedKDocJSON)
+	wantContentHash := "sha256:" + doc.Payload.ObjectID
 	if got := docEnvelope["content_hash"]; got != wantContentHash {
 		t.Fatalf("document content_hash = %v, want %s", got, wantContentHash)
 	}
 	if doc.ContentHash != wantContentHash {
 		t.Fatalf("doc.ContentHash = %q, want %q", doc.ContentHash, wantContentHash)
+	}
+	// Verify externalized KDoc bytes match canonical JSON hash.
+	_, bodyBytes, err := v.ReadObjectBytes(ctx, doc.Payload.ObjectID)
+	if err != nil {
+		t.Fatalf("ReadObjectBytes(kdoc): %v", err)
+	}
+	if sha256Hex(bodyBytes) != doc.Payload.ObjectID {
+		t.Fatalf("stored object sha mismatch")
 	}
 	docRec, found, err := v.SyncState().Get(ctx, doc.ID)
 	if err != nil || !found {
@@ -167,33 +179,31 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 		t.Fatalf("document sync content_hash = %q, want %q", docRec.ContentHash, wantContentHash)
 	}
 	if docRec.FileSHA256 == docRec.ContentHash {
-		t.Fatalf("file_sha256 must hash the full envelope, not just kdoc")
+		t.Fatalf("file_sha256 must hash the full envelope, not just payload")
 	}
 
 	// 3. Document as parent (Page-as-Folder).
-	child, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
+	child, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title:    "Child Page",
 		ParentID: &doc.ID,
 		Kdoc:     sampleKDoc("nested child"),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(child under document) failed: %v", err)
+		t.Fatalf("CreateKDocNode(child under document) failed: %v", err)
 	}
 	if child.ParentID == nil || *child.ParentID != doc.ID {
 		t.Fatalf("child.ParentID = %v, want %s", child.ParentID, doc.ID)
 	}
-	if _, err := os.Stat(filepath.Join(root, "docs", child.ID+".kdoc.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "nodes", child.ID+".json")); err != nil {
 		t.Fatalf("child envelope missing: %v", err)
 	}
 
 	// 4. Invalid document is rejected before writing any file or sync record.
-	beforeEntries, err := os.ReadDir(filepath.Join(root, "docs"))
+	beforeEntries, err := os.ReadDir(filepath.Join(root, "nodes"))
 	if err != nil {
-		t.Fatalf("read docs dir: %v", err)
+		t.Fatalf("read nodes dir: %v", err)
 	}
-	_, err = v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:  vault.NodeKindDocument,
+	_, err = v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title: "Broken",
 		Kdoc: map[string]any{
 			"schema":  "kdoc",
@@ -211,12 +221,12 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 	if !errors.As(err, &validationErr) || len(validationErr.Issues) == 0 {
 		t.Fatalf("expected *ValidationError with issues, got %T %v", err, err)
 	}
-	afterEntries, err := os.ReadDir(filepath.Join(root, "docs"))
+	afterEntries, err := os.ReadDir(filepath.Join(root, "nodes"))
 	if err != nil {
-		t.Fatalf("read docs dir after rejection: %v", err)
+		t.Fatalf("read nodes dir after rejection: %v", err)
 	}
 	if len(afterEntries) != len(beforeEntries) {
-		t.Fatalf("docs dir changed after invalid document rejection: before=%d after=%d", len(beforeEntries), len(afterEntries))
+		t.Fatalf("nodes dir changed after invalid document rejection: before=%d after=%d", len(beforeEntries), len(afterEntries))
 	}
 
 	// 5. GetNode round-trips the persisted envelope.
@@ -226,9 +236,6 @@ func TestCreateNodesEnvelopeValidationAndDoubleLayerHashes(t *testing.T) {
 	}
 	if gotDoc.ID != doc.ID || gotDoc.Title != "Design Notes" || gotDoc.ContentHash != wantContentHash {
 		t.Fatalf("GetNode() = %+v, want persisted document", gotDoc)
-	}
-	if !strings.HasPrefix(docEnvelope["id"].(string), "") { // sanity: id present
-		t.Fatalf("envelope id missing")
 	}
 }
 
@@ -252,8 +259,8 @@ func assertSyncMatchesDisk(t *testing.T, v *vault.Vault, nodeID string) (vault.N
 	if rec.Rev != node.Rev {
 		t.Fatalf("sync rev = %d, want %d", rec.Rev, node.Rev)
 	}
-	if rec.Path != "docs/"+nodeID+".kdoc.json" {
-		t.Fatalf("sync path = %q, want docs/%s.kdoc.json", rec.Path, nodeID)
+	if rec.Path != "nodes/"+nodeID+".json" {
+		t.Fatalf("sync path = %q, want nodes/%s.json", rec.Path, nodeID)
 	}
 	return *node, rec, envelope, raw
 }
@@ -276,8 +283,7 @@ func TestMetadataOperationsPreserveFilenameAndUpdateHashes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create folder B: %v", err)
 	}
-	doc, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
+	doc, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title:    "Doc One",
 		ParentID: &folderA.ID,
 		Tags:     []string{"one"},
@@ -286,12 +292,12 @@ func TestMetadataOperationsPreserveFilenameAndUpdateHashes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create document: %v", err)
 	}
-	originalPath := filepath.Join(root, "docs", doc.ID+".kdoc.json")
+	originalPath := filepath.Join(root, "nodes", doc.ID+".json")
 	originalContentHash := doc.ContentHash
 
-	entriesBefore, err := os.ReadDir(filepath.Join(root, "docs"))
+	entriesBefore, err := os.ReadDir(filepath.Join(root, "nodes"))
 	if err != nil {
-		t.Fatalf("read docs: %v", err)
+		t.Fatalf("read nodes: %v", err)
 	}
 
 	// Rename: metadata-only, rev++, content_hash stable, file_sha256 changes, filename stable.
@@ -357,17 +363,16 @@ func TestMetadataOperationsPreserveFilenameAndUpdateHashes(t *testing.T) {
 		t.Fatalf("disk parent_id = %v, want %s", envelopeAfterMove["parent_id"], folderB.ID)
 	}
 
-	entriesAfter, err := os.ReadDir(filepath.Join(root, "docs"))
+	entriesAfter, err := os.ReadDir(filepath.Join(root, "nodes"))
 	if err != nil {
-		t.Fatalf("read docs after: %v", err)
+		t.Fatalf("read nodes after: %v", err)
 	}
 	if len(entriesAfter) != len(entriesBefore) {
-		t.Fatalf("metadata ops changed docs file count: before=%d after=%d", len(entriesBefore), len(entriesAfter))
+		t.Fatalf("metadata ops changed nodes file count: before=%d after=%d", len(entriesBefore), len(entriesAfter))
 	}
 
 	// Move document under a container document (Page-as-Folder).
-	container, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:     vault.NodeKindDocument,
+	container, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title:    "Container Doc",
 		ParentID: &folderB.ID,
 		Kdoc:     sampleKDoc("container body"),
@@ -394,18 +399,21 @@ func TestMetadataOperationsPreserveFilenameAndUpdateHashes(t *testing.T) {
 	if updated.ContentHash == originalContentHash {
 		t.Fatalf("UpdateDocument did not change content_hash")
 	}
-	_, recAfterUpdate, envelopeAfterUpdate, _ := assertSyncMatchesDisk(t, v, doc.ID)
+	_, recAfterUpdate, _, _ := assertSyncMatchesDisk(t, v, doc.ID)
 	if recAfterUpdate.FileSHA256 == recAfterMove.FileSHA256 {
 		t.Fatalf("UpdateDocument did not change file_sha256")
 	}
 	if recAfterUpdate.ContentHash != updated.ContentHash {
 		t.Fatalf("sync content_hash = %q, want %q", recAfterUpdate.ContentHash, updated.ContentHash)
 	}
-	kdocAfterUpdate := envelopeAfterUpdate["kdoc"].(map[string]any)
+	_, kdocAfterUpdate, err := v.ReadKDocBody(ctx, doc.ID)
+	if err != nil {
+		t.Fatalf("ReadKDocBody: %v", err)
+	}
 	paragraph := kdocAfterUpdate["content"].([]any)[0].(map[string]any)
 	text := paragraph["content"].([]any)[0].(map[string]any)["text"]
 	if text != "updated body" {
-		t.Fatalf("disk kdoc text = %v, want updated body", text)
+		t.Fatalf("stored kdoc text = %v, want updated body", text)
 	}
 
 	// Invalid content update is rejected and leaves disk unchanged.
@@ -451,8 +459,8 @@ func TestMoveAndCreateRejectInvalidHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create child folder: %v", err)
 	}
-	doc, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind: vault.NodeKindDocument, Title: "Doc", ParentID: &childFolder.ID, Kdoc: sampleKDoc("x"),
+	doc, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
+		Title: "Doc", ParentID: &childFolder.ID, Kdoc: sampleKDoc("x"),
 	})
 	if err != nil {
 		t.Fatalf("create doc: %v", err)
@@ -488,9 +496,9 @@ func TestMoveAndCreateRejectInvalidHierarchy(t *testing.T) {
 		t.Fatalf("invalid kind error = %v, want ErrInvalidKind", err)
 	}
 	if _, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind: vault.NodeKindFolder, Title: "Bad Folder", Kdoc: sampleKDoc("nope"),
+		Kind: vault.NodeKindFolder, Title: "Bad Folder", DocType: vault.DocTypeKDoc,
 	}); !errors.Is(err, vault.ErrFolderHasContent) {
-		t.Fatalf("folder with kdoc error = %v, want ErrFolderHasContent", err)
+		t.Fatalf("folder with doc_type error = %v, want ErrFolderHasContent", err)
 	}
 	if _, err := v.GetNode(ctx, "../escape"); !errors.Is(err, vault.ErrInvalidID) {
 		t.Fatalf("invalid id error = %v, want ErrInvalidID", err)

@@ -36,7 +36,7 @@ func TestMCPMultiformatMarkdownSearchTreeReadLinksAndTextProposals(t *testing.T)
 
 	folderOut := f.mustTool(mcp.ToolDocCreate, map[string]any{"title": "Multi Folder", "kind": "folder"})
 	folderID := folderOut["doc_id"].(string)
-	for _, key := range []string{"doc_type", "mime_type", "byte_size", "asset_ready"} {
+	for _, key := range []string{"doc_type", "mime_type", "byte_size", "object_ready"} {
 		if _, ok := folderOut[key]; !ok {
 			t.Fatalf("folder doc_create missing %s: %v", key, folderOut)
 		}
@@ -49,14 +49,14 @@ func TestMCPMultiformatMarkdownSearchTreeReadLinksAndTextProposals(t *testing.T)
 		"markdown":  "# Target\n\n## Target Section\ntarget body uniqueTargetBeta\n",
 	})
 	targetID := targetOut["doc_id"].(string)
-	if targetOut["doc_type"] != "markdown" || targetOut["mime_type"] != "text/markdown" || targetOut["byte_size"].(float64) <= 0 || targetOut["asset_ready"] != true {
+	if targetOut["doc_type"] != "markdown" || targetOut["mime_type"] != "text/markdown" || targetOut["byte_size"].(float64) <= 0 || targetOut["object_ready"] != true {
 		t.Fatalf("markdown doc_create result = %v", targetOut)
 	}
 	targetNode, err := f.app.GetNode(f.ctx, targetID)
 	if err != nil {
 		t.Fatalf("GetNode(target): %v", err)
 	}
-	if targetNode.Kdoc != nil || targetNode.Blob == nil {
+	if targetNode.Payload == nil || targetNode.DocType != vault.DocTypeMarkdown {
 		t.Fatalf("native markdown envelope = %+v", targetNode)
 	}
 
@@ -68,7 +68,7 @@ func TestMCPMultiformatMarkdownSearchTreeReadLinksAndTextProposals(t *testing.T)
 		"markdown": sourceMD,
 	})
 	sourceID := sourceOut["doc_id"].(string)
-	if sourceOut["doc_type"] != "markdown" || sourceOut["asset_ready"] != true {
+	if sourceOut["doc_type"] != "markdown" || sourceOut["object_ready"] != true {
 		t.Fatalf("source doc_create = %v", sourceOut)
 	}
 
@@ -90,14 +90,14 @@ func TestMCPMultiformatMarkdownSearchTreeReadLinksAndTextProposals(t *testing.T)
 		t.Fatalf("list_tree missing markdown source: %v", tree)
 	}
 	if listNode["doc_type"] != "markdown" || listNode["mime_type"] != "text/markdown" ||
-		listNode["byte_size"].(float64) <= 0 || listNode["asset_ready"] != true {
+		listNode["byte_size"].(float64) <= 0 || listNode["object_ready"] != true {
 		t.Fatalf("list_tree markdown metadata = %v", listNode)
 	}
 	if !containsString(listNode["anchors"], "sec_1") || !containsString(listNode["anchors"], "sec_2") {
 		t.Fatalf("list_tree markdown anchors = %v", listNode["anchors"])
 	}
 	listFolder := findTreeNode(t, tree, folderID)
-	if listFolder == nil || listFolder["doc_type"] != "" || listFolder["mime_type"] != "" || listFolder["asset_ready"] != true {
+	if listFolder == nil || listFolder["doc_type"] != "" || listFolder["mime_type"] != "" || listFolder["object_ready"] != true {
 		t.Fatalf("list_tree folder metadata = %v", listFolder)
 	}
 
@@ -114,7 +114,7 @@ func TestMCPMultiformatMarkdownSearchTreeReadLinksAndTextProposals(t *testing.T)
 		t.Fatalf("vault_search missing markdown sec_2 hit: %v", search)
 	}
 	if hit["anchor"] != "sec_2" || hit["doc_type"] != "markdown" || hit["mime_type"] != "text/markdown" ||
-		hit["byte_size"].(float64) <= 0 || hit["asset_ready"] != true {
+		hit["byte_size"].(float64) <= 0 || hit["object_ready"] != true {
 		t.Fatalf("vault_search markdown hit metadata = %v", hit)
 	}
 	if !containsString(hit["anchors"], "sec_2") {
@@ -276,15 +276,15 @@ func TestMCPMultiformatMarkdownSearchTreeReadLinksAndTextProposals(t *testing.T)
 func TestMCPMultiformatDrawingAndFileReadDispatch(t *testing.T) {
 	f := newMCPFixture(t)
 
-	drawingRec, err := f.vault.StoreBlobAsset(f.ctx, "diagram.drawing.json", "application/vnd.drawing-board.view+json", []byte(`{"v":1,"elements":[{"id":"e1","text":"画板标签 uniqueMCPDrawing"}]}`))
+	drawingRec, err := f.vault.StoreBlobObject(f.ctx, "diagram.drawing.json", "application/vnd.drawing-board.view+json", []byte(`{"v":1,"elements":[{"id":"e1","text":"画板标签 uniqueMCPDrawing"}]}`))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(drawing): %v", err)
+		t.Fatalf("StoreBlobObject(drawing): %v", err)
 	}
 	drawingNode, err := f.app.CreateNode(f.ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeDrawing,
 		Title:   "MCP Drawing",
-		Blob:    &vault.NodeBlob{AssetID: drawingRec.SHA256, Filename: "diagram.drawing.json", MimeType: drawingRec.MediaType, ByteSize: drawingRec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: drawingRec.SHA256, Filename: "diagram.drawing.json", MimeType: drawingRec.MediaType, ByteSize: drawingRec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(drawing): %v", err)
@@ -315,7 +315,7 @@ func TestMCPMultiformatDrawingAndFileReadDispatch(t *testing.T) {
 
 	// Register a deterministic multi-page file extractor seam.
 	if err := f.vault.RegisterContentExtractor(vault.DocTypeFile, vault.ContentExtractorFunc(func(_ context.Context, in vault.ContentExtractionInput) (vault.ExtractedContent, error) {
-		if in.Node == nil || in.Node.Blob == nil || in.Node.Blob.MimeType != "application/pdf" {
+		if in.Node == nil || in.Node.Payload == nil || in.Node.Payload.MimeType != "application/pdf" {
 			return vault.ExtractedContent{}, nil
 		}
 		return vault.ExtractedContent{
@@ -329,15 +329,15 @@ func TestMCPMultiformatDrawingAndFileReadDispatch(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("RegisterContentExtractor: %v", err)
 	}
-	fileRec, err := f.vault.StoreBlobAsset(f.ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4 fake"))
+	fileRec, err := f.vault.StoreBlobObject(f.ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4 fake"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(pdf): %v", err)
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
 	}
 	fileNode, err := f.app.CreateNode(f.ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "MCP PDF",
-		Blob:    &vault.NodeBlob{AssetID: fileRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: fileRec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: fileRec.SHA256, Filename: "paper.pdf", MimeType: "application/pdf", ByteSize: fileRec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode(file): %v", err)
@@ -359,7 +359,7 @@ func TestMCPMultiformatDrawingAndFileReadDispatch(t *testing.T) {
 	tree := f.mustTool(mcp.ToolVaultListTree, map[string]any{})
 	fileTree := findTreeNode(t, tree, fileNode.ID)
 	if fileTree == nil || fileTree["doc_type"] != "file" || fileTree["mime_type"] != "application/pdf" ||
-		fileTree["asset_ready"] != true || !containsString(fileTree["anchors"], "page_2") || !containsString(fileTree["anchors"], "pdf_comment_c1") {
+		fileTree["object_ready"] != true || !containsString(fileTree["anchors"], "page_2") || !containsString(fileTree["anchors"], "pdf_comment_c1") {
 		t.Fatalf("file list_tree metadata = %v", fileTree)
 	}
 
@@ -382,20 +382,20 @@ func TestMCPMultiformatDrawingAndFileReadDispatch(t *testing.T) {
 		t.Fatalf("doc_read file string page_range = %q", got)
 	}
 
-	// Missing local blob reports asset_ready=false in tree metadata.
+	// Missing local payload object reports object_ready=false in tree metadata.
 	missingSHA := strings.Repeat("c", 64)
 	missingNode, err := f.app.CreateNode(f.ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Remote Only PDF",
-		Blob:    &vault.NodeBlob{AssetID: missingSHA, Filename: "remote.pdf", MimeType: "application/pdf", ByteSize: 1234},
+		Payload: &vault.ObjectRef{ObjectID: missingSHA, Filename: "remote.pdf", MimeType: "application/pdf", ByteSize: 1234},
 	})
 	if err != nil {
-		t.Fatalf("CreateNode(missing asset): %v", err)
+		t.Fatalf("CreateNode(missing object): %v", err)
 	}
 	tree = f.mustTool(mcp.ToolVaultListTree, map[string]any{})
 	missingTree := findTreeNode(t, tree, missingNode.ID)
-	if missingTree == nil || missingTree["asset_ready"] != false || missingTree["byte_size"].(float64) != 1234 {
-		t.Fatalf("missing asset list_tree metadata = %v", missingTree)
+	if missingTree == nil || missingTree["object_ready"] != false || missingTree["byte_size"].(float64) != 1234 {
+		t.Fatalf("missing object list_tree metadata = %v", missingTree)
 	}
 }

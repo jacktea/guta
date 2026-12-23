@@ -143,24 +143,24 @@ func (v *Vault) DocumentAnchors(ctx context.Context, docID string) ([]string, er
 	return out, nil
 }
 
-func (v *Vault) readNodeBlobBytes(node *Node) ([]byte, error) {
-	if node == nil || node.Blob == nil {
-		return nil, ErrAssetNotReady
+func (v *Vault) readNodePayloadBytes(node *Node) ([]byte, error) {
+	if node == nil || node.Payload == nil {
+		return nil, ErrObjectNotReady
 	}
-	if node.assetReader != nil {
-		data, err := node.assetReader(node.Blob.AssetID)
+	if node.objectReader != nil {
+		data, err := node.objectReader(node.Payload.ObjectID)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrAssetNotReady, err)
+			return nil, fmt.Errorf("%w: %v", ErrObjectNotReady, err)
 		}
 		return data, nil
 	}
-	sha, err := NormalizeAssetSHA256(node.Blob.AssetID)
+	sha, err := NormalizeObjectSHA256(node.Payload.ObjectID)
 	if err != nil {
 		return nil, err
 	}
-	data, err := readAssetBytesDirect(v.AssetsDir(), v.Cipher(), v.MaxAssetBytes(), sha)
+	data, err := readObjectBytesDirect(v.ObjectsDir(), v.Cipher(), v.MaxObjectBytes(), sha)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrAssetNotReady, err)
+		return nil, fmt.Errorf("%w: %v", ErrObjectNotReady, err)
 	}
 	return data, nil
 }
@@ -189,7 +189,7 @@ func (v *Vault) ReadMarkdownDocument(ctx context.Context, docID string) (*Node, 
 	if err != nil {
 		return nil, "", nil, err
 	}
-	data, err := v.readNodeBlobBytes(node)
+	data, err := v.readNodePayloadBytes(node)
 	if err != nil {
 		return node, "", nil, err
 	}
@@ -197,7 +197,7 @@ func (v *Vault) ReadMarkdownDocument(ctx context.Context, docID string) (*Node, 
 }
 
 // ReadDrawingDocument extracts readable text from a Drawing node's ViewSchema
-// blob and optionally returns the parsed ViewSchema object.
+// object and optionally returns the parsed ViewSchema object.
 func (v *Vault) ReadDrawingDocument(ctx context.Context, docID string, includeViewSchema bool) (*Node, string, map[string]any, error) {
 	node, err := v.requireDocumentNode(ctx, docID, DocTypeDrawing, "drawing_read")
 	if err != nil {
@@ -206,7 +206,7 @@ func (v *Vault) ReadDrawingDocument(ctx context.Context, docID string, includeVi
 	if err := v.WaitIndexing(ctx); err != nil {
 		return node, "", nil, err
 	}
-	data, err := v.readNodeBlobBytes(node)
+	data, err := v.readNodePayloadBytes(node)
 	if err != nil {
 		return node, "", nil, err
 	}

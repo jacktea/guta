@@ -12,8 +12,8 @@ import (
 	"github.com/jacktea/gota/internal/vault"
 )
 
-// RemoteAssetFile describes one asset file discovered on the WebDAV remote.
-type RemoteAssetFile struct {
+// RemoteObjectFile describes one object file discovered on the WebDAV remote.
+type RemoteObjectFile struct {
 	SHA256       string    `json:"sha256"`
 	Path         string    `json:"path"`
 	Extension    string    `json:"extension"`
@@ -49,7 +49,7 @@ func (e *Engine) configuredClient(ctx context.Context) (*Client, Config, error) 
 	return client, cfg, nil
 }
 
-// DeleteRemoteDocs sends WebDAV DELETE for docs/<id>.kdoc.json of the given
+// DeleteRemoteDocs sends WebDAV DELETE for nodes/<id>.json of the given
 // physically purged node IDs. Missing remote files are treated as success.
 func (e *Engine) DeleteRemoteDocs(ctx context.Context, nodeIDs []string) error {
 	if len(nodeIDs) == 0 {
@@ -67,16 +67,16 @@ func (e *Engine) DeleteRemoteDocs(ctx context.Context, nodeIDs []string) error {
 			errs = append(errs, fmt.Errorf("websync: invalid node id %q for remote delete", id))
 			continue
 		}
-		if derr := client.Delete(ctx, path.Join("docs", vault.NodeFilename(id))); derr != nil {
+		if derr := client.Delete(ctx, path.Join(vault.NodesDirName, vault.NodeFilename(id))); derr != nil {
 			errs = append(errs, fmt.Errorf("websync: remote delete node %s: %w", id, derr))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// DeleteRemoteAssetPaths sends WebDAV DELETE for the given remote asset paths
-// (relative to the WebDAV base, e.g. assets/ab/<sha>.png). Missing files count as success.
-func (e *Engine) DeleteRemoteAssetPaths(ctx context.Context, relPaths []string) error {
+// DeleteRemoteObjectPaths sends WebDAV DELETE for the given remote object paths
+// (relative to the WebDAV base, e.g. objects/ab/<sha>.png). Missing files count as success.
+func (e *Engine) DeleteRemoteObjectPaths(ctx context.Context, relPaths []string) error {
 	if len(relPaths) == 0 {
 		return nil
 	}
@@ -99,13 +99,13 @@ func (e *Engine) DeleteRemoteAssetPaths(ctx context.Context, relPaths []string) 
 	return errors.Join(errs...)
 }
 
-// ListRemoteAssets enumerates remote assets/<ab>/<sha>.<ext> files via PROPFIND.
-func (e *Engine) ListRemoteAssets(ctx context.Context) ([]RemoteAssetFile, error) {
+// ListRemoteObjects enumerates remote objects/<ab>/<sha>.<ext> files via PROPFIND.
+func (e *Engine) ListRemoteObjects(ctx context.Context) ([]RemoteObjectFile, error) {
 	client, _, err := e.configuredClient(ctx)
 	if err != nil {
 		return nil, err
 	}
-	top, perr := client.Propfind(ctx, "assets/", "1")
+	top, perr := client.Propfind(ctx, vault.ObjectsDirName+"/", "1")
 	if errors.Is(perr, ErrRemoteNotFound) {
 		return nil, nil
 	}
@@ -115,19 +115,19 @@ func (e *Engine) ListRemoteAssets(ctx context.Context) ([]RemoteAssetFile, error
 	prefixes := make(map[string]bool)
 	for _, res := range top {
 		p := strings.Trim(res.Path, "/")
-		if p == "" || p == "assets" {
+		if p == "" || p == vault.ObjectsDirName {
 			continue
 		}
 		if res.IsCollection {
 			prefixes[p] = true
 			continue
 		}
-		if _, _, ok := remoteAssetFromName(path.Base(p)); ok {
-			// Non-standard flat layout: assets/<sha>.<ext>.
+		if _, _, ok := remoteObjectFromName(path.Base(p)); ok {
+			// Non-standard flat layout: objects/<sha>.<ext>.
 			prefixes[""] = true
 		}
 	}
-	var out []RemoteAssetFile
+	var out []RemoteObjectFile
 	seen := make(map[string]bool)
 	addResource := func(res Resource) {
 		if res.IsCollection {
@@ -135,18 +135,18 @@ func (e *Engine) ListRemoteAssets(ctx context.Context) ([]RemoteAssetFile, error
 		}
 		rel := strings.Trim(res.Path, "/")
 		name := path.Base(rel)
-		sha, ext, ok := remoteAssetFromName(name)
+		sha, ext, ok := remoteObjectFromName(name)
 		if !ok {
 			return
 		}
-		if !strings.HasPrefix(rel, "assets/") {
-			rel = path.Join("assets", rel)
+		if !strings.HasPrefix(rel, vault.ObjectsDirName+"/") {
+			rel = path.Join(vault.ObjectsDirName, rel)
 		}
 		if seen[rel] {
 			return
 		}
 		seen[rel] = true
-		out = append(out, RemoteAssetFile{
+		out = append(out, RemoteObjectFile{
 			SHA256:       sha,
 			Path:         rel,
 			Extension:    ext,
@@ -156,7 +156,7 @@ func (e *Engine) ListRemoteAssets(ctx context.Context) ([]RemoteAssetFile, error
 	}
 	for _, res := range top {
 		p := strings.Trim(res.Path, "/")
-		if p == "" || p == "assets" || res.IsCollection {
+		if p == "" || p == vault.ObjectsDirName || res.IsCollection {
 			continue
 		}
 		addResource(res)
@@ -190,12 +190,12 @@ func (e *Engine) ListRemoteAssets(ctx context.Context) ([]RemoteAssetFile, error
 	return out, nil
 }
 
-func remoteAssetFromName(name string) (sha, ext string, ok bool) {
+func remoteObjectFromName(name string) (sha, ext string, ok bool) {
 	idx := strings.LastIndex(name, ".")
 	if idx <= 0 || idx == len(name)-1 {
 		return "", "", false
 	}
-	normalized, err := vault.NormalizeAssetSHA256(name[:idx])
+	normalized, err := vault.NormalizeObjectSHA256(name[:idx])
 	if err != nil {
 		return "", "", false
 	}
@@ -259,7 +259,7 @@ func (e *Engine) purgeExpiredTrash(ctx context.Context, client *Client, res *Res
 		if pending, perr := e.conflicts.PendingForNode(n.ID); perr == nil && pending != nil {
 			continue
 		}
-		if derr := client.Delete(ctx, path.Join("docs", vault.NodeFilename(n.ID))); derr != nil {
+		if derr := client.Delete(ctx, path.Join(vault.NodesDirName, vault.NodeFilename(n.ID))); derr != nil {
 			appendErr(fmt.Errorf("websync: remote purge %s: %w", n.ID, derr))
 			continue
 		}

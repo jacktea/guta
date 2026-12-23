@@ -219,7 +219,7 @@ func (s *exportSource) build(ctx context.Context, resolver transfer.Resolver) (*
 func (s *exportSource) resolver(mermaidRenders map[string]*transfer.MermaidRender) transfer.FuncResolver {
 	return transfer.FuncResolver{
 		Asset: func(ctx context.Context, assetID string) (*transfer.ExportAsset, error) {
-			rec, data, err := s.v.ReadAssetBytes(ctx, assetID)
+			rec, data, err := s.v.ReadObjectBytes(ctx, assetID)
 			if err != nil {
 				return nil, err
 			}
@@ -297,7 +297,7 @@ func (a *App) collectExportSource(ctx context.Context, v *vault.Vault, nodeIDs [
 		src.spaceName = root.Title
 		hasChildren := len(children[root.ID]) > 0
 		if root.Kind == vault.NodeKindDocument && !hasChildren {
-			body, err := vault.NormalizeKDoc(root.Kdoc)
+			body, err := v.ReadNodeKDoc(&root)
 			if err != nil {
 				return nil, err
 			}
@@ -329,7 +329,7 @@ func (a *App) collectExportSource(ctx context.Context, v *vault.Vault, nodeIDs [
 		if n.Kind == vault.NodeKindFolder {
 			tn.Kind = transfer.NodeKindFolder
 		} else if n.Kind == vault.NodeKindDocument {
-			body, err := vault.NormalizeKDoc(n.Kdoc)
+			body, err := v.ReadNodeKDoc(&n)
 			if err != nil {
 				return nil, false, err
 			}

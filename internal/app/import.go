@@ -54,7 +54,7 @@ type ImportWarningInfo struct {
 	Path    string `json:"path,omitempty"`
 }
 
-// ImportResult reports all vault nodes, assets, drawings, and warnings produced
+// ImportResult reports all vault nodes, objects, drawings, and warnings produced
 // by an offline import operation.
 type ImportResult struct {
 	Format       string                  `json:"format"`
@@ -65,7 +65,7 @@ type ImportResult struct {
 	SourceSHA256 string                  `json:"source_sha256,omitempty"`
 	ByteSize     int64                   `json:"byte_size,omitempty"`
 	Warnings     []ImportWarningInfo     `json:"warnings,omitempty"`
-	Assets       []vault.AssetRecord     `json:"assets,omitempty"`
+	Objects      []vault.ObjectRecord    `json:"objects,omitempty"`
 	Drawings     []vault.DrawingSnapshot `json:"drawings,omitempty"`
 }
 
@@ -75,8 +75,8 @@ type importState struct {
 	warnings []ImportWarningInfo
 	warnSeen map[string]bool
 
-	assets     []vault.AssetRecord
-	assetSeen  map[string]bool
+	objects    []vault.ObjectRecord
+	objectSeen map[string]bool
 	drawings   []vault.DrawingSnapshot
 	drawingSet map[string]bool
 }
@@ -86,7 +86,7 @@ func newImportState(ctx context.Context, v *vault.Vault) *importState {
 		ctx:        ctx,
 		v:          v,
 		warnSeen:   make(map[string]bool),
-		assetSeen:  make(map[string]bool),
+		objectSeen: make(map[string]bool),
 		drawingSet: make(map[string]bool),
 	}
 }
@@ -109,14 +109,14 @@ func (s *importState) addTransferWarnings(list []transfer.ImportWarning) {
 	}
 }
 
-func (s *importState) storeImage(filename, mediaType string, data []byte) (*vault.AssetRecord, error) {
-	rec, err := s.v.StoreImportedAsset(s.ctx, filename, mediaType, data)
+func (s *importState) storeImage(filename, mediaType string, data []byte) (*vault.ObjectRecord, error) {
+	rec, err := s.v.StoreImportedObject(s.ctx, filename, mediaType, data)
 	if err != nil {
 		return nil, err
 	}
-	if !s.assetSeen[rec.SHA256] {
-		s.assetSeen[rec.SHA256] = true
-		s.assets = append(s.assets, *rec)
+	if !s.objectSeen[rec.SHA256] {
+		s.objectSeen[rec.SHA256] = true
+		s.objects = append(s.objects, *rec)
 	}
 	return rec, nil
 }
@@ -134,37 +134,39 @@ func (s *importState) storeDrawing(in vault.DrawingInput) (*vault.DrawingSnapsho
 	return snap, nil
 }
 
-func (s *importState) storeBlobForImport(filename, mediaType string, data []byte) (*vault.AssetRecord, error) {
-	rec, err := s.v.StoreBlobAsset(s.ctx, filename, mediaType, data)
+func (s *importState) storeBlobForImport(filename, mediaType string, data []byte) (*vault.ObjectRecord, error) {
+	rec, err := s.v.StoreBlobObject(s.ctx, filename, mediaType, data)
 	if err != nil {
 		return nil, err
 	}
-	if !s.assetSeen[rec.SHA256] {
-		s.assetSeen[rec.SHA256] = true
-		s.assets = append(s.assets, *rec)
+	if !s.objectSeen[rec.SHA256] {
+		s.objectSeen[rec.SHA256] = true
+		s.objects = append(s.objects, *rec)
 	}
 	return rec, nil
 }
 
-// embeddedDrawingsForBody content-addresses imported drawingBlock revisions
-// into assets/ and returns the host KDoc envelope embedded_drawings map. The
-// KDoc V1 AST itself is preserved verbatim.
-func (s *importState) embeddedDrawingsForBody(body map[string]any) (map[string]vault.EmbeddedDrawing, error) {
+// embeddedDrawingSidecarsForBody content-addresses imported drawingBlock revisions
+// into objects/ and returns the host KDoc envelope sidecars map. The KDoc V1 AST
+// itself is preserved verbatim.
+func (s *importState) embeddedDrawingSidecarsForBody(body map[string]any) (map[string]vault.ObjectRef, error) {
 	idx := kdoc.ExtractIndex(body)
 	if len(idx.DrawingRefs) == 0 {
 		return nil, nil
 	}
-	out := make(map[string]vault.EmbeddedDrawing)
+	out := make(map[string]vault.ObjectRef)
 	for _, ref := range idx.DrawingRefs {
 		data, err := s.v.GetDrawing(s.ctx, ref.DrawingID, ref.Version)
 		if err != nil {
 			continue
 		}
-		entry := vault.EmbeddedDrawing{
-			Title:    data.Snapshot.Title,
-			WidthPx:  data.Snapshot.WidthPx,
-			HeightPx: data.Snapshot.HeightPx,
+		meta := make(map[string]any)
+		if title := strings.TrimSpace(data.Snapshot.Title); title != "" {
+			meta["title"] = title
 		}
+		widthPx := data.Snapshot.WidthPx
+		heightPx := data.Snapshot.HeightPx
+		var schemaKey, svgKey, pngKey string
 		if len(data.Schema) > 0 {
 			rec, rerr := s.storeBlobForImport(
 				fmt.Sprintf("%s-v%d.drawing.json", ref.DrawingID, ref.Version),
@@ -174,7 +176,12 @@ func (s *importState) embeddedDrawingsForBody(body map[string]any) (map[string]v
 			if rerr != nil {
 				return nil, rerr
 			}
-			entry.SchemaAssetID = rec.SHA256
+			schemaKey = vault.EmbeddedDrawingSidecarKey(ref.DrawingID, ref.Version, "schema")
+			out[schemaKey] = vault.ObjectRef{
+				ObjectID: rec.SHA256,
+				MimeType: rec.MediaType,
+				ByteSize: rec.ByteSize,
+			}
 		}
 		if len(data.SVG) > 0 {
 			rec, rerr := s.storeBlobForImport(
@@ -185,9 +192,14 @@ func (s *importState) embeddedDrawingsForBody(body map[string]any) (map[string]v
 			if rerr != nil {
 				return nil, rerr
 			}
-			entry.SVGAssetID = rec.SHA256
-			if entry.WidthPx <= 0 || entry.HeightPx <= 0 {
-				entry.WidthPx, entry.HeightPx = transfer.ExtractSVGDimensions(data.SVG)
+			svgKey = vault.EmbeddedDrawingSidecarKey(ref.DrawingID, ref.Version, "svg")
+			out[svgKey] = vault.ObjectRef{
+				ObjectID: rec.SHA256,
+				MimeType: rec.MediaType,
+				ByteSize: rec.ByteSize,
+			}
+			if widthPx <= 0 || heightPx <= 0 {
+				widthPx, heightPx = transfer.ExtractSVGDimensions(data.SVG)
 			}
 		}
 		if len(data.PNG) > 0 {
@@ -199,10 +211,31 @@ func (s *importState) embeddedDrawingsForBody(body map[string]any) (map[string]v
 			if rerr != nil {
 				return nil, rerr
 			}
-			entry.PNGAssetID = rec.SHA256
+			pngKey = vault.EmbeddedDrawingSidecarKey(ref.DrawingID, ref.Version, "png")
+			out[pngKey] = vault.ObjectRef{
+				ObjectID: rec.SHA256,
+				MimeType: rec.MediaType,
+				ByteSize: rec.ByteSize,
+			}
 		}
-		if entry.SchemaAssetID != "" || entry.SVGAssetID != "" || entry.PNGAssetID != "" {
-			out[transfer.DrawingKey(ref.DrawingID, ref.Version)] = entry
+		if widthPx > 0 {
+			meta["width_px"] = widthPx
+		}
+		if heightPx > 0 {
+			meta["height_px"] = heightPx
+		}
+		metaKey := schemaKey
+		if metaKey == "" {
+			if pngKey != "" {
+				metaKey = pngKey
+			} else {
+				metaKey = svgKey
+			}
+		}
+		if metaKey != "" && len(meta) > 0 {
+			entry := out[metaKey]
+			entry.Meta = meta
+			out[metaKey] = entry
 		}
 	}
 	if len(out) == 0 {
@@ -274,7 +307,7 @@ func (a *App) importPreservedMarkdown(ctx context.Context, v *vault.Vault, fileP
 	if err != nil {
 		return nil, fmt.Errorf("app: read import file: %w", err)
 	}
-	rec, err := v.StoreBlobAsset(ctx, base, "text/markdown", raw)
+	rec, err := v.StoreBlobObject(ctx, base, "text/markdown", raw)
 	if err != nil {
 		return nil, err
 	}
@@ -295,8 +328,8 @@ func (a *App) importPreservedMarkdown(ctx context.Context, v *vault.Vault, fileP
 		DocType:  vault.DocTypeMarkdown,
 		Title:    title,
 		ParentID: req.ParentID,
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: base,
 			MimeType: rec.MediaType,
 			ByteSize: rec.ByteSize,
@@ -313,7 +346,7 @@ func (a *App) importPreservedMarkdown(ctx context.Context, v *vault.Vault, fileP
 		NodeIDs:      []string{node.ID},
 		SourceSHA256: rec.SHA256,
 		ByteSize:     rec.ByteSize,
-		Assets:       []vault.AssetRecord{*rec},
+		Objects:      []vault.ObjectRecord{*rec},
 	}, nil
 }
 
@@ -336,7 +369,7 @@ func (a *App) importPreservedDrawing(ctx context.Context, v *vault.Vault, filePa
 	if _, err := transfer.ValidateDrawingSchema(string(raw)); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidDrawingFile, err)
 	}
-	rec, err := v.StoreBlobAsset(ctx, base, "application/vnd.drawing-board.view+json", raw)
+	rec, err := v.StoreBlobObject(ctx, base, "application/vnd.drawing-board.view+json", raw)
 	if err != nil {
 		return nil, err
 	}
@@ -349,8 +382,8 @@ func (a *App) importPreservedDrawing(ctx context.Context, v *vault.Vault, filePa
 		DocType:  vault.DocTypeDrawing,
 		Title:    title,
 		ParentID: req.ParentID,
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: base,
 			MimeType: rec.MediaType,
 			ByteSize: rec.ByteSize,
@@ -367,7 +400,7 @@ func (a *App) importPreservedDrawing(ctx context.Context, v *vault.Vault, filePa
 		NodeIDs:      []string{node.ID},
 		SourceSHA256: rec.SHA256,
 		ByteSize:     rec.ByteSize,
-		Assets:       []vault.AssetRecord{*rec},
+		Objects:      []vault.ObjectRecord{*rec},
 	}, nil
 }
 
@@ -384,7 +417,7 @@ func (a *App) importPreservedFile(ctx context.Context, v *vault.Vault, filePath,
 	if info, statErr := f.Stat(); statErr == nil && info.IsDir() {
 		return nil, fmt.Errorf("app: read import file: %q is a directory", filePath)
 	}
-	rec, err := v.StoreBlobAssetFromReader(ctx, base, "", f)
+	rec, err := v.StoreBlobObjectFromReader(ctx, base, "", f)
 	if err != nil {
 		return nil, err
 	}
@@ -397,8 +430,8 @@ func (a *App) importPreservedFile(ctx context.Context, v *vault.Vault, filePath,
 		DocType:  vault.DocTypeFile,
 		Title:    title,
 		ParentID: req.ParentID,
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: base,
 			MimeType: rec.MediaType,
 			ByteSize: rec.ByteSize,
@@ -415,17 +448,17 @@ func (a *App) importPreservedFile(ctx context.Context, v *vault.Vault, filePath,
 		NodeIDs:      []string{node.ID},
 		SourceSHA256: rec.SHA256,
 		ByteSize:     rec.ByteSize,
-		Assets:       []vault.AssetRecord{*rec},
+		Objects:      []vault.ObjectRecord{*rec},
 	}, nil
 }
 
 type convertedKDoc struct {
-	Body             map[string]any
-	Title            string
-	SourceSHA256     string
-	ByteSize         int64
-	State            *importState
-	EmbeddedDrawings map[string]vault.EmbeddedDrawing
+	Body         map[string]any
+	Title        string
+	SourceSHA256 string
+	ByteSize     int64
+	State        *importState
+	Sidecars     map[string]vault.ObjectRef
 }
 
 func buildMarkdownKDoc(ctx context.Context, v *vault.Vault, filePath, base string, raw []byte, titleOverride string) (*convertedKDoc, error) {
@@ -444,7 +477,7 @@ func buildMarkdownKDoc(ctx context.Context, v *vault.Vault, filePath, base strin
 				}
 				target = filepath.Clean(target)
 				info, err := os.Stat(target)
-				if err != nil || info.IsDir() || info.Size() <= 0 || info.Size() > vault.MaxAssetBytes {
+				if err != nil || info.IsDir() || info.Size() <= 0 || info.Size() > vault.MaxObjectBytes {
 					return "", nil, "", false
 				}
 				data, err := os.ReadFile(target)
@@ -515,17 +548,17 @@ func buildMarkdownKDoc(ctx context.Context, v *vault.Vault, filePath, base strin
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
-	embedded, embErr := st.embeddedDrawingsForBody(body)
+	sidecars, embErr := st.embeddedDrawingSidecarsForBody(body)
 	if embErr != nil {
 		return nil, embErr
 	}
 	return &convertedKDoc{
-		Body:             body,
-		Title:            title,
-		SourceSHA256:     parsed.SourceSHA256,
-		ByteSize:         int64(parsed.ByteSize),
-		State:            st,
-		EmbeddedDrawings: embedded,
+		Body:         body,
+		Title:        title,
+		SourceSHA256: parsed.SourceSHA256,
+		ByteSize:     int64(parsed.ByteSize),
+		State:        st,
+		Sidecars:     sidecars,
 	}, nil
 }
 
@@ -571,17 +604,17 @@ func buildDocxKDoc(ctx context.Context, v *vault.Vault, base string, raw []byte,
 	if title == "" {
 		title = transfer.TitleFromFilename(base)
 	}
-	embedded, embErr := st.embeddedDrawingsForBody(body)
+	sidecars, embErr := st.embeddedDrawingSidecarsForBody(body)
 	if embErr != nil {
 		return nil, embErr
 	}
 	return &convertedKDoc{
-		Body:             body,
-		Title:            title,
-		SourceSHA256:     parsed.SourceSHA256,
-		ByteSize:         int64(parsed.ByteSize),
-		State:            st,
-		EmbeddedDrawings: embedded,
+		Body:         body,
+		Title:        title,
+		SourceSHA256: parsed.SourceSHA256,
+		ByteSize:     int64(parsed.ByteSize),
+		State:        st,
+		Sidecars:     sidecars,
 	}, nil
 }
 
@@ -590,12 +623,11 @@ func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base
 	if err != nil {
 		return nil, err
 	}
-	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:             vault.NodeKindDocument,
-		Title:            conv.Title,
-		ParentID:         req.ParentID,
-		Kdoc:             conv.Body,
-		EmbeddedDrawings: conv.EmbeddedDrawings,
+	node, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
+		Title:    conv.Title,
+		ParentID: req.ParentID,
+		Kdoc:     conv.Body,
+		Sidecars: conv.Sidecars,
 	})
 	if err != nil {
 		return nil, err
@@ -609,7 +641,7 @@ func (a *App) importMarkdown(ctx context.Context, v *vault.Vault, filePath, base
 		SourceSHA256: conv.SourceSHA256,
 		ByteSize:     conv.ByteSize,
 		Warnings:     conv.State.warnings,
-		Assets:       conv.State.assets,
+		Objects:      conv.State.objects,
 		Drawings:     conv.State.drawings,
 	}, nil
 }
@@ -619,12 +651,11 @@ func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw [
 	if err != nil {
 		return nil, err
 	}
-	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:             vault.NodeKindDocument,
-		Title:            conv.Title,
-		ParentID:         req.ParentID,
-		Kdoc:             conv.Body,
-		EmbeddedDrawings: conv.EmbeddedDrawings,
+	node, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
+		Title:    conv.Title,
+		ParentID: req.ParentID,
+		Kdoc:     conv.Body,
+		Sidecars: conv.Sidecars,
 	})
 	if err != nil {
 		return nil, err
@@ -638,7 +669,7 @@ func (a *App) importDocx(ctx context.Context, v *vault.Vault, base string, raw [
 		SourceSHA256: conv.SourceSHA256,
 		ByteSize:     conv.ByteSize,
 		Warnings:     conv.State.warnings,
-		Assets:       conv.State.assets,
+		Objects:      conv.State.objects,
 		Drawings:     conv.State.drawings,
 	}, nil
 }
@@ -857,7 +888,7 @@ func (a *App) importDFPKG(ctx context.Context, v *vault.Vault, base string, raw 
 			if usedNewIDs[id] {
 				continue
 			}
-			if _, err := os.Stat(filepath.Join(v.DocsDir(), vault.NodeFilename(id))); err == nil {
+			if _, err := os.Stat(filepath.Join(v.NodesDir(), vault.NodeFilename(id))); err == nil {
 				continue
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return "", err
@@ -942,24 +973,31 @@ func (a *App) importDFPKG(ctx context.Context, v *vault.Vault, base string, raw 
 			sortOrder = 1000
 		}
 		so := sortOrder
-		in := vault.CreateNodeInput{
-			ID:        p.newID,
-			Kind:      vault.NodeKindFolder,
-			Title:     p.title,
-			ParentID:  parentID,
-			SortOrder: &so,
-		}
 		if p.kind == nativepkg.NodeKindDocument {
-			in.Kind = vault.NodeKindDocument
-			in.Kdoc = p.body
-			embedded, embErr := st.embeddedDrawingsForBody(p.body)
+			sidecars, embErr := st.embeddedDrawingSidecarsForBody(p.body)
 			if embErr != nil {
 				return nil, embErr
 			}
-			in.EmbeddedDrawings = embedded
-		}
-		if _, err := v.CreateNode(ctx, in); err != nil {
-			return nil, err
+			if _, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
+				ID:        p.newID,
+				Title:     p.title,
+				ParentID:  parentID,
+				SortOrder: &so,
+				Kdoc:      p.body,
+				Sidecars:  sidecars,
+			}); err != nil {
+				return nil, err
+			}
+		} else {
+			if _, err := v.CreateNode(ctx, vault.CreateNodeInput{
+				ID:        p.newID,
+				Kind:      vault.NodeKindFolder,
+				Title:     p.title,
+				ParentID:  parentID,
+				SortOrder: &so,
+			}); err != nil {
+				return nil, err
+			}
 		}
 		nodeIDs = append(nodeIDs, p.newID)
 		if p.originalParentID == nil {
@@ -991,7 +1029,7 @@ func (a *App) importDFPKG(ctx context.Context, v *vault.Vault, base string, raw 
 		SourceSHA256: transfer.SHA256Hex(raw),
 		ByteSize:     int64(len(raw)),
 		Warnings:     st.warnings,
-		Assets:       st.assets,
+		Objects:      st.objects,
 		Drawings:     st.drawings,
 	}, nil
 }

@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
 // PDFNoTextLayerNotice is the user-facing explanation for scanned/image-only
@@ -31,12 +29,12 @@ type PDFPageExtraction struct {
 // PDFPageExtractionRequest identifies the PDF payload to extract.
 type PDFPageExtractionRequest struct {
 	DocID    string `json:"doc_id"`
-	AssetID  string `json:"asset_id"`
+	ObjectID string `json:"object_id"`
 	Filename string `json:"filename,omitempty"`
 	MimeType string `json:"mime_type,omitempty"`
 }
 
-// PDFPageExtractor extracts deterministic per-page text from one PDF asset.
+// PDFPageExtractor extracts deterministic per-page text from one PDF object.
 // Production uses the hidden offscreen WebView; tests inject deterministic fakes.
 type PDFPageExtractor interface {
 	ExtractPDFPages(ctx context.Context, req PDFPageExtractionRequest) (PDFPageExtraction, error)
@@ -55,40 +53,40 @@ func IsPDFNode(node *Node) bool {
 }
 
 func isPDFFileNode(node *Node) bool {
-	if node == nil || node.Kind != NodeKindDocument || node.EffectiveDocType() != DocTypeFile || node.Blob == nil {
+	if node == nil || node.Kind != NodeKindDocument || node.EffectiveDocType() != DocTypeFile || node.Payload == nil {
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(node.Blob.MimeType), "application/pdf") {
+	if strings.EqualFold(strings.TrimSpace(node.Payload.MimeType), "application/pdf") {
 		return true
 	}
-	name := strings.ToLower(strings.TrimSpace(node.Blob.Filename))
+	name := strings.ToLower(strings.TrimSpace(node.Payload.Filename))
 	return strings.HasSuffix(name, ".pdf")
 }
 
 func extractPDFContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
 	node := input.Node
-	commentBlocks, commentPages := pdfAnnotationBlocks(ctx, node, input.ReadAsset)
+	commentBlocks, commentPages := pdfAnnotationBlocks(ctx, node, input.ReadObject)
 	out := ExtractedContent{}
-	if input.Node.Blob == nil || !input.AssetAvailable || input.PDFPageExtractor == nil {
+	if input.Node.Payload == nil || !input.ObjectAvailable || input.PDFPageExtractor == nil {
 		out.Blocks = commentBlocks
 		out.BlockPages = commentPages
 		return out, nil
 	}
-	assetID, err := NormalizeAssetSHA256(node.Blob.AssetID)
+	objectID, err := NormalizeObjectSHA256(node.Payload.ObjectID)
 	if err != nil {
 		return ExtractedContent{}, nil
 	}
 	res, err := input.PDFPageExtractor.ExtractPDFPages(ctx, PDFPageExtractionRequest{
 		DocID:    node.ID,
-		AssetID:  assetID,
-		Filename: node.Blob.Filename,
-		MimeType: node.Blob.MimeType,
+		ObjectID: objectID,
+		Filename: node.Payload.Filename,
+		MimeType: node.Payload.MimeType,
 	})
 	if err != nil {
 		return ExtractedContent{}, err
 	}
 	pages := normalizePDFPages(res.Pages)
-	pageBlocks := make([]kdoc.ExtractedBlock, 0, len(pages))
+	pageBlocks := make([]ExtractedBlock, 0, len(pages))
 	blockPages := map[string]int{}
 	for id, page := range commentPages {
 		blockPages[id] = page
@@ -106,7 +104,7 @@ func extractPDFContent(ctx context.Context, input ContentExtractionInput) (Extra
 		hasText = true
 		blockID := fmt.Sprintf("page_%d", p.Page)
 		blockPages[blockID] = p.Page
-		pageBlocks = append(pageBlocks, kdoc.ExtractedBlock{
+		pageBlocks = append(pageBlocks, ExtractedBlock{
 			BlockID:         blockID,
 			TopLevelBlockID: blockID,
 			BlockType:       "page",
@@ -157,18 +155,19 @@ func normalizePDFPages(in []PDFPage) []PDFPage {
 	return out
 }
 
-func pdfAnnotationBlocks(ctx context.Context, node *Node, readAsset func(context.Context, string) ([]byte, error)) ([]kdoc.ExtractedBlock, map[string]int) {
-	if node == nil || strings.TrimSpace(node.AnnotationsAssetID) == "" || readAsset == nil {
+func pdfAnnotationBlocks(ctx context.Context, node *Node, readObject func(context.Context, string) ([]byte, error)) ([]ExtractedBlock, map[string]int) {
+	annID := node.SidecarObjectID(SidecarAnnotations)
+	if node == nil || strings.TrimSpace(annID) == "" || readObject == nil {
 		return nil, nil
 	}
-	raw, err := readAsset(ctx, node.AnnotationsAssetID)
+	raw, err := readObject(ctx, annID)
 	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
 		return nil, nil
 	}
 	return parsePDFAnnotationBlocks(raw)
 }
 
-func parsePDFAnnotationBlocks(raw []byte) ([]kdoc.ExtractedBlock, map[string]int) {
+func parsePDFAnnotationBlocks(raw []byte) ([]ExtractedBlock, map[string]int) {
 	var root map[string]any
 	if err := json.Unmarshal(raw, &root); err != nil || root == nil {
 		return nil, nil
@@ -177,7 +176,7 @@ func parsePDFAnnotationBlocks(raw []byte) ([]kdoc.ExtractedBlock, map[string]int
 	if !ok {
 		return nil, nil
 	}
-	blocks := make([]kdoc.ExtractedBlock, 0, len(annotations))
+	blocks := make([]ExtractedBlock, 0, len(annotations))
 	pages := map[string]int{}
 	seen := map[string]int{}
 	for i, rawAnn := range annotations {
@@ -238,7 +237,7 @@ func parsePDFAnnotationBlocks(raw []byte) ([]kdoc.ExtractedBlock, map[string]int
 		if text == "" {
 			continue
 		}
-		blocks = append(blocks, kdoc.ExtractedBlock{
+		blocks = append(blocks, ExtractedBlock{
 			BlockID:         blockID,
 			TopLevelBlockID: blockID,
 			BlockType:       "pdf_comment",

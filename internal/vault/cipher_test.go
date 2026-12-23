@@ -39,7 +39,7 @@ func cipherTestDoc(text string) map[string]any {
 	}
 }
 
-func TestBlobCipherEncryptsNodeAndAssetStorageWithNoopDefault(t *testing.T) {
+func TestBlobCipherEncryptsNodeAndObjectStorageWithNoopDefault(t *testing.T) {
 	ctx := context.Background()
 	noop := vault.NoopCipher{}
 	if out, err := noop.Encrypt([]byte("abc")); err != nil || string(out) != "abc" {
@@ -61,53 +61,63 @@ func TestBlobCipherEncryptsNodeAndAssetStorageWithNoopDefault(t *testing.T) {
 	if bytes.Contains(rawVaultMeta, []byte(v.Meta().VaultID)) {
 		t.Fatalf("vault.json stored vault_id plaintext under non-Noop cipher")
 	}
-	node, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:  vault.NodeKindDocument,
+	node, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title: "EncryptedTitleMarker",
 		Kdoc:  cipherTestDoc("EncryptedBodyMarker"),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("CreateKDocNode: %v", err)
 	}
-	rawNode, err := os.ReadFile(filepath.Join(root, "docs", node.ID+vault.NodeFileSuffix))
+	rawNode, err := os.ReadFile(filepath.Join(root, vault.NodesDirName, node.ID+vault.NodeFileSuffix))
 	if err != nil {
 		t.Fatalf("read node file: %v", err)
 	}
-	if bytes.Contains(rawNode, []byte("EncryptedTitleMarker")) || bytes.Contains(rawNode, []byte("EncryptedBodyMarker")) {
+	if bytes.Contains(rawNode, []byte("EncryptedTitleMarker")) {
 		t.Fatalf("node file stored plaintext under non-Noop cipher")
 	}
-	got, err := v.GetNode(ctx, node.ID)
+	payloadRec, err := v.GetObjectRecord(ctx, node.Payload.ObjectID)
 	if err != nil {
-		t.Fatalf("GetNode through cipher: %v", err)
+		t.Fatalf("GetObjectRecord(kdoc): %v", err)
 	}
-	if got.Title != "EncryptedTitleMarker" || got.ContentHash != node.ContentHash {
-		t.Fatalf("GetNode = %+v", got)
+	rawPayload, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(payloadRec.RelPath)))
+	if err != nil {
+		t.Fatalf("read kdoc object: %v", err)
+	}
+	if bytes.Contains(rawPayload, []byte("EncryptedBodyMarker")) {
+		t.Fatalf("kdoc object stored plaintext under non-Noop cipher")
+	}
+	got, body, err := v.ReadKDocBody(ctx, node.ID)
+	if err != nil {
+		t.Fatalf("ReadKDocBody through cipher: %v", err)
+	}
+	if got.Title != "EncryptedTitleMarker" || got.ContentHash != node.ContentHash || body == nil {
+		t.Fatalf("ReadKDocBody = %+v body=%+v", got, body)
 	}
 
 	pngData := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 1}
-	rec, err := v.StoreAsset(ctx, "img.png", "image/png", pngData)
+	rec, err := v.StoreObject(ctx, "img.png", "image/png", pngData)
 	if err != nil {
-		t.Fatalf("StoreAsset: %v", err)
+		t.Fatalf("StoreObject: %v", err)
 	}
-	rawAsset, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rec.RelPath)))
+	rawObj, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rec.RelPath)))
 	if err != nil {
-		t.Fatalf("read asset file: %v", err)
+		t.Fatalf("read object file: %v", err)
 	}
-	if bytes.Equal(rawAsset, pngData) {
-		t.Fatalf("asset stored plaintext under non-Noop cipher")
+	if bytes.Equal(rawObj, pngData) {
+		t.Fatalf("object stored plaintext under non-Noop cipher")
 	}
-	_, plain, err := v.ReadAssetBytes(ctx, rec.SHA256)
+	_, plain, err := v.ReadObjectBytes(ctx, rec.SHA256)
 	if err != nil || !bytes.Equal(plain, pngData) {
-		t.Fatalf("ReadAssetBytes = %x err=%v", plain, err)
+		t.Fatalf("ReadObjectBytes = %x err=%v", plain, err)
 	}
-	af, err := v.OpenAsset(ctx, rec.SHA256)
+	of, err := v.OpenObject(ctx, rec.SHA256)
 	if err != nil {
-		t.Fatalf("OpenAsset: %v", err)
+		t.Fatalf("OpenObject: %v", err)
 	}
-	defer af.Close()
-	opened, err := af.Bytes()
+	defer of.Close()
+	opened, err := of.Bytes()
 	if err != nil || !bytes.Equal(opened, pngData) {
-		t.Fatalf("AssetFile.Bytes = %x err=%v", opened, err)
+		t.Fatalf("ObjectFile.Bytes = %x err=%v", opened, err)
 	}
 
 	// Reopening with the same cipher preserves access.
@@ -135,13 +145,12 @@ func TestWriteRemoteNodeDoesNotNotifyLocalWriteListeners(t *testing.T) {
 	unsub := v.OnNodeChanged(func(id string) { notified = append(notified, id) })
 	defer unsub()
 
-	local, err := v.CreateNode(ctx, vault.CreateNodeInput{
-		Kind:  vault.NodeKindDocument,
+	local, err := v.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
 		Title: "Local",
 		Kdoc:  cipherTestDoc("local"),
 	})
 	if err != nil {
-		t.Fatalf("CreateNode: %v", err)
+		t.Fatalf("CreateKDocNode: %v", err)
 	}
 	if len(notified) != 1 || notified[0] != local.ID {
 		t.Fatalf("local write notifications = %v", notified)
@@ -149,8 +158,6 @@ func TestWriteRemoteNodeDoesNotNotifyLocalWriteListeners(t *testing.T) {
 	remote := *local
 	remote.Title = "Remote"
 	remote.Rev = 5
-	remoteHash, _ := vault.ContentHash(remote.Kdoc)
-	remote.ContentHash = remoteHash
 	if err := v.WriteRemoteNode(ctx, &remote, `"etag-1"`, nil); err != nil {
 		t.Fatalf("WriteRemoteNode: %v", err)
 	}

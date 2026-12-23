@@ -31,7 +31,7 @@
 |  | Local Application Core (Go)                                     |  |
 |  | - DocFabric/pkg/kdoc      (AST校验/ExtractIndex/ApplyBlockOps)  |  |
 |  | - DocFabric/pkg/transfer  (DOCX/Typst PDF/MD/EPUB/DFPKG)        |  |
-|  | - internal/vault          (节点信封 + assets/ + go-sqlite3 FTS5) |  |
+|  | - internal/vault          (节点信封 + objects/ + go-sqlite3 FTS5) |  |
 |  | - internal/webdav         (ETag + 双层哈希增量同步 + BlobCipher) |  |
 |  | - internal/agent          (LLM Client + SecretStore + MCP Server)|  |
 |  | - Hidden Offscreen WebView (仅导出时按需批量渲染 Mermaid PNG)    |  |
@@ -50,34 +50,34 @@
 │   ├── index.db                      # 纯 Go SQLite (ncruces/go-sqlite3, WAL)：FTS5 全文检索、反向链接、标签、资产索引
 │   ├── sync_state.db                 # WebDAV 同步状态表（path -> etag, file_sha256, content_hash, remote_mtime, local_dirty）
 │   ├── proposals/                    # AI Agent 生成的待审阅修订（<proposal_id>.json）
-│   ├── conflicts/                    # WebDAV 同步冲突暂存（<node_id>.remote.<ts>.kdoc.json）
+│   ├── conflicts/                    # WebDAV 同步冲突暂存（<node_id>.remote.<ts>.json）
 │   └── cache/                        # PDF 导出预览缓存、Mermaid 渲染缓存、图片缩略图
 │
-├── vault.json                        # 【同步】Vault 元数据（vault_id, kdoc_schema_version）
-├── docs/                             # 【同步】文档与目录节点权威数据区
-│   └── <node_id>.kdoc.json           # 单节点文件（外层 envelope + 可选正文 KDoc V1 AST）
-└── assets/                           # 【同步】内容寻址附件区（不可变，天然去重无冲突）
+├── vault.json                        # 【同步】Vault 元数据（vault_id, schema_version: 3）
+├── nodes/                            # 【同步】纯结构节点信封权威数据区
+│   └── <node_id>.json                # 单节点信封（folder 与所有文档同构，不含内联正文）
+└── objects/                          # 【同步】内容寻址 Object 区（不可变，天然去重无冲突）
     └── <sha256前2位>/
-        └── <sha256>.<ext>            # 图片、嵌入附件等
+        └── <sha256>.<ext>            # 所有文档 Payload、内嵌资源与 Sidecar Object
 ```
 
 ### 2.1 关键设计契约
 
 - **Folder + Page-as-Folder 统一节点模型**：
-  - `docs/<node_id>.kdoc.json` 采用 ULID/UUID 命名，通过外层 `kind: "folder" | "document"` 区分纯文件夹（`kdoc: null`）与文档节点。
+  - `nodes/<node_id>.json` 采用 ULID/UUID 命名，通过外层 `kind: "folder" | "document"` 区分纯 **Folder**（无 `payload`/`sidecars`/`meta`）与文档 **Node**（含开放 `doc_type` 与外置 **Payload**）。
   - **同时支持纯目录与容器文档（Page-as-Folder）**：`folder` 与 `document` 均可作为其他节点的 `parent_id`，1:1 对齐 `DocFabric/pkg/transfer.BuildSpaceBundle` 的 `NodeKindFolder` 与 `IsContainerDoc` 模型。重命名或拖拽移动目录仅改写信封字段，不触发 WebDAV `MOVE`。
 - **级联软删除与恢复**：
   - 删除含子节点的 `folder` 或容器 `document` 时，执行**级联软删除**：递归为当前节点及所有未删后代写入相同的 `deleted_at`（及同一 `deleted_batch_id`）。
   - 恢复子节点时，若原 `parent_id` 仍处于软删态，由用户选择**连带恢复祖先链路**或**挂回根目录（`parent_id: null`）**。
 - **双层版本与哈希契约**：
   - **`rev`（单调递增整数）**：每次本机写盘（含 UI 编辑保存与 MCP `apply`）递增，用于本机并发控制与 MCP `doc_patch_blocks(base_rev)` 乐观锁。
-  - **`content_hash`（`sha256:...`）**：仅基于 `kdoc` 正文规范化 JSON 计算（`folder` 为空），用于快速判断双端正文是否一致（决定是否需要进入 `kdoc-diff`）。
-  - **`file_sha256`（仅存本机 `sync_state.db`）**：基于整份节点信封规范化 JSON（含 `title`/`parent_id`/`sort_order`/`tags`/`deleted_at`/`kdoc`）计算，用于 WebDAV 伪冲突消除与精准区分「仅元数据冲突」和「正文冲突」。
+  - **`content_hash`（`sha256:...`）**：统一为 `"sha256:" + payload.object_id`（`folder` 为空；`kdoc` 写入 **Object** 前先做规范化 JSON 序列化），用于快速判断双端 **Payload** 是否一致；`sidecars` 变更不改变 `content_hash`，但仍会通过 `file_sha256` 触发同步。
+  - **`file_sha256`（仅存本机 `sync_state.db`）**：基于整份 **Node Envelope** 规范化 JSON（含 `title`/`parent_id`/`sort_order`/`tags`/`deleted_at`/`payload`/`sidecars`/`meta`）计算，用于 WebDAV 伪冲突消除与精准区分「仅元数据冲突」「伴生对象冲突」和「正文冲突」。
 - **跨文档双链契约**：
   - 在 KDoc V1 AST 内部，跨文档双链**必须使用标准 `documentLink` mark**（携带 `occurrenceId`/`documentId`/`blockId`），不得把 `kdoc://doc/<doc_id>` 写入普通 `link.attrs.href`。
   - 在 Markdown / MCP `doc_read` / `kdoc-diff` 源码视图中，由 `pkg/transfer/markdown`（`Options{IncludeBlockIDs: true, UseKDocURIs: true}`）双向编解码为 `[title](kdoc://doc/<doc_id>[#<block_id>])`；编辑器接入 `onRequestDocumentLink` 与 `resourceAdapter.resolveDocumentTitle`。
 - **内容寻址附件与 `mygo.Protocol` 加载**：
-  - 磁盘路径为 `assets/<sha256前2位>/<sha256>.<ext>`，而 KDoc `image.attrs.assetId` 与 `attachment.attrs.assetId` **仅存储纯 `<sha256>`（不含 `.` 扩展名）**，以符合 KDoc `id` 正则（`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`）；实际扩展名由本地 `.vault/index.db` 映射解析。
+  - 磁盘路径为 `objects/<sha256前2位>/<sha256>.<ext>`，而 KDoc `image.attrs.assetId` 与 `attachment.attrs.assetId` **仅存储纯 `<sha256>`（不含 `.` 扩展名）**，以符合 KDoc `id` 正则（`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`）；实际扩展名由本地 `.vault/index.db` 的 `objects` 表映射解析。
   - WebView 中强制传入 `imageSourceMode="asset-only"` 与 `allowedImageSchemes: ["mygo"]`，通过 **`mygo.Protocol` 自定义协议（`mygo://asset/<sha256>`）** 由 Go 流式响应本地资产（零 TCP 端口暴露，回环 HTTP 仅作测试兜底）；禁止粘贴图片时静默降级为 Base64。
 - **`drawingBlock` 跨库兼容策略**：
   - Gota 作为本地知识库不连接 DocFabric 画板后端，编辑器 `insertKinds` 屏蔽新建 `drawingBlock` 入口。
@@ -86,12 +86,13 @@
   - 采用 **`github.com/ncruces/go-sqlite3`**（WASM-to-Go，纯 Go `CGO_ENABLED=0`，开启 WAL 模式以支持 `gota mcp` 无头模式并发读）。
   - 在 Go 侧通过 `RegisterFTS5Tokenizer` 注册**自定义中英混合 FTS5 Tokenizer**（中文采用词典/二元切片，英文按词与前缀），配合 `pkg/kdoc.ExtractIndex` 建块级 FTS5 索引，使 `vault_search` 稳定返回高精度命中文档、高亮片段与 `block_id` / `top_level_block_id`。
 
-### 2.2 单节点信封（Envelope）格式
+### 2.2 单节点信封（Node Envelope v3）格式
 
 ```json
 {
   "id": "01JXYZ...",
   "kind": "document",
+  "doc_type": "kdoc",
   "title": "架构设计笔记",
   "parent_id": "01JABC...",
   "sort_order": 1000,
@@ -101,12 +102,20 @@
   "updated_at": "2026-12-20T22:00:00Z",
   "deleted_at": null,
   "deleted_batch_id": null,
-  "content_hash": "sha256:...",
-  "kdoc": {}
+  "content_hash": "sha256:aaa...",
+  "payload": {
+    "object_id": "aaa...",
+    "filename": "doc.kdoc.json",
+    "mime_type": "application/vnd.docfabric.kdoc+json",
+    "byte_size": 1240,
+    "schema_version": 1
+  },
+  "sidecars": {},
+  "meta": {}
 }
 ```
 
-> 说明：`kind` 为 `"folder"` 时，`kdoc` 为 `null`、`content_hash` 为空串；`kind` 为 `"document"` 时，`kdoc` 为完整 KDoc V1 AST（写入前必须通过 `kdoc.NewFormal().Validate`）。
+> 说明：`kind` 为 `"folder"` 时，不包含 `doc_type`/`payload`/`sidecars`/`meta` 且 `content_hash` 为空串；`kind` 为 `"document"` 时，`doc_type` 须满足 `^[a-z0-9][a-z0-9._-]{0,63}$`，正文一律作为不可变 **Object** 存储在 `objects/`，并由 `payload` 引用（`kdoc` 校验与提取下沉至独立适配器 `internal/vault/adapters/kdoc`，`internal/vault` 核心包零 import `DocFabric/pkg/kdoc`）。
 
 ## 3. WebDAV 同步协议设计
 
@@ -117,16 +126,16 @@
 - **混合触发策略**：
   - 编辑保存触发：WebView `onChange` 经约 **800ms 防抖**写盘（切 Tab、切 Diff、窗口失焦时同步 Flush），落盘时更新 `sync_state.db` 的 `local_dirty = 1` 与哈希，随后经 **3~5s 防抖**自动触发增量推送；
   - 远端拉取触发：应用启动时、主窗口重新聚焦时、后台定时轮询（如 60s）以及手动点击/MCP `sync_trigger` 触发；所有同步任务共用单飞互斥锁；
-  - `fsnotify` 监听 `docs/` 目录兜底外部磁盘改动（经 `kdoc.Validate` 校验后重算哈希并更新索引）。
-- **Vault 身份防误连**：首次绑定 WebDAV 远端目录时读取远端 `vault.json`；若远端已存在不同的 `vault_id`（或非 Vault 杂项文件冲突），立即拦截并提示用户确认，防止误覆写其他知识库。
-- **远端增量发现**：对 `/docs/` 发送一次 `PROPFIND (Depth: 1)` 获取 `href`、`getetag`、`getlastmodified`、`getcontentlength`；并与 `sync_state.db` 基线比对识别远端新增、更新与物理删除。
+  - `fsnotify` 监听 `nodes/` 目录兜底外部磁盘改动（按 `doc_type` 适配器校验后重算哈希并更新索引）。
+- **Vault 身份防误连**：首次绑定 WebDAV 远端目录时读取远端 `vault.json`；若远端已存在不同的 `vault_id`（或非 `{vault.json, nodes/, objects/}` 杂项目录冲突），立即拦截并提示用户确认，防止误覆写其他知识库。
+- **远端增量发现**：对 `/nodes/` 发送一次 `PROPFIND (Depth: 1)` 获取 `href`、`getetag`、`getlastmodified`、`getcontentlength`；并与 `sync_state.db` 基线比对识别远端新增、更新与物理删除。
 
 ### 3.2 三向状态决策矩阵与分层冲突合并
 
 比对基线（`last_synced_etag` / `last_synced_file_sha256`）、本地当前状态与远端当前状态：
 
 1. **编辑态脏缓冲保护**：后台 WebDAV 准备对当前在主 `ui.WebView` 中打开的文档执行任何远端覆写前，**必须先向前端询问并 Flush 未落盘编辑缓冲区**；若存在未提交修改，视同本地已变更直接进入冲突流程，严禁盲目调用 `replaceDocument` 覆盖用户正在输入的内容。
-2. **仅本地变更**：先确保文档引用的 `assets/` 已上传，再 `PUT` 节点文件（优先携带 `If-Match: <last_etag>`；服务端不支持时先 `HEAD` 复核 ETag），成功后更新水位线与 `local_dirty = 0`。
+2. **仅本地变更**：先确保文档引用的 `objects/` 已上传，再 `PUT` 节点文件（优先携带 `If-Match: <last_etag>`；服务端不支持时先 `HEAD` 复核 ETag），成功后更新水位线与 `local_dirty = 0`。
 3. **仅远端变更**：
    - 远端更新：`GET` 下载 → `pkg/kdoc.Validate` 校验（`document` 节点）→ 写入 `.tmp` 后原子 `rename` 覆盖本地 → 更新 `index.db` → 若为当前打开文档且无脏缓冲，调用 `replaceDocument(next, { preserveSelection: true, addToHistory: false, emitUpdate: false })` 热刷新，避免触发 `onChange` 写盘回环；
    - 远端已被物理清理：若基线存在且 `local_dirty == 0`，本地同步物理删除；若 `local_dirty == 1` 则转为冲突保留本地。
@@ -141,8 +150,8 @@
 
 - **保守双阶段清理**：
   - 软删除节点超过保留期（默认 30 天）或用户手动「清空回收站」时，由清理任务对本地与远端发物理 `DELETE`；
-  - 无引用 `assets/<sha256>.<ext>` **不随删文自动并发删除**，仅提供手动触发的「清理未引用附件」：清理前全盘校验所有未删文档、软删文档、`.vault/proposals/` 与 `.vault/conflicts/` 均无引用（并支持避开最近 N 天新增远端附件的安全时间窗），确认安全后再同时清理本地与远端。
-- **附件上传下载**：`assets/<ab>/<sha256>.<ext>` 不可变、无冲突。上传前对未标记已同步的哈希发 `HEAD` 探活，缺失才并发 `PUT`（并发度上限 4）；下载端按需懒加载或后台补齐。
+  - 无引用 `objects/<ab>/<sha256>.<ext>` **不随删文自动并发删除**，仅提供手动触发的「清理未引用对象」：清理前全盘校验所有未删文档、软删文档、`.vault/proposals/` 与 `.vault/conflicts/` 均无引用（对声明 `HasInlineObjectRefs == true` 的 `kdoc`/`markdown` 等节点若本地 `payload` 不可读则置 `Unsafe = true` 拒绝删除），并支持避开最近 N 天新增远端对象的安全时间窗，确认安全后再同时清理本地与远端。
+- **对象上传下载**：`objects/<ab>/<sha256>.<ext>` 不可变、无冲突。上传前对未标记已同步的哈希发 `HEAD` 探活，缺失才并发 `PUT`（并发度上限 4）；`kdoc` 与 `markdown` 的 **Payload** 默认全量拉取，其余大体积 **Object** 按需 **Lazy Object Fetch** 或后台补齐。
 - **E2EE 扩展点**：同步读写层抽象 `BlobCipher` 接口，**首期仅实现明文直通（Noop）**；基于 Argon2id 的密钥派生、秘钥管理与密文格式延后至 Phase 2 落地。
 
 ## 4. AI Agent、本地 MCP Server 与离线导入导出
@@ -169,7 +178,7 @@
 | | `doc_patch_blocks` | `doc_id`, `base_rev`, `ops[]`, `mode?` | 核心写工具：按 `block_id` 执行 `insert_after` / `insert_before` / `replace` / `delete` / `move`（复用 `pkg/kdoc.ApplyBlockOps`，保护结构壳节点并返回可自愈错误）；`mode="propose"`（默认）生成待审提案，`"apply"` 直接生效；若 `"apply"` 命中当前打开文档则通过 `replaceDocument(..., { addToHistory: true })` 刷新以支持 `Cmd+Z` 撤销 |
 | | `doc_update_meta` | `doc_id`, `title?`, `parent_id?`, `sort_order?`, `tags?`, `mode?` | 修改标题、目录归属、排序、标签（默认 `apply`，可选 `propose`） |
 | | `proposal_list` / `proposal_resolve` | `proposal_id`, `action: accept\|reject` | 列出或应用/拒绝 Agent 修改提案。**过期处理**：若待审期间用户编辑原文档导致 `doc.rev != proposal.base_rev`，禁止直接盲覆，改为以最新本地文档 vs 提案目标进 `kdoc-diff` 可视化合并 |
-| **导入导出** | `doc_import` | `file_path`, `parent_id?` | 调用 `pkg/transfer` 导入 `.docx` / `.md` / `.dfpkg`，内嵌图片自动落盘 `assets/`（AST 内仅存纯 `<sha256>`）；遇 `drawingBlock` 静态展示随包快照并保留原始 AST 节点 |
+| **导入导出** | `doc_import` | `file_path`, `parent_id?` | 调用 `pkg/transfer` 导入 `.docx` / `.md` / `.dfpkg`，内嵌图片自动落盘 `objects/`（AST 内仅存纯 `<sha256>`）；遇 `drawingBlock` 静态展示随包快照并保留原始 AST 节点 |
 | | `doc_export` | `doc_ids[]`, `format: docx\|pdf\|md\|epub\|zip\|dfpkg`, `out_path` | 调用 `pkg/transfer`（`BuildSpaceBundle`/`ExportBundle` 等）离线导出；含 Mermaid 图表时先经 `CollectUniqueMermaidDiagrams` 交由隐藏离屏 WebView 批量预渲染 PNG 后注入 `MermaidResolver` |
 | **同步与 UI** | `sync_status` / `sync_trigger` | `dry_run?` | 查询待同步/冲突列表，或触发一次 WebDAV 同步 |
 | | `ui_open_doc` / `ui_open_diff` | `doc_id`, `proposal_id?` | 驱动 MyGo 主窗口切换文档，或直接弹出 `kdoc-diff` 审阅/合并视图 |

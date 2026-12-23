@@ -4,11 +4,11 @@ Gota 是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文
 
 ## 核心特性
 
-- **单 Vault 管理**：本地目录树、节点元信息、双层哈希校验与级联回收站。
+- **单 Vault 管理**：采用格式无关的 **Node Envelope** v3（`{vault.json, nodes/, objects/}`，`schema_version: 3`），**Folder** 与文档节点统一存储于 `nodes/<id>.json`，所有正文 **Payload** 与 **Sidecar Object** 统一以内容寻址 **Object** 存储于 `objects/<sha[:2]>/<sha>.<ext>`；支持本地目录树、节点元信息、双层哈希校验与级联回收站。
 - **桌面编辑体验**：单主 `ui.WebView` 复用多标签页编辑、自动保存与窗口失焦/关闭前刷盘，内容寻址图片资源通过 `mygo://asset/<sha256>` 流式加载。
 - **检索与导航**：SQLite WAL（`ncruces/go-sqlite3`）+ 中英文混合 FTS5 全文搜索、命令面板与文档双向/反向链接，带文件系统监听。
 - **离线导入导出**：支持导入 `.md`/`.markdown`、`.docx`、`.dfpkg`；支持导出 `docx`、`pdf`、`md`、`epub`、`zip`、`dfpkg`。GUI 运行时通过隐藏离屏 WebView 将 Mermaid 渲染为 PNG 嵌入 PDF/DOCX，公式渲染支持本机 `typst` 与内置 `mitex`。
-- **WebDAV 增量同步与冲突处理**：支持 WebDAV 增量拉取/推送、热刷新保护、双层冲突合并以及安全资源 GC。
+- **WebDAV 增量同步与冲突处理**：同步 `{vault.json, nodes/, objects/}`（`.vault/` 本机派生状态不同步），支持增量拉取/推送、`kdoc`/`markdown` **Payload** 全量拉取、大对象 **Lazy Object Fetch**、热刷新保护、分级冲突合并以及保守安全 **Object** GC。
 - **Proposal 与 AI 协作**：内置 AI 侧边栏（BYOK，支持 OpenAI-Compatible / Ollama 与 Anthropic Messages 流式调用），修改可通过提案（Proposal）差异对比工作流审阅。
 - **MCP 集成**：内置本机 loopback Streamable HTTP 服务（`/mcp`），并提供 `gota mcp` stdio 模式，支持自动代理到 GUI 或 headless 纯 Go 直连 Vault。
 
@@ -144,7 +144,8 @@ cmd/gota/           桌面端与 `gota mcp` CLI 入口
 frontend/           React + Vite 前端壳与 @docfabric/kdoc-editor-bundle 集成
 internal/app/       核心应用服务（导入导出、同步、冲突合并、Proposal、GC）
 internal/desktop/   mygo 桌面外壳、WebView 桥接、协议处理、离屏 Mermaid 与 AI UI
-internal/vault/     单 Vault 存储、树、资源、回收站、SQLite FTS5 索引与监听
+internal/vault/     单 Vault 存储（nodes/ 与 objects/）、树、回收站、SQLite FTS5 索引与监听
+internal/vault/adapters/kdoc/  KDoc 文档校验、内容提取与内嵌引用扫描适配器
 internal/websync/   WebDAV 同步引擎、时钟与冲突检测
 internal/mcp/       MCP 协议实现（Streamable HTTP、stdio 代理/headless 与工具注册表）
 internal/agent/     内置 AI Agent 服务与工具调用编排
@@ -157,6 +158,9 @@ docs/               架构设计与开发规范文档
 
 ## 相关文档
 
+- [领域术语表](GLOSSARY.md)
 - [架构与设计文档](docs/architecture-and-design.md)
+- [多格式知识库与插件化架构](docs/multi-format-plugin-architecture.md)
+- [ADR-0006：格式无关节点结构与统一内容寻址对象存储](docs/adr/0006-format-agnostic-nodes-and-objects.md)
 - [DocFabric 重构规范](docs/docfabric-refactoring-spec.md)
 - [Agent 指南](AGENTS.md)
