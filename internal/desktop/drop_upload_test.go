@@ -80,12 +80,12 @@ func TestHostBridgeStreamedDroppedUploadChunksAndCleansTemp(t *testing.T) {
 		t.Fatalf("GetNode: %v", err)
 	}
 	wantSHA := vault.SumSHA256Hex(payload)
-	if node.EffectiveDocType() != vault.DocTypeFile || node.Blob == nil ||
-		node.Blob.AssetID != wantSHA || node.Blob.ByteSize != int64(totalSize) ||
-		node.Blob.Filename != "large-dropped.pdf" || node.Blob.MimeType != "application/pdf" {
-		t.Fatalf("streamed dropped node = %+v blob=%+v", node, node.Blob)
+	if node.EffectiveDocType() != vault.DocTypeFile || node.Payload == nil ||
+		node.Payload.ObjectID != wantSHA || node.Payload.ByteSize != int64(totalSize) ||
+		node.Payload.Filename != "large-dropped.pdf" || node.Payload.MimeType != "application/pdf" {
+		t.Fatalf("streamed dropped node = %+v payload=%+v", node, node.Payload)
 	}
-	_, stored, err := v.ReadAssetBytes(ctx, wantSHA)
+	_, stored, err := v.ReadObjectBytes(ctx, wantSHA)
 	if err != nil || !bytes.Equal(stored, payload) {
 		t.Fatalf("streamed asset mismatch: len=%d err=%v", len(stored), err)
 	}

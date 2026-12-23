@@ -58,13 +58,13 @@ func TestDesktopSyncAllOfflineToggleAndLazyFetchHooks(t *testing.T) {
 
 	// FetchAsset / EnsureNodeAssets hooks are callable and IPC-safe (no callback params).
 	v := state.App().ActiveVault()
-	rec, err := v.StoreBlobAsset(ctx, "hook.pdf", "application/pdf", []byte("%PDF-1.4\nhook\n"))
+	rec, err := v.StoreBlobObject(ctx, "hook.pdf", "application/pdf", []byte("%PDF-1.4\nhook\n"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	doc, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind: vault.NodeKindDocument, DocType: vault.DocTypeFile, Title: "Hook PDF",
-		Blob: &vault.NodeBlob{AssetID: rec.SHA256, Filename: "hook.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
+		Payload: &vault.ObjectRef{ObjectID: rec.SHA256, Filename: "hook.pdf", MimeType: "application/pdf", ByteSize: rec.ByteSize},
 	})
 	if err != nil {
 		t.Fatalf("CreateNode: %v", err)
@@ -83,5 +83,5 @@ func TestDesktopSyncAllOfflineToggleAndLazyFetchHooks(t *testing.T) {
 	if err != nil || len(states) != 0 {
 		t.Fatalf("bridge.ListRemoteAssetStates = %+v err=%v", states, err)
 	}
-	_ = websync.AssetFetchProgress{}
+	_ = websync.ObjectFetchProgress{}
 }

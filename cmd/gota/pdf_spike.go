@@ -144,16 +144,16 @@ func verifyPDFPluginSpike(ctx context.Context, page *mygo.Page, st *desktop.Shel
 		return fmt.Errorf("pdf spike: active vault missing")
 	}
 	pdfBytes := minimalChinesePDF()
-	rec, err := v.StoreBlobAsset(ctx, "chinese-cmap.pdf", "application/pdf", pdfBytes)
+	rec, err := v.StoreBlobObject(ctx, "chinese-cmap.pdf", "application/pdf", pdfBytes)
 	if err != nil {
-		return fmt.Errorf("pdf spike store asset: %w", err)
+		return fmt.Errorf("pdf spike store object: %w", err)
 	}
 	node, err := st.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Chinese CMap PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: "chinese-cmap.pdf",
 			MimeType: "application/pdf",
 			ByteSize: rec.ByteSize,
@@ -338,7 +338,7 @@ try {
 	saveDeadline := time.Now().Add(8 * time.Second)
 	for {
 		n, nerr := v.GetNode(ctx, node.ID)
-		if nerr == nil && n.AnnotationsAssetID != "" {
+		if nerr == nil && n.SidecarObjectID(vault.SidecarAnnotations) != "" {
 			savedNode = n
 			break
 		}
@@ -347,14 +347,14 @@ try {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if savedNode.Blob == nil || savedNode.Blob.AssetID != rec.SHA256 || savedNode.Rev <= node.Rev {
-		return fmt.Errorf("pdf spike sidecar save mutated blob/rev: before=%+v after=%+v", node, savedNode)
+	if savedNode.Payload == nil || savedNode.Payload.ObjectID != rec.SHA256 || savedNode.Rev <= node.Rev {
+		return fmt.Errorf("pdf spike sidecar save mutated payload/rev: before=%+v after=%+v", node, savedNode)
 	}
-	_, pdfAfter, err := v.ReadAssetBytes(ctx, rec.SHA256)
+	_, pdfAfter, err := v.ReadObjectBytes(ctx, rec.SHA256)
 	if err != nil || !bytes.Equal(pdfAfter, pdfBytes) {
 		return fmt.Errorf("pdf spike original PDF binary changed: err=%v len=%d", err, len(pdfAfter))
 	}
-	_, annRaw, err := v.ReadAssetBytes(ctx, savedNode.AnnotationsAssetID)
+	_, annRaw, err := v.ReadObjectBytes(ctx, savedNode.SidecarObjectID(vault.SidecarAnnotations))
 	if err != nil || !strings.Contains(string(annRaw), "spike-ann-1") || !strings.Contains(string(annRaw), "中文批注") {
 		return fmt.Errorf("pdf spike annotations sidecar invalid: %s err=%v", annRaw, err)
 	}
@@ -452,7 +452,7 @@ return { status: el ? el.textContent : "" };
 	if !bytes.Contains(exportedBytes, []byte("PdfViewerData")) {
 		return fmt.Errorf("pdf spike exported PDF does not embed PdfData marker")
 	}
-	_, pdfAfterExport, err := v.ReadAssetBytes(ctx, rec.SHA256)
+	_, pdfAfterExport, err := v.ReadObjectBytes(ctx, rec.SHA256)
 	if err != nil || !bytes.Equal(pdfAfterExport, pdfBytes) {
 		return fmt.Errorf("pdf spike export mutated original PDF blob: err=%v", err)
 	}
@@ -528,7 +528,7 @@ func verifyPDFExtractionSpike(ctx context.Context, st *desktop.ShellState) error
 	}
 
 	// 1. Multi-page Chinese sample + annotation/comment sidecar.
-	annRec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{
+	annRec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(`{
   "version": "1.0",
   "annotations": [
     {
@@ -544,20 +544,27 @@ func verifyPDFExtractionSpike(ctx context.Context, st *desktop.ShellState) error
 		return fmt.Errorf("pdf extraction spike store annotations: %w", err)
 	}
 	pdfBytes := buildChinesePagesPDF([]string{"中文第一页 cjkpage1", "中文第二页 cjkpage2"})
-	pdfRec, err := v.StoreBlobAsset(ctx, "chinese-multipage.pdf", "application/pdf", pdfBytes)
+	pdfRec, err := v.StoreBlobObject(ctx, "chinese-multipage.pdf", "application/pdf", pdfBytes)
 	if err != nil {
 		return fmt.Errorf("pdf extraction spike store pdf: %w", err)
 	}
 	cjkNode, err := st.App().CreateNode(ctx, vault.CreateNodeInput{
-		Kind:               vault.NodeKindDocument,
-		DocType:            vault.DocTypeFile,
-		Title:              "Multi Page Chinese PDF",
-		AnnotationsAssetID: annRec.SHA256,
-		Blob: &vault.NodeBlob{
-			AssetID:  pdfRec.SHA256,
+		Kind:    vault.NodeKindDocument,
+		DocType: vault.DocTypeFile,
+		Title:   "Multi Page Chinese PDF",
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256,
 			Filename: "chinese-multipage.pdf",
 			MimeType: "application/pdf",
 			ByteSize: pdfRec.ByteSize,
+		},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {
+				ObjectID: annRec.SHA256,
+				Filename: "annotations.json",
+				MimeType: "application/json",
+				ByteSize: annRec.ByteSize,
+			},
 		},
 	})
 	if err != nil {
@@ -623,7 +630,7 @@ func verifyPDFExtractionSpike(ctx context.Context, st *desktop.ShellState) error
 
 	// 2. Scanned/image-only PDF: no text layer, no page blocks, clear metadata.
 	scanBytes := buildChinesePagesPDF([]string{""})
-	scanRec, err := v.StoreBlobAsset(ctx, "scan.pdf", "application/pdf", scanBytes)
+	scanRec, err := v.StoreBlobObject(ctx, "scan.pdf", "application/pdf", scanBytes)
 	if err != nil {
 		return fmt.Errorf("pdf extraction spike store scan: %w", err)
 	}
@@ -631,8 +638,8 @@ func verifyPDFExtractionSpike(ctx context.Context, st *desktop.ShellState) error
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Scanned PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  scanRec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: scanRec.SHA256,
 			Filename: "scan.pdf",
 			MimeType: "application/pdf",
 			ByteSize: scanRec.ByteSize,

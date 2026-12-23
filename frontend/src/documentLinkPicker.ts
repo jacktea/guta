@@ -4,7 +4,7 @@ export interface LinkSearchResult {
   doc_type?: string;
   mime_type?: string;
   byte_size?: number;
-  asset_ready?: boolean;
+  object_ready?: boolean;
   match_type?: string;
   block_id?: string;
   anchor?: string;

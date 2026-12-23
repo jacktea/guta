@@ -222,9 +222,9 @@ function basePayload(overrides: Record<string, unknown> = {}) {
     doc_type: "file",
     mime_type: "application/pdf",
     filename: "paper.pdf",
-    blob_asset_id: PDF_SHA,
+    object_id: PDF_SHA,
     blob_url: `mygo://asset/${PDF_SHA}`,
-    asset_ready: true,
+    object_ready: true,
     view_mode: "view",
     scroll_top: 0,
     rev: 1,
@@ -235,7 +235,7 @@ function basePayload(overrides: Record<string, unknown> = {}) {
 
 test("pdf plugin registration, resources and configuration match host contract", async () => {
   const ids = listBuiltinPlugins().map((p) => p.id);
-  assert.deepEqual(ids, ["kdoc", "markdown", "drawing", "pdf", "file"]);
+  assert.deepEqual(ids, ["kdoc", "markdown", "drawing", "pdf", "file", "placeholder"]);
   assert.equal(
     matchDocumentPlugin({
       doc_id: "pdf",
@@ -392,7 +392,13 @@ test("pdf plugin loads Range asset URL, resources, sidecar, theme, view state an
 
   await instance.load(
     basePayload({
-      annotations_asset_id: ANN_SHA,
+      sidecars: {
+        annotations: {
+          object_id: ANN_SHA,
+          filename: "annotations.json",
+          mime_type: "application/json",
+        },
+      },
       view_state: { page: 3, zoom: 1.5, rotation: 90 },
     }),
   );
@@ -538,7 +544,7 @@ test("pdf plugin lazy asset fetch waits for progress/ready and supports cancel",
           return {
             node_id: "doc-pdf",
             state: "ready",
-            asset_ready: true,
+            object_ready: true,
             bytes_downloaded: 100,
             total_bytes: 100,
           };
@@ -556,7 +562,7 @@ test("pdf plugin lazy asset fetch waits for progress/ready and supports cancel",
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const instance = await plugin.mount(container as unknown as HTMLElement, host);
-  const loadPromise = instance.load(basePayload({ asset_ready: false }));
+  const loadPromise = instance.load(basePayload({ object_ready: false }));
   await wait(2);
   assert.equal(fake.loadedUrls.length, 0, "must not load PDF before Lazy Asset Fetch is ready");
   assert.ok(container.querySelector("[data-testid='pdf-lazy-fetch']"));
@@ -586,7 +592,7 @@ test("pdf plugin lazy asset fetch waits for progress/ready and supports cancel",
   const container2 = win.document.createElement("div");
   win.document.body.appendChild(container2);
   const instance2 = await plugin2.mount(container2 as unknown as HTMLElement, cancelHost.host);
-  const load2 = instance2.load(basePayload({ asset_ready: false }));
+  const load2 = instance2.load(basePayload({ object_ready: false }));
   await wait(3);
   const cancelBtn = container2.querySelector("[data-testid='pdf-lazy-cancel']") as HTMLElement | null;
   assert.ok(cancelBtn, "expected lazy fetch cancel button");
@@ -679,7 +685,7 @@ test("pdf plugin routes host shortcuts via onHostShortcut and renders per-item c
       doc_type: "file",
       file: {
         annotations_only: true,
-        blob_conflict: false,
+        payload_conflict: false,
         annotations_merge: {
           local_count: 2,
           remote_count: 1,
@@ -840,8 +846,8 @@ test("pdf plugin supports inline title editing and external updateTitle sync", a
     filename: "paper.pdf",
     doc_type: "file",
     mime_type: "application/pdf",
-    blob_asset_id: "a".repeat(64),
-    asset_ready: true,
+    object_id: "a".repeat(64),
+    object_ready: true,
     view_mode: "view",
     scroll_top: 0,
     rev: 1,

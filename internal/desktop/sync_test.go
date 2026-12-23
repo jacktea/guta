@@ -17,7 +17,7 @@ import (
 
 func desktopRemoteDoc(t *testing.T, srv *webtest.Server, id string) *vault.Node {
 	t.Helper()
-	raw, ok := srv.Data("docs/" + id + vault.NodeFileSuffix)
+	raw, ok := srv.Data("nodes/" + id + vault.NodeFileSuffix)
 	if !ok {
 		t.Fatalf("remote doc %s missing", id)
 	}
@@ -31,13 +31,29 @@ func desktopRemoteDoc(t *testing.T, srv *webtest.Server, id string) *vault.Node 
 	return &node
 }
 
+func putDesktopRemoteKDoc(t *testing.T, srv *webtest.Server, node *vault.Node, kdoc map[string]any) {
+	t.Helper()
+	body, err := vault.CanonicalJSON(kdoc)
+	if err != nil {
+		t.Fatalf("CanonicalJSON(kdoc): %v", err)
+	}
+	sha := vault.SumSHA256Hex(body)
+	srv.SetFile("objects/"+sha[:2]+"/"+sha+".json", body)
+	node.Payload = &vault.ObjectRef{
+		ObjectID:      sha,
+		Filename:      vault.KDocPayloadFilename,
+		MimeType:      vault.KDocMimeType,
+		ByteSize:      int64(len(body)),
+		SchemaVersion: vault.KDocPayloadSchemaVersion,
+	}
+	node.ContentHash = vault.ObjectContentHash(sha)
+}
+
 func putDesktopRemoteDoc(t *testing.T, srv *webtest.Server, node *vault.Node) {
 	t.Helper()
-	h, err := vault.ContentHash(node.Kdoc)
-	if err != nil {
-		t.Fatalf("ContentHash: %v", err)
+	if node.Payload != nil && node.Payload.ObjectID != "" {
+		node.ContentHash = vault.ObjectContentHash(node.Payload.ObjectID)
 	}
-	node.ContentHash = h
 	if node.Tags == nil {
 		node.Tags = []string{}
 	}
@@ -45,24 +61,24 @@ func putDesktopRemoteDoc(t *testing.T, srv *webtest.Server, node *vault.Node) {
 	if err != nil {
 		t.Fatalf("CanonicalEnvelopeJSON: %v", err)
 	}
-	srv.SetFile("docs/"+node.ID+vault.NodeFileSuffix, raw)
+	srv.SetFile("nodes/"+node.ID+vault.NodeFileSuffix, raw)
 }
 
-func kdocText(node *vault.Node) string {
-	if node == nil || node.Kdoc == nil {
-		return ""
+func desktopRemoteKDoc(t *testing.T, srv *webtest.Server, node *vault.Node) map[string]any {
+	t.Helper()
+	if node == nil || node.Payload == nil || node.Payload.ObjectID == "" {
+		return nil
 	}
-	paras, _ := node.Kdoc["content"].([]any)
-	if len(paras) == 0 {
-		return ""
+	sha := node.Payload.ObjectID
+	raw, ok := srv.Data("objects/" + sha[:2] + "/" + sha + ".json")
+	if !ok {
+		t.Fatalf("remote kdoc object %s missing", sha)
 	}
-	para, _ := paras[0].(map[string]any)
-	content, _ := para["content"].([]any)
-	if len(content) == 0 {
-		return ""
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse remote kdoc: %v", err)
 	}
-	text, _ := content[0].(map[string]any)["text"].(string)
-	return text
+	return doc
 }
 
 func setupDesktopSync(t *testing.T) (context.Context, *desktop.ShellState, *fakeEditorRuntime, *webtest.Server, vault.Node) {
@@ -105,7 +121,7 @@ func TestDesktopSyncDirtyBufferInterceptionRoutesToConflict(t *testing.T) {
 
 	// Remote changes while the WebView holds uncommitted user input.
 	remote := desktopRemoteDoc(t, srv, doc.ID)
-	remote.Kdoc = testDocMap("remote content that must not win")
+	putDesktopRemoteKDoc(t, srv, remote, testDocMap("remote content that must not win"))
 	remote.Rev++
 	putDesktopRemoteDoc(t, srv, remote)
 
@@ -125,7 +141,7 @@ func TestDesktopSyncDirtyBufferInterceptionRoutesToConflict(t *testing.T) {
 	}
 	// Uncommitted input was flushed to local storage and preserved; the live
 	// editor view was never replaced by remote content.
-	if buf := rt.buffer(); buf.DocID != doc.ID || kdocText(&vault.Node{Kdoc: buf.Kdoc}) != "user typing draft" {
+	if buf := rt.buffer(); buf.DocID != doc.ID || kdocTextFromMap(buf.Kdoc) != "user typing draft" {
 		t.Fatalf("dirty guard replaced editor buffer with remote content: %+v", buf)
 	}
 	if active := rt.activeDocument(); active.DocID != doc.ID || active.Replace != nil {
@@ -135,7 +151,7 @@ func TestDesktopSyncDirtyBufferInterceptionRoutesToConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode after dirty sync: %v", err)
 	}
-	if got := kdocText(local); got != "user typing draft" {
+	if got := kdocTextFromMap(readDesktopNodeKDoc(t, state.App().ActiveVault(), local)); got != "user typing draft" {
 		t.Fatalf("local content = %q, want flushed draft", got)
 	}
 	if local.Rev <= baselineNode.Rev {
@@ -143,7 +159,7 @@ func TestDesktopSyncDirtyBufferInterceptionRoutesToConflict(t *testing.T) {
 	}
 	// Remote still has remote content (never overwritten by local draft).
 	rn := desktopRemoteDoc(t, srv, doc.ID)
-	if got := kdocText(rn); got != "remote content that must not win" {
+	if got := kdocTextFromMap(desktopRemoteKDoc(t, srv, rn)); got != "remote content that must not win" {
 		t.Fatalf("remote content = %q", got)
 	}
 	conflicts, err := state.ListConflicts(ctx)
@@ -154,8 +170,19 @@ func TestDesktopSyncDirtyBufferInterceptionRoutesToConflict(t *testing.T) {
 		t.Fatalf("conflict = %+v", conflicts[0])
 	}
 	staged, err := state.App().LoadConflictRemoteNode(ctx, conflicts[0])
-	if err != nil || kdocText(staged) != "remote content that must not win" {
-		t.Fatalf("staged remote node = %+v err=%v", staged, err)
+	if err != nil || staged.Payload == nil || staged.Payload.ObjectID != rn.Payload.ObjectID {
+		t.Fatalf("staged remote node = %+v err=%v, want payload object %s", staged, err, rn.Payload.ObjectID)
+	}
+	// Opening conflict merge fetches the staged remote KDoc object so both sides render.
+	panel, err := state.OpenConflictMerge(ctx, conflicts[0].ID)
+	if err != nil {
+		t.Fatalf("OpenConflictMerge: %v", err)
+	}
+	if !panel.ContentConflict {
+		t.Fatalf("conflict panel = %+v", panel)
+	}
+	if got := kdocTextFromMap(readDesktopNodeKDoc(t, state.App().ActiveVault(), staged)); got != "remote content that must not win" {
+		t.Fatalf("staged remote kdoc after OpenConflictMerge = %q", got)
 	}
 	if state.SyncConflictCount.Peek() != 1 {
 		t.Fatalf("SyncConflictCount = %d, want 1", state.SyncConflictCount.Peek())
@@ -166,11 +193,11 @@ func TestDesktopSyncCleanRemoteUpdateHotRefreshesWithReplaceOptions(t *testing.T
 	ctx, state, rt, srv, doc := setupDesktopSync(t)
 	// Ensure the fake buffer is clean at the current local revision.
 	node, _ := state.App().GetNode(ctx, doc.ID)
-	rt.setBuffer(desktop.EditorBuffer{DocID: doc.ID, Dirty: false, EditSeq: 0, Rev: node.Rev, Kdoc: node.Kdoc})
+	rt.setBuffer(desktop.EditorBuffer{DocID: doc.ID, Dirty: false, EditSeq: 0, Rev: node.Rev, Kdoc: readDesktopNodeKDoc(t, state.App().ActiveVault(), node)})
 
 	remote := desktopRemoteDoc(t, srv, doc.ID)
 	remote.Title = "Remote Title"
-	remote.Kdoc = testDocMap("remote hot refreshed content")
+	putDesktopRemoteKDoc(t, srv, remote, testDocMap("remote hot refreshed content"))
 	remote.Rev = 4
 	putDesktopRemoteDoc(t, srv, remote)
 
@@ -182,7 +209,7 @@ func TestDesktopSyncCleanRemoteUpdateHotRefreshesWithReplaceOptions(t *testing.T
 		t.Fatalf("clean sync result = %+v", res)
 	}
 	applied := rt.activeDocument()
-	if applied.DocID != doc.ID || kdocText(&vault.Node{Kdoc: applied.Kdoc}) != "remote hot refreshed content" {
+	if applied.DocID != doc.ID || kdocTextFromMap(applied.Kdoc) != "remote hot refreshed content" {
 		t.Fatalf("hot refresh applied doc = %+v", applied)
 	}
 	if applied.Replace == nil {
@@ -226,7 +253,7 @@ func TestDesktopSyncCleanRemoteUpdateHotRefreshesWithReplaceOptions(t *testing.T
 
 	// Focus pull path also refreshes remote changes on open clean document.
 	remote2 := desktopRemoteDoc(t, srv, doc.ID)
-	remote2.Kdoc = testDocMap("focus refreshed")
+	putDesktopRemoteKDoc(t, srv, remote2, testDocMap("focus refreshed"))
 	remote2.Rev = 5
 	putDesktopRemoteDoc(t, srv, remote2)
 	res, err = state.OnWindowFocus(ctx)
@@ -237,7 +264,7 @@ func TestDesktopSyncCleanRemoteUpdateHotRefreshesWithReplaceOptions(t *testing.T
 		t.Fatalf("OnWindowFocus result = %+v", res)
 	}
 	applied = rt.activeDocument()
-	if kdocText(&vault.Node{Kdoc: applied.Kdoc}) != "focus refreshed" {
+	if kdocTextFromMap(applied.Kdoc) != "focus refreshed" {
 		t.Fatalf("focus hot refresh content = %+v", applied)
 	}
 }
@@ -281,7 +308,7 @@ func TestDesktopHostBridgeSyncAPIsAndUIState(t *testing.T) {
 	if !status.Configured || status.Pushed != 1 || status.LastSyncAt == nil {
 		t.Fatalf("sync status after push = %+v", status)
 	}
-	if !srv.Exists("docs/" + doc.ID + vault.NodeFileSuffix) {
+	if !srv.Exists("nodes/" + doc.ID + vault.NodeFileSuffix) {
 		t.Fatalf("bridge sync did not push doc")
 	}
 	if state.SyncStatusText.Peek() == "" || state.SyncStatusText.Peek() == "Sync: not configured" {
@@ -293,7 +320,7 @@ func TestDesktopHostBridgeSyncAPIsAndUIState(t *testing.T) {
 	// Mismatch via bridge returns clear error and blocks sync.
 	otherSrv := webtest.New()
 	t.Cleanup(otherSrv.Close)
-	otherMeta := vault.Meta{VaultID: "01OTHERVAULTID00000000000", SchemaVersion: 1, KDocSchemaVersion: 1}
+	otherMeta := vault.Meta{VaultID: "01OTHERVAULTID00000000000", SchemaVersion: vault.CurrentSchemaVersion}
 	rawOther, _ := vault.CanonicalJSON(otherMeta)
 	otherSrv.SetFile("vault.json", rawOther)
 	if _, err := bridge.ConfigureWebDAV(ctx, desktop.WebDAVConfigRequest{RemoteURL: otherSrv.URL(), Username: "u", Password: "p"}); !errors.Is(err, websync.ErrVaultIDMismatch) {
@@ -307,7 +334,7 @@ func TestDesktopHostBridgeSyncAPIsAndUIState(t *testing.T) {
 func TestDesktopSyncRemoteDeletionClosesCleanOpenTab(t *testing.T) {
 	ctx, state, rt, srv, doc := setupDesktopSync(t)
 	// Clean open tab; remote doc physically deleted.
-	srv.DeleteFile("docs/" + doc.ID + vault.NodeFileSuffix)
+	srv.DeleteFile("nodes/" + doc.ID + vault.NodeFileSuffix)
 	res, err := state.SyncNow(ctx)
 	if err != nil {
 		t.Fatalf("SyncNow remote delete: %v", err)

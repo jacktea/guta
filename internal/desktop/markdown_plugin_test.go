@@ -20,20 +20,14 @@ func putDesktopRemoteNodeAny(t *testing.T, srv *webtest.Server, node *vault.Node
 	if node.Tags == nil {
 		node.Tags = []string{}
 	}
-	if node.Kdoc != nil {
-		h, err := vault.ContentHash(node.Kdoc)
-		if err != nil {
-			t.Fatalf("ContentHash: %v", err)
-		}
-		node.ContentHash = h
-	} else if node.Blob != nil {
-		node.ContentHash = vault.BlobContentHash(node.Blob.AssetID)
+	if node.Payload != nil && node.Payload.ObjectID != "" {
+		node.ContentHash = vault.ObjectContentHash(node.Payload.ObjectID)
 	}
 	raw, err := vault.CanonicalEnvelopeJSON(node)
 	if err != nil {
 		t.Fatalf("CanonicalEnvelopeJSON: %v", err)
 	}
-	srv.SetFile("docs/"+node.ID+vault.NodeFileSuffix, raw)
+	srv.SetFile("nodes/"+node.ID+vault.NodeFileSuffix, raw)
 }
 
 func storeRemoteMarkdownBlob(t *testing.T, srv *webtest.Server, filename string, data []byte) (string, int64) {
@@ -43,7 +37,7 @@ func storeRemoteMarkdownBlob(t *testing.T, srv *webtest.Server, filename string,
 	if idx := strings.LastIndex(filename, "."); idx > 0 && idx < len(filename)-1 {
 		ext = strings.ToLower(filename[idx+1:])
 	}
-	srv.SetFile("assets/"+sha[:2]+"/"+sha+"."+ext, data)
+	srv.SetFile("objects/"+sha[:2]+"/"+sha+"."+ext, data)
 	return sha, int64(len(data))
 }
 
@@ -84,8 +78,8 @@ func TestDesktopMarkdownConflictMergeUsesTextDiffAndPersistsMergedAsset(t *testi
 	remoteText := "---\ntitle: Notes\n---\n\n# Notes\n\nremote line\n"
 	remoteSHA, remoteSize := storeRemoteMarkdownBlob(t, srv, "notes.md", []byte(remoteText))
 	remote := desktopRemoteDoc(t, srv, node.ID)
-	remote.Blob = &vault.NodeBlob{
-		AssetID: remoteSHA, Filename: "notes.md", MimeType: "text/markdown", ByteSize: remoteSize,
+	remote.Payload = &vault.ObjectRef{
+		ObjectID: remoteSHA, Filename: "notes.md", MimeType: "text/markdown", ByteSize: remoteSize,
 	}
 	remote.Rev++
 	putDesktopRemoteNodeAny(t, srv, remote)
@@ -128,7 +122,7 @@ func TestDesktopMarkdownConflictMergeUsesTextDiffAndPersistsMergedAsset(t *testi
 		t.Fatalf("ConfirmConflictMerge should reject missing merged markdown text")
 	}
 	after, _ := state.App().GetNode(ctx, node.ID)
-	if after.Rev != before.Rev || after.Blob.AssetID != before.Blob.AssetID {
+	if after.Rev != before.Rev || after.Payload.ObjectID != before.Payload.ObjectID {
 		t.Fatalf("missing merged text mutated node: before=%+v after=%+v", before, after)
 	}
 	if cs, _ := state.ListConflicts(ctx); len(cs) != 1 {
@@ -145,15 +139,15 @@ func TestDesktopMarkdownConflictMergeUsesTextDiffAndPersistsMergedAsset(t *testi
 	if err != nil {
 		t.Fatalf("ConfirmConflictMerge markdown: %v", err)
 	}
-	if resolved.Rev != before.Rev+1 || resolved.Blob == nil ||
-		resolved.Blob.AssetID == before.Blob.AssetID || resolved.Blob.AssetID == remoteSHA {
+	if resolved.Rev != before.Rev+1 || resolved.Payload == nil ||
+		resolved.Payload.ObjectID == before.Payload.ObjectID || resolved.Payload.ObjectID == remoteSHA {
 		t.Fatalf("resolved markdown node = %+v", resolved)
 	}
-	_, stored, err := state.App().ActiveVault().ReadAssetBytes(ctx, resolved.Blob.AssetID)
+	_, stored, err := state.App().ActiveVault().ReadObjectBytes(ctx, resolved.Payload.ObjectID)
 	if err != nil || string(stored) != mergedText {
-		t.Fatalf("merged markdown asset = %q err=%v, want %q", stored, err, mergedText)
+		t.Fatalf("merged markdown object = %q err=%v, want %q", stored, err, mergedText)
 	}
-	if resolved.ContentHash != vault.BlobContentHash(resolved.Blob.AssetID) {
+	if resolved.ContentHash != vault.ObjectContentHash(resolved.Payload.ObjectID) {
 		t.Fatalf("resolved content_hash = %q", resolved.ContentHash)
 	}
 	if cs, _ := state.ListConflicts(ctx); len(cs) != 0 {
@@ -163,8 +157,8 @@ func TestDesktopMarkdownConflictMergeUsesTextDiffAndPersistsMergedAsset(t *testi
 	if restored.ViewMode == desktop.TabViewConflict || restored.ConflictMerge != nil {
 		t.Fatalf("runtime not restored after markdown merge: %+v", restored)
 	}
-	if got, _ := restored.Payload["markdown_text"].(string); got != mergedText {
-		t.Fatalf("restored markdown payload = %#v", restored.Payload)
+	if restored.MarkdownText != mergedText {
+		t.Fatalf("restored markdown text = %q", restored.MarkdownText)
 	}
 	if err := state.App().WaitIndexing(ctx); err != nil {
 		t.Fatalf("WaitIndexing: %v", err)
@@ -186,7 +180,7 @@ func TestDesktopMarkdownConflictMergeUsesTextDiffAndPersistsMergedAsset(t *testi
 		t.Fatalf("post-merge SyncNow = %+v err=%v", res2, err)
 	}
 	remoteAfter := desktopRemoteDoc(t, srv, node.ID)
-	if remoteAfter.Blob == nil || remoteAfter.Blob.AssetID != resolved.Blob.AssetID {
+	if remoteAfter.Payload == nil || remoteAfter.Payload.ObjectID != resolved.Payload.ObjectID {
 		t.Fatalf("remote merged markdown = %+v", remoteAfter)
 	}
 }
@@ -269,7 +263,7 @@ func TestDesktopMarkdownProposalDiffStaleAndMergeEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfirmProposalMerge markdown text: %v", err)
 	}
-	if mergedNode.Rev != 3 || mergedNode.Blob == nil || mergedNode.Blob.AssetID == cur.Blob.AssetID {
+	if mergedNode.Rev != 3 || mergedNode.Payload == nil || mergedNode.Payload.ObjectID == cur.Payload.ObjectID {
 		t.Fatalf("merged markdown node = %+v", mergedNode)
 	}
 	_, raw, _, err := f.state.App().ReadMarkdownDocument(f.ctx, node.ID)
@@ -311,8 +305,8 @@ func TestDesktopMarkdownProposalDiffStaleAndMergeEndToEnd(t *testing.T) {
 		!hot.Replace.AddToHistory || hot.Replace.EmitUpdate {
 		t.Fatalf("fresh markdown hot update = %+v", hot)
 	}
-	if got, _ := hot.Payload["markdown_text"].(string); got != freshText {
-		t.Fatalf("fresh markdown hot payload = %#v", hot.Payload)
+	if hot.MarkdownText != freshText {
+		t.Fatalf("fresh markdown hot text = %q", hot.MarkdownText)
 	}
 }
 
@@ -330,9 +324,9 @@ func TestDesktopMarkdownSaveByteFaithfulReferencesAndAnchor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMarkdownDocument(target): %v", err)
 	}
-	imgRec, err := v.StoreAsset(ctx, "pic.png", "image/png", []byte("\x89PNG\r\n\x1a\nfake"))
+	imgRec, err := v.StoreObject(ctx, "pic.png", "image/png", []byte("\x89PNG\r\n\x1a\nfake"))
 	if err != nil {
-		t.Fatalf("StoreAsset: %v", err)
+		t.Fatalf("StoreObject: %v", err)
 	}
 	source, err := state.App().CreateMarkdownDocument(ctx, nil, "Source", "source.md", []byte("# One\n\n[kdoc](kdoc://doc/"+target.ID+"#sec_2)\n"), nil)
 	if err != nil {
@@ -360,14 +354,14 @@ func TestDesktopMarkdownSaveByteFaithfulReferencesAndAnchor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNode: %v", err)
 	}
-	_, stored, err := v.ReadAssetBytes(ctx, node.Blob.AssetID)
+	_, stored, err := v.ReadObjectBytes(ctx, node.Payload.ObjectID)
 	if err != nil || string(stored) != body {
 		t.Fatalf("byte-faithful markdown save mismatch: %q err=%v", stored, err)
 	}
-	refs := node.ReferencedAssetIDs()
-	wantRefs := map[string]bool{node.Blob.AssetID: true, imgRec.SHA256: true}
+	refs := node.ReferencedObjectIDs()
+	wantRefs := map[string]bool{node.Payload.ObjectID: true, imgRec.SHA256: true}
 	if len(refs) != len(wantRefs) || !wantRefs[refs[0]] || !wantRefs[refs[1]] {
-		t.Fatalf("markdown ReferencedAssetIDs = %v, want %v", refs, wantRefs)
+		t.Fatalf("markdown ReferencedObjectIDs = %v, want %v", refs, wantRefs)
 	}
 	if err := state.App().WaitIndexing(ctx); err != nil {
 		t.Fatalf("WaitIndexing: %v", err)
@@ -401,8 +395,8 @@ func TestDesktopMarkdownSaveByteFaithfulReferencesAndAnchor(t *testing.T) {
 	if applied.DocType != "markdown" || applied.Anchor != "sec_2" {
 		t.Fatalf("markdown anchor payload = %+v", applied)
 	}
-	if got, _ := applied.Payload["markdown_text"].(string); got != body {
-		t.Fatalf("markdown payload text = %q", got)
+	if applied.MarkdownText != body {
+		t.Fatalf("markdown payload text = %q", applied.MarkdownText)
 	}
 	if len(anchorRT.anchors) != 1 || anchorRT.anchors[0] != "sec_2" {
 		t.Fatalf("scroll anchors = %v, want [sec_2]", anchorRT.anchors)
@@ -461,7 +455,7 @@ func TestDesktopMarkdownFlushOnBlurTabSwitchAndClose(t *testing.T) {
 		t.Fatalf("tab switch did not flush markdown: %q", got)
 	}
 	node, _ := state.App().GetNode(ctx, md.ID)
-	if node.Rev != 3 || node.Blob == nil {
+	if node.Rev != 3 || node.Payload == nil {
 		t.Fatalf("markdown node after tab switch = %+v", node)
 	}
 
@@ -476,7 +470,7 @@ func TestDesktopMarkdownFlushOnBlurTabSwitchAndClose(t *testing.T) {
 	if got := readMD(); got != "v4" {
 		t.Fatalf("tab close did not flush markdown: %q", got)
 	}
-	if _, _, err := v.ReadAssetBytes(ctx, md.Blob.AssetID); err == nil {
+	if _, _, err := v.ReadObjectBytes(ctx, md.Payload.ObjectID); err == nil {
 		// Old asset may still exist until GC, but the node must point at new text.
 		_ = err
 	}

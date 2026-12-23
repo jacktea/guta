@@ -275,7 +275,8 @@ func TestDesktopMCPApplyActiveDocHotUpdateUndoOptionsAndStale(t *testing.T) {
 		t.Fatalf("apply result = %v", applied)
 	}
 	node, err := f.state.App().GetNode(f.ctx, doc.ID)
-	if err != nil || node.Rev != 2 || kdocText(&vault.Node{Kdoc: node.Kdoc}) != "AI updated" {
+	nodeKdoc := readDesktopNodeKDoc(t, f.state.App().ActiveVault(), node)
+	if err != nil || node.Rev != 2 || kdocTextFromMap(nodeKdoc) != "AI updated" {
 		t.Fatalf("persisted node = %+v err=%v", node, err)
 	}
 	last := f.base.activeDocument()
@@ -285,7 +286,7 @@ func TestDesktopMCPApplyActiveDocHotUpdateUndoOptionsAndStale(t *testing.T) {
 	if !last.Replace.PreserveSelection || !last.Replace.AddToHistory || last.Replace.EmitUpdate {
 		t.Fatalf("replace options = %+v, want preserveSelection=true addToHistory=true emitUpdate=false", last.Replace)
 	}
-	if got := kdocText(&vault.Node{Kdoc: last.Kdoc}); got != "AI updated" {
+	if got := kdocTextFromMap(last.Kdoc); got != "AI updated" {
 		t.Fatalf("editor hot-updated kdoc text = %q", got)
 	}
 	rawReplace, _ := json.Marshal(last.Replace)
@@ -314,8 +315,8 @@ func TestDesktopMCPApplyActiveDocHotUpdateUndoOptionsAndStale(t *testing.T) {
 		t.Fatalf("stale apply updated editor: before=%+v after=%+v", activeBeforeStale, activeAfterStale)
 	}
 	after, _ := f.state.App().GetNode(f.ctx, doc.ID)
-	if kdocText(&vault.Node{Kdoc: after.Kdoc}) != "AI updated" {
-		t.Fatalf("stale apply modified doc: %q", kdocText(&vault.Node{Kdoc: after.Kdoc}))
+	if got := kdocTextFromMap(readDesktopNodeKDoc(t, f.state.App().ActiveVault(), after)); got != "AI updated" {
+		t.Fatalf("stale apply modified doc: %q", got)
 	}
 }
 
@@ -356,7 +357,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	}
 	payload := applied.ProposalMerge
 	if payload.ProposalID != propID || payload.Stale || payload.Local == nil ||
-		kdocText(&vault.Node{Kdoc: payload.Local.Kdoc}) != "base" ||
+		kdocTextFromMap(payload.LocalKdoc) != "base" ||
 		kdocTextFromMap(payload.TargetKdoc) != "proposal target" {
 		t.Fatalf("proposal merge payload = %+v", payload)
 	}
@@ -374,10 +375,11 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfirmProposalMerge fresh: %v", err)
 	}
-	if mergedNode == nil || mergedNode.Rev != 2 || kdocText(&vault.Node{Kdoc: mergedNode.Kdoc}) != "merged accepted" {
+	mergedKdoc := readDesktopNodeKDoc(t, f.state.App().ActiveVault(), mergedNode)
+	if mergedNode == nil || mergedNode.Rev != 2 || kdocTextFromMap(mergedKdoc) != "merged accepted" {
 		t.Fatalf("merged node = %+v", mergedNode)
 	}
-	if mergedNode.ContentHash != mustContentHash(t, mergedNode.Kdoc) {
+	if mergedNode.ContentHash != mustContentHash(t, mergedKdoc) {
 		t.Fatalf("merged content_hash mismatch")
 	}
 	if f.state.ProposalDiffOpen.Peek() || f.state.ProposalMergePanel.Peek() != nil {
@@ -409,7 +411,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	if err != nil || rejected.Status != "rejected" {
 		t.Fatalf("bridge.RejectProposal = %+v err=%v", rejected, err)
 	}
-	if n, _ := f.state.App().GetNode(f.ctx, doc.ID); kdocText(&vault.Node{Kdoc: n.Kdoc}) != "merged accepted" || n.Rev != 2 {
+	if n, _ := f.state.App().GetNode(f.ctx, doc.ID); kdocTextFromMap(readDesktopNodeKDoc(t, f.state.App().ActiveVault(), n)) != "merged accepted" || n.Rev != 2 {
 		t.Fatalf("reject modified doc: %+v", n)
 	}
 
@@ -433,7 +435,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 		t.Fatalf("stale resolve result = %v", staleRes)
 	}
 	cur, _ := f.state.App().GetNode(f.ctx, doc.ID)
-	if cur.Rev != 3 || kdocText(&vault.Node{Kdoc: cur.Kdoc}) != "local latest" {
+	if cur.Rev != 3 || kdocTextFromMap(readDesktopNodeKDoc(t, f.state.App().ActiveVault(), cur)) != "local latest" {
 		t.Fatalf("stale accept overwrote local document: %+v", cur)
 	}
 	staleApplied := f.base.activeDocument()
@@ -442,7 +444,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	}
 	sp := staleApplied.ProposalMerge
 	if !sp.Stale || sp.BaseRev != 2 || sp.CurrentRev != 3 ||
-		kdocText(&vault.Node{Kdoc: sp.Local.Kdoc}) != "local latest" ||
+		kdocTextFromMap(sp.LocalKdoc) != "local latest" ||
 		kdocTextFromMap(sp.TargetKdoc) != "stale target" {
 		t.Fatalf("stale proposal payload = %+v", sp)
 	}
@@ -466,7 +468,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 		t.Fatalf("invalid merged KDoc should be rejected")
 	}
 	afterInvalid, _ := f.state.App().GetNode(f.ctx, doc.ID)
-	if afterInvalid.Rev != 3 || kdocText(&vault.Node{Kdoc: afterInvalid.Kdoc}) != "local latest" {
+	if afterInvalid.Rev != 3 || kdocTextFromMap(readDesktopNodeKDoc(t, f.state.App().ActiveVault(), afterInvalid)) != "local latest" {
 		t.Fatalf("invalid merge modified doc: %+v", afterInvalid)
 	}
 	if props, _ := f.state.App().ListProposals(f.ctx); len(props) != 1 {
@@ -483,7 +485,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfirmProposalMerge stale: %v", err)
 	}
-	if manualNode.Rev != 4 || kdocText(&vault.Node{Kdoc: manualNode.Kdoc}) != "manual merged" {
+	if manualNode.Rev != 4 || kdocTextFromMap(readDesktopNodeKDoc(t, f.state.App().ActiveVault(), manualNode)) != "manual merged" {
 		t.Fatalf("manual merged node = %+v", manualNode)
 	}
 	if f.state.ProposalCount.Peek() != 0 || f.state.ProposalDiffOpen.Peek() {
@@ -505,7 +507,7 @@ func TestDesktopProposalQueueDiffFreshStaleAndMergeConfirmation(t *testing.T) {
 	}
 	lastAccepted := f.base.activeDocument()
 	if lastAccepted.Replace == nil || !lastAccepted.Replace.AddToHistory || lastAccepted.Replace.EmitUpdate ||
-		kdocText(&vault.Node{Kdoc: lastAccepted.Kdoc}) != "native accepted" {
+		kdocTextFromMap(lastAccepted.Kdoc) != "native accepted" {
 		t.Fatalf("native accepted editor update = %+v", lastAccepted)
 	}
 }

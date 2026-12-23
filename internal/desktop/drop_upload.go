@@ -73,13 +73,13 @@ func resolveDroppedFileInfo(rawFilename, declaredMediaType string) (droppedFileI
 // using streaming asset storage for markdown and generic file nodes.
 func (st *ShellState) createDroppedNodeFromReader(ctx context.Context, v *vault.Vault, info droppedFileInfo, r io.Reader) (string, error) {
 	if info.docType == vault.DocTypeDrawing {
-		maxBytes := v.MaxAssetBytes()
+		maxBytes := v.MaxObjectBytes()
 		data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 		if err != nil {
 			return "", err
 		}
 		if int64(len(data)) > maxBytes {
-			return "", fmt.Errorf("%w: size exceeds %d bytes", vault.ErrInvalidAsset, maxBytes)
+			return "", fmt.Errorf("%w: size exceeds %d bytes", vault.ErrInvalidObject, maxBytes)
 		}
 		node, err := v.CreateDrawingNode(ctx, vault.CreateDrawingNodeInput{
 			Title:      info.title,
@@ -91,7 +91,7 @@ func (st *ShellState) createDroppedNodeFromReader(ctx context.Context, v *vault.
 		}
 		return node.ID, nil
 	}
-	rec, err := v.StoreBlobAssetFromReader(ctx, info.name, info.mimeType, r)
+	rec, err := v.StoreBlobObjectFromReader(ctx, info.name, info.mimeType, r)
 	if err != nil {
 		return "", err
 	}
@@ -99,8 +99,8 @@ func (st *ShellState) createDroppedNodeFromReader(ctx context.Context, v *vault.
 		Kind:    vault.NodeKindDocument,
 		DocType: info.docType,
 		Title:   info.title,
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: info.name,
 			MimeType: rec.MediaType,
 			ByteSize: rec.ByteSize,
@@ -238,7 +238,7 @@ func (b *HostBridge) AppendDroppedFileChunk(_ context.Context, req AppendDropped
 	}
 	encoded := strings.TrimSpace(req.DataBase64)
 	if encoded == "" {
-		return DroppedFileUploadStatus{}, fmt.Errorf("%w: missing chunk data", vault.ErrInvalidAsset)
+		return DroppedFileUploadStatus{}, fmt.Errorf("%w: missing chunk data", vault.ErrInvalidObject)
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
@@ -246,7 +246,7 @@ func (b *HostBridge) AppendDroppedFileChunk(_ context.Context, req AppendDropped
 		ph.mu.Lock()
 		removeDroppedUploadLocked(ph, uploadID)
 		ph.mu.Unlock()
-		return DroppedFileUploadStatus{}, fmt.Errorf("%w: invalid base64", vault.ErrInvalidAsset)
+		return DroppedFileUploadStatus{}, fmt.Errorf("%w: invalid base64", vault.ErrInvalidObject)
 	}
 	if len(data) == 0 {
 		return DroppedFileUploadStatus{UploadID: uploadID}, nil
@@ -256,7 +256,7 @@ func (b *HostBridge) AppendDroppedFileChunk(_ context.Context, req AppendDropped
 		ph.mu.Lock()
 		removeDroppedUploadLocked(ph, uploadID)
 		ph.mu.Unlock()
-		return DroppedFileUploadStatus{}, fmt.Errorf("%w: chunk exceeds %d bytes", vault.ErrInvalidAsset, MaxDroppedUploadChunkBytes)
+		return DroppedFileUploadStatus{}, fmt.Errorf("%w: chunk exceeds %d bytes", vault.ErrInvalidObject, MaxDroppedUploadChunkBytes)
 	}
 	v := b.state.app.ActiveVault()
 	ph := b.state.pluginHostState()
@@ -266,9 +266,9 @@ func (b *HostBridge) AppendDroppedFileChunk(_ context.Context, req AppendDropped
 	if upload == nil || upload.file == nil {
 		return DroppedFileUploadStatus{}, errors.New("desktop: dropped file upload not found")
 	}
-	if v != nil && upload.size+int64(len(data)) > v.MaxAssetBytes() {
+	if v != nil && upload.size+int64(len(data)) > v.MaxObjectBytes() {
 		removeDroppedUploadLocked(ph, uploadID)
-		return DroppedFileUploadStatus{}, fmt.Errorf("%w: size exceeds %d bytes", vault.ErrInvalidAsset, v.MaxAssetBytes())
+		return DroppedFileUploadStatus{}, fmt.Errorf("%w: size exceeds %d bytes", vault.ErrInvalidObject, v.MaxObjectBytes())
 	}
 	n, werr := upload.file.Write(data)
 	if werr != nil {

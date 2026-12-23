@@ -82,7 +82,7 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 	remote := desktopRemoteDoc(t, srv, doc.ID)
 	remote.Title = "Remote Title"
 	remote.Tags = []string{"remote"}
-	remote.Kdoc = testDocMap("remote version")
+	putDesktopRemoteKDoc(t, srv, remote, testDocMap("remote version"))
 	remote.Rev++
 	putDesktopRemoteDoc(t, srv, remote)
 
@@ -120,8 +120,8 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 		t.Fatalf("runtime did not switch to conflict diff view: %+v", applied)
 	}
 	if applied.ConflictMerge.ConflictID != conflictID ||
-		kdocText(&vault.Node{Kdoc: applied.ConflictMerge.Local.Kdoc}) != "local version" ||
-		kdocText(&vault.Node{Kdoc: applied.ConflictMerge.Remote.Kdoc}) != "remote version" {
+		kdocTextForTest(applied.ConflictMerge.LocalKdoc, "") != "local version" ||
+		kdocTextForTest(applied.ConflictMerge.RemoteKdoc, "") != "remote version" {
 		t.Fatalf("conflict merge payload = %+v", applied.ConflictMerge)
 	}
 	if !state.ConflictMergeOpen.Peek() || state.ConflictMergePanel.Peek() == nil {
@@ -152,7 +152,7 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 		t.Fatalf("ConfirmConflictMerge should reject invalid merged KDoc")
 	}
 	after, _ := state.App().GetNode(ctx, doc.ID)
-	if after.Rev != before.Rev || kdocText(after) != "local version" || after.Title != before.Title {
+	if after.Rev != before.Rev || kdocTextFromMap(readDesktopNodeKDoc(t, state.App().ActiveVault(), after)) != "local version" || after.Title != before.Title {
 		t.Fatalf("invalid merge modified local node: %+v", after)
 	}
 	if cs, _ := state.ListConflicts(ctx); len(cs) != 1 {
@@ -176,8 +176,8 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 	if node.Rev != before.Rev+1 || node.Title != "Remote Title" || !slices.Equal(node.Tags, []string{"remote"}) {
 		t.Fatalf("resolved node = %+v", node)
 	}
-	if kdocText(node) != "merged version" {
-		t.Fatalf("resolved kdoc = %q", kdocText(node))
+	if got := kdocTextFromMap(readDesktopNodeKDoc(t, state.App().ActiveVault(), node)); got != "merged version" {
+		t.Fatalf("resolved kdoc = %q", got)
 	}
 	wantHash, _ := vault.ContentHash(merged)
 	if node.ContentHash != wantHash {
@@ -198,7 +198,7 @@ func TestDesktopConflictMergeContentDiffFlowAndInvalidRejection(t *testing.T) {
 		t.Fatalf("post-resolve SyncNow = %+v err=%v", res, err)
 	}
 	rn := desktopRemoteDoc(t, srv, doc.ID)
-	if rn.Title != "Remote Title" || kdocText(rn) != "merged version" {
+	if rn.Title != "Remote Title" || kdocTextFromMap(desktopRemoteKDoc(t, srv, rn)) != "merged version" {
 		t.Fatalf("remote not overwritten: %+v", rn)
 	}
 }
@@ -291,7 +291,7 @@ func TestDesktopHostBridgeConflictDetailAndMergeResolution(t *testing.T) {
 		t.Fatalf("local update: %v", err)
 	}
 	remote := desktopRemoteDoc(t, srv, doc.ID)
-	remote.Kdoc = testDocMap("remote")
+	putDesktopRemoteKDoc(t, srv, remote, testDocMap("remote"))
 	remote.Rev++
 	putDesktopRemoteDoc(t, srv, remote)
 	if _, err := state.SyncNow(ctx); err != nil {
@@ -321,7 +321,7 @@ func TestDesktopHostBridgeConflictDetailAndMergeResolution(t *testing.T) {
 	if info.ID != doc.ID || info.Rev != detail.Local.Rev+1 {
 		t.Fatalf("ConfirmConflictMerge info = %+v", info)
 	}
-	if kdocText(&vault.Node{Kdoc: base.activeDocument().Kdoc}) != "bridge merged" {
+	if kdocTextForTest(base.activeDocument().Kdoc, "") != "bridge merged" {
 		t.Fatalf("runtime not refreshed with merged content:")
 	}
 
@@ -373,7 +373,7 @@ func TestDesktopHostBridgeAssetGCTrashPurgeAndSettings(t *testing.T) {
 	srv := desktopWebtestNew(t)
 	state := desktop.NewShellState(nil)
 	root := filepath.Join(t.TempDir(), "vault")
-	if _, err := state.CreateVaultWithOptions(ctx, root, vault.WithAssetGCSafetyWindow(24*time.Hour)); err != nil {
+	if _, err := state.CreateVaultWithOptions(ctx, root, vault.WithObjectGCSafetyWindow(24*time.Hour)); err != nil {
 		t.Fatalf("CreateVault: %v", err)
 	}
 	bridge := desktop.NewHostBridge(state, "sample")
@@ -388,7 +388,7 @@ func TestDesktopHostBridgeAssetGCTrashPurgeAndSettings(t *testing.T) {
 		t.Fatalf("GetAssetGCSafetyDays = %d, want 0", got)
 	}
 	sha, data := storeDesktopPng(t, state.App(), 33)
-	rel := "assets/" + sha[:2] + "/" + sha + ".png"
+	rel := "objects/" + sha[:2] + "/" + sha + ".png"
 	srv.SetFile(rel, data)
 	result, err := bridge.CleanupUnreferencedAssets(ctx)
 	if err != nil || result.Removed != 1 || result.RemovedRemote != 1 || result.RemovedLocal != 1 {
@@ -403,7 +403,7 @@ func TestDesktopHostBridgeAssetGCTrashPurgeAndSettings(t *testing.T) {
 	// Saving settings input updates the vault window.
 	state.AssetGCSafetyDaysInput.Set("5")
 	state.SaveAssetGCSafetyDaysFromUI()
-	if got := state.App().AssetGCSafetyWindow(); got != 5*24*time.Hour {
+	if got := state.App().ObjectGCSafetyWindow(); got != 5*24*time.Hour {
 		t.Fatalf("safety window = %v, want 5 days", got)
 	}
 
@@ -415,7 +415,7 @@ func TestDesktopHostBridgeAssetGCTrashPurgeAndSettings(t *testing.T) {
 	if _, err := bridge.SyncNow(ctx); err != nil {
 		t.Fatalf("SyncNow: %v", err)
 	}
-	remotePath := "docs/" + doc.ID + vault.NodeFileSuffix
+	remotePath := "nodes/" + doc.ID + vault.NodeFileSuffix
 	if !srv.Exists(remotePath) {
 		t.Fatalf("remote doc missing")
 	}
@@ -431,7 +431,7 @@ func TestDesktopHostBridgeAssetGCTrashPurgeAndSettings(t *testing.T) {
 	if srv.Exists(remotePath) {
 		t.Fatalf("remote trash node still exists after bridge EmptyTrash")
 	}
-	if _, err := os.Stat(filepath.Join(root, "docs", doc.ID+vault.NodeFileSuffix)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(root, "nodes", doc.ID+vault.NodeFileSuffix)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("local trash node still exists: %v", err)
 	}
 	_ = json.Marshal

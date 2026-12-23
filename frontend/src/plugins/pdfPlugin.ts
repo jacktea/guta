@@ -225,7 +225,7 @@ export interface PdfPluginOptions {
 
 interface LazyAssetFetchStatus {
   state?: string;
-  asset_ready?: boolean;
+  object_ready?: boolean;
   bytes_downloaded?: number;
   total_bytes?: number;
   progress?: number;
@@ -667,7 +667,7 @@ async function mountPdfPlugin(
         label.textContent = `正在按需下载大 PDF 资产… ${Math.round((downloaded / total) * 100)}%`;
       }
       const state = String(status.state ?? "fetching");
-      if (state === "ready" || status.asset_ready) {
+      if (state === "ready" || status.object_ready) {
         label.textContent = "PDF 资产已就绪";
         progress.value = 100;
         return "ready";
@@ -706,7 +706,7 @@ async function mountPdfPlugin(
             retryBtn.addEventListener("click", () => {
               box.remove();
               const latest = currentPayload ?? payload;
-              void instance.load({ ...latest, asset_ready: true });
+              void instance.load({ ...latest, object_ready: true });
             });
             box.appendChild(retryBtn);
           }
@@ -942,7 +942,7 @@ async function mountPdfPlugin(
       applyTheme();
       setupThemeWatcher();
       let loadPayload = payload;
-      if (payload.asset_ready === false) {
+      if (payload.object_ready === false) {
         updateStatus("PDF 资产尚未下载");
         const ready = await showLazyAssetFetch(payload, token);
         if (!ready || token !== loadToken) {
@@ -951,18 +951,20 @@ async function mountPdfPlugin(
           }
           return;
         }
-        loadPayload = { ...payload, asset_ready: true };
+        loadPayload = { ...payload, object_ready: true };
       }
       if (!viewer) throw new Error("PDF viewer unavailable");
+      const objectId = loadPayload.object_id ?? loadPayload.payload?.object_id;
       const assetUrl =
         loadPayload.blob_url ||
-        (loadPayload.blob_asset_id ? host.resolveAssetUrl(loadPayload.blob_asset_id) : "");
-      if (!assetUrl) throw new Error("PDF 原文件 Asset URL 缺失");
+        (objectId ? host.resolveAssetUrl(objectId) : "");
+      if (!assetUrl) throw new Error("PDF 原文件 Object URL 缺失");
       await viewer.loadDocument(assetUrl);
       if (token !== loadToken) return;
-      if (loadPayload.annotations_asset_id) {
+      const annotationsObjectId = loadPayload.sidecars?.annotations?.object_id;
+      if (annotationsObjectId) {
         try {
-          const data = await fetchAnnotationSidecar(loadPayload.annotations_asset_id);
+          const data = await fetchAnnotationSidecar(annotationsObjectId);
           if (token !== loadToken) return;
           if (typeof viewer.importData === "function") {
             await viewer.importData(data);

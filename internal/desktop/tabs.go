@@ -56,8 +56,8 @@ type TabInfo struct {
 	DocType     string      `json:"doc_type,omitempty"`
 	MimeType    string      `json:"mime_type,omitempty"`
 	Filename    string      `json:"filename,omitempty"`
-	BlobAssetID string      `json:"blob_asset_id,omitempty"`
-	AssetReady  bool        `json:"asset_ready"`
+	ObjectID    string      `json:"object_id,omitempty"`
+	ObjectReady bool        `json:"object_ready"`
 	ViewMode    TabViewMode `json:"view_mode"`
 	ScrollTop   float64     `json:"scroll_top"`
 	Page        int         `json:"page,omitempty"`
@@ -75,8 +75,8 @@ type tabRecord struct {
 	DocType           string
 	MimeType          string
 	Filename          string
-	BlobAssetID       string
-	AssetReady        bool
+	ObjectID          string
+	ObjectReady       bool
 	Anchor            string
 	ViewMode          TabViewMode
 	ScrollTop         float64
@@ -88,22 +88,31 @@ type tabRecord struct {
 	pendingFocusTitle bool
 }
 
-func tabMetadataForNode(v *vault.Vault, node *vault.Node) (docType, mimeType, filename, blobAssetID string, assetReady bool) {
+func cloneObjectRef(ref *vault.ObjectRef) *vault.ObjectRef {
+	if ref == nil {
+		return nil
+	}
+	cp := *ref
+	cp.Meta = vault.CloneMeta(ref.Meta)
+	return &cp
+}
+
+func tabMetadataForNode(v *vault.Vault, node *vault.Node) (docType, mimeType, filename, objectID string, objectReady bool) {
 	if node == nil || node.Kind != vault.NodeKindDocument {
 		return "", "", "", "", true
 	}
 	docType = string(node.EffectiveDocType())
 	mimeType = vault.NodeMimeType(node)
-	if node.Blob != nil {
-		filename = node.Blob.Filename
-		blobAssetID = node.Blob.AssetID
+	if node.Payload != nil {
+		filename = node.Payload.Filename
+		objectID = node.Payload.ObjectID
 	}
 	if v != nil {
-		assetReady = v.NodeAssetReady(node)
+		objectReady = v.NodeObjectReady(node)
 	} else {
-		assetReady = true
+		objectReady = true
 	}
-	return docType, mimeType, filename, blobAssetID, assetReady
+	return docType, mimeType, filename, objectID, objectReady
 }
 
 func applyTabNodeMetadata(rec *tabRecord, v *vault.Vault, node *vault.Node) {
@@ -113,7 +122,7 @@ func applyTabNodeMetadata(rec *tabRecord, v *vault.Vault, node *vault.Node) {
 	rec.Title = node.Title
 	rec.Rev = node.Rev
 	rec.ContentHash = node.ContentHash
-	rec.DocType, rec.MimeType, rec.Filename, rec.BlobAssetID, rec.AssetReady = tabMetadataForNode(v, node)
+	rec.DocType, rec.MimeType, rec.Filename, rec.ObjectID, rec.ObjectReady = tabMetadataForNode(v, node)
 }
 
 func tabIDForDoc(docID string) string {
@@ -127,8 +136,8 @@ func tabInfosEqual(a, b []TabInfo) bool {
 	for i := range a {
 		if a[i].ID != b[i].ID || a[i].DocID != b[i].DocID || a[i].Title != b[i].Title ||
 			a[i].DocType != b[i].DocType || a[i].MimeType != b[i].MimeType ||
-			a[i].Filename != b[i].Filename || a[i].BlobAssetID != b[i].BlobAssetID ||
-			a[i].AssetReady != b[i].AssetReady || a[i].ViewMode != b[i].ViewMode ||
+			a[i].Filename != b[i].Filename || a[i].ObjectID != b[i].ObjectID ||
+			a[i].ObjectReady != b[i].ObjectReady || a[i].ViewMode != b[i].ViewMode ||
 			a[i].ScrollTop != b[i].ScrollTop || a[i].Page != b[i].Page || a[i].Zoom != b[i].Zoom ||
 			a[i].Dirty != b[i].Dirty ||
 			a[i].Rev != b[i].Rev || a[i].ContentHash != b[i].ContentHash ||
@@ -196,8 +205,8 @@ func (t *tabRecord) info(activeID string) TabInfo {
 		DocType:     t.DocType,
 		MimeType:    t.MimeType,
 		Filename:    t.Filename,
-		BlobAssetID: t.BlobAssetID,
-		AssetReady:  t.AssetReady,
+		ObjectID:    t.ObjectID,
+		ObjectReady: t.ObjectReady,
 		ViewMode:    t.ViewMode,
 		ScrollTop:   t.ScrollTop,
 		Page:        viewStateInt(t.ViewState, "page"),
@@ -339,22 +348,19 @@ type tabDocumentMeta struct {
 	DocType     string
 	MimeType    string
 	Filename    string
-	BlobAssetID string
-	AssetReady  bool
+	ObjectID    string
+	ObjectReady bool
 }
 
-func nodeAssetReady(v *vault.Vault, node *vault.Node) bool {
+func nodeObjectReady(v *vault.Vault, node *vault.Node) bool {
 	if node == nil || node.Kind != vault.NodeKindDocument {
 		return false
 	}
-	if node.EffectiveDocType() == vault.DocTypeKDoc {
-		return true
-	}
-	if node.Blob == nil || strings.TrimSpace(node.Blob.AssetID) == "" {
+	if node.Payload == nil || strings.TrimSpace(node.Payload.ObjectID) == "" {
 		return false
 	}
 	if v != nil {
-		return v.NodeAssetReady(node)
+		return v.NodeObjectReady(node)
 	}
 	return false
 }
@@ -365,13 +371,13 @@ func tabMetaForNode(v *vault.Vault, node *vault.Node) tabDocumentMeta {
 	}
 	docType := string(node.EffectiveDocType())
 	meta := tabDocumentMeta{
-		DocType:    docType,
-		MimeType:   vault.NodeMimeType(node),
-		AssetReady: nodeAssetReady(v, node),
+		DocType:     docType,
+		MimeType:    vault.NodeMimeType(node),
+		ObjectReady: nodeObjectReady(v, node),
 	}
-	if node.Blob != nil {
-		meta.Filename = node.Blob.Filename
-		meta.BlobAssetID = node.Blob.AssetID
+	if node.Payload != nil {
+		meta.Filename = node.Payload.Filename
+		meta.ObjectID = node.Payload.ObjectID
 	}
 	return meta
 }
@@ -1406,8 +1412,8 @@ func (st *ShellState) flushActiveLocked(ctx context.Context) (FlushResult, error
 		rec.DocType = meta.DocType
 		rec.MimeType = meta.MimeType
 		rec.Filename = meta.Filename
-		rec.BlobAssetID = meta.BlobAssetID
-		rec.AssetReady = meta.AssetReady
+		rec.ObjectID = meta.ObjectID
+		rec.ObjectReady = meta.ObjectReady
 		if buf.DocID == "" || buf.DocID == tab.DocID {
 			rec.applyViewState(effectiveViewState(buf), buf.ScrollTop, buf.ScrollTop >= 0)
 		}
@@ -1559,12 +1565,19 @@ func (st *ShellState) savePluginPayloadLocked(ctx context.Context, tab *tabRecor
 		if err != nil {
 			return nil, fmt.Errorf("desktop: encode pdf annotations: %w", err)
 		}
-		rec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", data)
+		rec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", data)
 		if err != nil {
 			return nil, err
 		}
-		return v.UpdateBlobDocument(ctx, tab.DocID, vault.BlobDocumentUpdate{
-			AnnotationsAssetID: rec.SHA256,
+		return v.UpdateObjectDocument(ctx, tab.DocID, vault.ObjectDocumentUpdate{
+			SetSidecars: map[string]vault.ObjectRef{
+				vault.SidecarAnnotations: {
+					ObjectID: rec.SHA256,
+					Filename: "annotations.json",
+					MimeType: "application/json",
+					ByteSize: rec.ByteSize,
+				},
+			},
 		})
 	default:
 		return nil, fmt.Errorf("desktop: unsupported document type %q for plugin flush", docType)
@@ -1618,12 +1631,12 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	if docType == "" {
 		docType = string(vault.DocTypeKDoc)
 	}
-	blobAssetID := ""
+	objectID := ""
 	blobURL := ""
-	if node.Blob != nil {
-		blobAssetID = node.Blob.AssetID
-		if blobAssetID != "" {
-			blobURL = "mygo://asset/" + blobAssetID
+	if node.Payload != nil {
+		objectID = node.Payload.ObjectID
+		if objectID != "" {
+			blobURL = "mygo://asset/" + objectID
 		}
 	}
 	st.tabMu.Lock()
@@ -1654,40 +1667,53 @@ func (st *ShellState) buildActiveDocument(ctx context.Context, tab *tabRecord) (
 	if len(viewState) > 0 {
 		viewState["scrollTop"] = tab.ScrollTop
 	}
-	var payload map[string]any
-	if docType == string(vault.DocTypeMarkdown) && node.Blob != nil && meta.AssetReady && v != nil {
-		if _, data, rerr := v.ReadAssetBytes(ctx, node.Blob.AssetID); rerr == nil {
-			payload = map[string]any{"markdown_text": string(data)}
+	var kdoc map[string]any
+	if docType == string(vault.DocTypeKDoc) && v != nil && meta.ObjectReady {
+		if k, kerr := v.ReadNodeKDoc(node); kerr == nil {
+			kdoc = k
+		}
+	}
+	var markdownText string
+	if docType == string(vault.DocTypeMarkdown) && node.Payload != nil && meta.ObjectReady && v != nil {
+		if _, data, rerr := v.ReadObjectBytes(ctx, node.Payload.ObjectID); rerr == nil {
+			markdownText = string(data)
+		}
+	}
+	var schemaJSON string
+	if docType == string(vault.DocTypeDrawing) && node.Payload != nil && meta.ObjectReady && v != nil {
+		if _, data, rerr := v.ReadObjectBytes(ctx, node.Payload.ObjectID); rerr == nil {
+			schemaJSON = string(data)
 		}
 	}
 	return ActiveDocument{
-		HasDocument:        true,
-		TabID:              tab.ID,
-		DocID:              tab.DocID,
-		Title:              tab.Title,
-		DocType:            docType,
-		MimeType:           meta.MimeType,
-		Filename:           meta.Filename,
-		BlobAssetID:        blobAssetID,
-		BlobURL:            blobURL,
-		AssetReady:         meta.AssetReady,
-		PreviewSVGAssetID:  node.PreviewSVGAssetID,
-		PreviewPNGAssetID:  node.PreviewPNGAssetID,
-		AnnotationsAssetID: node.AnnotationsAssetID,
-		Anchor:             tab.Anchor,
-		ViewMode:           tab.ViewMode,
-		ScrollTop:          tab.ScrollTop,
-		Page:               viewStateInt(tab.ViewState, "page"),
-		Zoom:               viewStateFloat(tab.ViewState, "zoom"),
-		ViewState:          viewState,
-		Rev:                tab.Rev,
-		ContentHash:        tab.ContentHash,
-		Kdoc:               node.Kdoc,
-		Payload:            payload,
-		FileCard:           fileCard,
-		NoTextLayer:        noTextLayer,
-		ExtractionNotice:   extractionNotice,
-		FocusTitle:         focusTitle,
+		HasDocument:      true,
+		TabID:            tab.ID,
+		DocID:            tab.DocID,
+		Title:            tab.Title,
+		DocType:          docType,
+		MimeType:         meta.MimeType,
+		Filename:         meta.Filename,
+		ObjectID:         objectID,
+		BlobURL:          blobURL,
+		ObjectReady:      meta.ObjectReady,
+		Payload:          cloneObjectRef(node.Payload),
+		Sidecars:         vault.CloneSidecars(node.Sidecars),
+		Meta:             vault.CloneMeta(node.Meta),
+		Anchor:           tab.Anchor,
+		ViewMode:         tab.ViewMode,
+		ScrollTop:        tab.ScrollTop,
+		Page:             viewStateInt(tab.ViewState, "page"),
+		Zoom:             viewStateFloat(tab.ViewState, "zoom"),
+		ViewState:        viewState,
+		Rev:              tab.Rev,
+		ContentHash:      tab.ContentHash,
+		Kdoc:             kdoc,
+		MarkdownText:     markdownText,
+		SchemaJSON:       schemaJSON,
+		FileCard:         fileCard,
+		NoTextLayer:      noTextLayer,
+		ExtractionNotice: extractionNotice,
+		FocusTitle:       focusTitle,
 	}, nil
 }
 

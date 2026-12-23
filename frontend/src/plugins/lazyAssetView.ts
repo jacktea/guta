@@ -5,7 +5,7 @@ export interface LazyAssetFetchStatus {
   node_id?: string;
   asset_id?: string;
   state?: string;
-  asset_ready?: boolean;
+  object_ready?: boolean;
   bytes_downloaded?: number;
   total_bytes?: number;
   progress?: number;
@@ -68,7 +68,7 @@ export function LazyAssetFetchView(props: LazyAssetFetchViewProps) {
       setDownloaded(Number(status.bytes_downloaded ?? 0));
       setTotal(Number(status.total_bytes ?? 0));
       if (typeof status.error === "string") setError(status.error);
-      if (st === "ready" || status.asset_ready) {
+      if (st === "ready" || status.object_ready) {
         setState("ready");
         clearPoll();
         onReady();

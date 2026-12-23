@@ -14,6 +14,16 @@ import type {
   MygoCall,
 } from "../editorHost.ts";
 
+/** Reference to an immutable content-addressed Object in objects/. */
+export interface ObjectRef {
+  object_id: string;
+  filename?: string;
+  mime_type?: string;
+  byte_size?: number;
+  schema_version?: number;
+  meta?: Record<string, unknown>;
+}
+
 /**
  * Lightweight descriptor used by the plugin registry to match a Node to its
  * Document Plugin before the full payload is loaded.
@@ -24,11 +34,11 @@ export interface ActiveNodeDescriptor {
   doc_type?: string;
   mime_type?: string;
   filename?: string;
-  blob_asset_id?: string;
-  asset_ready?: boolean;
-  preview_svg_asset_id?: string;
-  preview_png_asset_id?: string;
-  annotations_asset_id?: string;
+  object_id?: string;
+  object_ready?: boolean;
+  payload?: ObjectRef | null;
+  sidecars?: Record<string, ObjectRef>;
+  meta?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -40,12 +50,12 @@ export interface ActiveNodePayload extends HostDocumentPayload {
   doc_type?: string;
   mime_type?: string;
   filename?: string;
-  blob_asset_id?: string;
+  object_id?: string;
   blob_url?: string;
-  asset_ready?: boolean;
-  preview_svg_asset_id?: string;
-  preview_png_asset_id?: string;
-  annotations_asset_id?: string;
+  object_ready?: boolean;
+  payload?: ObjectRef | null;
+  sidecars?: Record<string, ObjectRef>;
+  meta?: Record<string, unknown>;
   anchor?: string;
   view_mode: GotaViewMode;
   scroll_top: number;
@@ -55,7 +65,8 @@ export interface ActiveNodePayload extends HostDocumentPayload {
   rev: number;
   content_hash: string;
   kdoc?: Record<string, unknown> | null;
-  payload?: Record<string, unknown> | null;
+  markdown_text?: string;
+  schema_json?: string;
   no_text_layer?: boolean;
   extraction_notice?: string;
 }

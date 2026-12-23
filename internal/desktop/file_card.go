@@ -27,7 +27,8 @@ type FileCardInfo struct {
 	MimeType            string   `json:"mime_type"`
 	ByteSize            int64    `json:"byte_size"`
 	SHA256              string   `json:"sha256"`
-	AssetReady          bool     `json:"asset_ready"`
+	ObjectID            string   `json:"object_id,omitempty"`
+	ObjectReady         bool     `json:"object_ready"`
 	Summary             string   `json:"summary"`
 	Anchors             []string `json:"anchors,omitempty"`
 	CanConvertToKDoc    bool     `json:"can_convert_to_kdoc"`
@@ -75,14 +76,14 @@ func isGenericFileCardInfo(card *FileCardInfo) bool {
 }
 
 func canConvertNodeToKDoc(node *vault.Node) bool {
-	if node == nil || node.Blob == nil {
+	if node == nil || node.Payload == nil {
 		return false
 	}
 	switch node.EffectiveDocType() {
 	case vault.DocTypeMarkdown:
 		return true
 	case vault.DocTypeFile:
-		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Blob.Filename), "."))
+		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Payload.Filename), "."))
 		return ext == "docx" || ext == "md" || ext == "markdown"
 	default:
 		return false
@@ -90,7 +91,7 @@ func canConvertNodeToKDoc(node *vault.Node) bool {
 }
 
 func (st *ShellState) fileCardForNode(ctx context.Context, v *vault.Vault, node *vault.Node) FileCardInfo {
-	info := FileCardInfo{AssetReady: true}
+	info := FileCardInfo{ObjectReady: true}
 	if node == nil {
 		return info
 	}
@@ -99,14 +100,15 @@ func (st *ShellState) fileCardForNode(ctx context.Context, v *vault.Vault, node 
 	info.DocType = string(node.EffectiveDocType())
 	info.MimeType = vault.NodeMimeType(node)
 	info.CanConvertToKDoc = canConvertNodeToKDoc(node)
-	if node.Blob != nil {
-		info.Filename = node.Blob.Filename
-		info.MimeType = node.Blob.MimeType
-		info.ByteSize = node.Blob.ByteSize
-		info.SHA256 = node.Blob.AssetID
+	if node.Payload != nil {
+		info.Filename = node.Payload.Filename
+		info.MimeType = node.Payload.MimeType
+		info.ByteSize = node.Payload.ByteSize
+		info.SHA256 = node.Payload.ObjectID
+		info.ObjectID = node.Payload.ObjectID
 	}
 	if v != nil {
-		info.AssetReady = v.NodeAssetReady(node)
+		info.ObjectReady = v.NodeObjectReady(node)
 		blocks, err := v.IndexedBlocks(ctx, node.ID)
 		if err == nil {
 			var summaryParts []string

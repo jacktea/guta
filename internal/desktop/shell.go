@@ -340,7 +340,7 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		ProposalBanner:         ui.NewSignal(""),
 		ProposalDiffOpen:       ui.NewSignal(false),
 		ProposalMergePanel:     ui.NewSignal[*ProposalMergePayload](nil),
-		AssetGCSafetyDaysInput: ui.NewSignal(formatSafetyDays(vault.DefaultAssetGCSafetyWindow)),
+		AssetGCSafetyDaysInput: ui.NewSignal(formatSafetyDays(vault.DefaultObjectGCSafetyWindow)),
 		AssetGCReport:          ui.NewSignal(""),
 
 		Locale:            ui.NewSignal(LocaleZH),

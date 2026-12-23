@@ -30,8 +30,8 @@ func TestDesktopLazyAssetFetchSchedulesDeferredPDFExtraction(t *testing.T) {
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Lazy PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  sha,
+		Payload: &vault.ObjectRef{
+			ObjectID: sha,
 			Filename: "lazy.pdf",
 			MimeType: "application/pdf",
 			ByteSize: int64(len(body)),
@@ -46,8 +46,8 @@ func TestDesktopLazyAssetFetchSchedulesDeferredPDFExtraction(t *testing.T) {
 	if got := calls.Load(); got != 0 {
 		t.Fatalf("remote-only PDF extraction ran early: calls=%d", got)
 	}
-	if v.HasLocalAsset(ctx, sha) {
-		t.Fatalf("remote-only PDF asset was downloaded/extracted prematurely")
+	if v.HasLocalObject(ctx, sha) {
+		t.Fatalf("remote-only PDF object was downloaded/extracted prematurely")
 	}
 
 	state.SetAssetFetcher(func(fctx context.Context, nodeID, assetID string, progress func(int64, int64)) error {
@@ -55,7 +55,7 @@ func TestDesktopLazyAssetFetchSchedulesDeferredPDFExtraction(t *testing.T) {
 			t.Fatalf("fetch args = %s %s", nodeID, assetID)
 		}
 		progress(16, int64(len(body)))
-		if _, err := v.StoreBlobAsset(fctx, "lazy.pdf", "application/pdf", body); err != nil {
+		if _, err := v.StoreBlobObject(fctx, "lazy.pdf", "application/pdf", body); err != nil {
 			return err
 		}
 		progress(int64(len(body)), int64(len(body)))
@@ -98,29 +98,36 @@ func TestDesktopPDFSearchCommentHitJumpsToPageAnchor(t *testing.T) {
 		}}, nil
 	}))
 	v := state.App().ActiveVault()
-	annRec, err := v.StoreBlobAsset(ctx, "annotations.json", "application/json", []byte(`{
+	annRec, err := v.StoreBlobObject(ctx, "annotations.json", "application/json", []byte(`{
   "version": "1.0",
   "annotations": [
     { "id": "ann-1", "pageIndex": 1, "type": "text", "metadata": { "createdAt": 1, "content": "第二页批注 uniqueJumpComment" } }
   ]
 }`))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(annotations): %v", err)
+		t.Fatalf("StoreBlobObject(annotations): %v", err)
 	}
-	pdfRec, err := v.StoreBlobAsset(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\npaper\n"))
+	pdfRec, err := v.StoreBlobObject(ctx, "paper.pdf", "application/pdf", []byte("%PDF-1.4\npaper\n"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset(pdf): %v", err)
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
 	}
 	node, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
-		Kind:               vault.NodeKindDocument,
-		DocType:            vault.DocTypeFile,
-		Title:              "Paper",
-		AnnotationsAssetID: annRec.SHA256,
-		Blob: &vault.NodeBlob{
-			AssetID:  pdfRec.SHA256,
+		Kind:    vault.NodeKindDocument,
+		DocType: vault.DocTypeFile,
+		Title:   "Paper",
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256,
 			Filename: "paper.pdf",
 			MimeType: "application/pdf",
 			ByteSize: pdfRec.ByteSize,
+		},
+		Sidecars: map[string]vault.ObjectRef{
+			vault.SidecarAnnotations: {
+				ObjectID: annRec.SHA256,
+				Filename: "annotations.json",
+				MimeType: "application/json",
+				ByteSize: annRec.ByteSize,
+			},
 		},
 	})
 	if err != nil {
@@ -172,16 +179,16 @@ func TestDesktopActiveDocumentCarriesNoTextLayerNotice(t *testing.T) {
 		return vault.PDFPageExtraction{Pages: []vault.PDFPage{{Page: 1, Text: ""}}}, nil
 	}))
 	v := state.App().ActiveVault()
-	rec, err := v.StoreBlobAsset(ctx, "scan.pdf", "application/pdf", []byte("%PDF-1.4\nscan\n"))
+	rec, err := v.StoreBlobObject(ctx, "scan.pdf", "application/pdf", []byte("%PDF-1.4\nscan\n"))
 	if err != nil {
-		t.Fatalf("StoreBlobAsset: %v", err)
+		t.Fatalf("StoreBlobObject: %v", err)
 	}
 	node, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
 		Kind:    vault.NodeKindDocument,
 		DocType: vault.DocTypeFile,
 		Title:   "Scanned PDF",
-		Blob: &vault.NodeBlob{
-			AssetID:  rec.SHA256,
+		Payload: &vault.ObjectRef{
+			ObjectID: rec.SHA256,
 			Filename: "scan.pdf",
 			MimeType: "application/pdf",
 			ByteSize: rec.ByteSize,

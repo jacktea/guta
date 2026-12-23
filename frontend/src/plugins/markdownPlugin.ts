@@ -820,7 +820,7 @@ export async function mountMarkdownPlugin(
   }
 
   async function resolveDocumentText(next: ActiveNodePayload): Promise<string> {
-    const inline = next.payload?.markdown_text;
+    const inline = next.markdown_text;
     if (typeof inline === "string") return inline;
     if (next.blob_url) {
       try {
@@ -902,7 +902,7 @@ export async function mountMarkdownPlugin(
       mode = "split";
     }
     let text = "";
-    const inline = next.payload?.markdown_text;
+    const inline = next.markdown_text;
     if (typeof inline === "string") {
       text = inline;
     } else {

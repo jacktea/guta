@@ -259,7 +259,7 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	}
 
 	// External process atomically replaces the node envelope with valid content.
-	nodePath := filepath.Join(root, "docs", doc.ID+".kdoc.json")
+	nodePath := filepath.Join(root, "nodes", doc.ID+".json")
 	raw, err := os.ReadFile(nodePath)
 	if err != nil {
 		t.Fatalf("read node: %v", err)
@@ -268,10 +268,24 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	if err := json.Unmarshal(raw, &nodeMap); err != nil {
 		t.Fatalf("decode node: %v", err)
 	}
+	storeExternalKDoc := func(kdoc map[string]any) map[string]any {
+		ref, serr := state.App().ActiveVault().StoreKDocPayload(ctx, kdoc)
+		if serr != nil {
+			t.Fatalf("StoreKDocPayload: %v", serr)
+		}
+		return map[string]any{
+			"object_id":      ref.ObjectID,
+			"filename":       ref.Filename,
+			"mime_type":      ref.MimeType,
+			"byte_size":      ref.ByteSize,
+			"schema_version": ref.SchemaVersion,
+		}
+	}
 	nodeMap["title"] = "外部新标题"
-	nodeMap["content_hash"] = ""
-	nodeMap["kdoc"] = testDocMapFor("p-ext", "外部刷新正文 newwatchterm")
-	tmp := filepath.Join(root, "docs", "external-hot.tmp")
+	payload1 := storeExternalKDoc(testDocMapFor("p-ext", "外部刷新正文 newwatchterm"))
+	nodeMap["payload"] = payload1
+	nodeMap["content_hash"] = vault.ObjectContentHash(payload1["object_id"].(string))
+	tmp := filepath.Join(root, "nodes", "external-hot.tmp")
 	encoded, _ := json.MarshalIndent(nodeMap, "", "  ")
 	if err := os.WriteFile(tmp, encoded, 0o644); err != nil {
 		t.Fatalf("write tmp: %v", err)
@@ -317,8 +331,9 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	})
 	raw, _ = os.ReadFile(nodePath)
 	_ = json.Unmarshal(raw, &nodeMap)
-	nodeMap["kdoc"] = testDocMapFor("p-ext2", "第二次外部修改 secondwatch")
-	nodeMap["content_hash"] = ""
+	payload2 := storeExternalKDoc(testDocMapFor("p-ext2", "第二次外部修改 secondwatch"))
+	nodeMap["payload"] = payload2
+	nodeMap["content_hash"] = vault.ObjectContentHash(payload2["object_id"].(string))
 	encoded, _ = json.MarshalIndent(nodeMap, "", "  ")
 	if err := os.WriteFile(nodePath, encoded, 0o644); err != nil {
 		t.Fatalf("write external dirty change: %v", err)
@@ -331,7 +346,7 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	}
 
 	// Invalid external file is ignored safely and reported as warning.
-	badPath := filepath.Join(root, "docs", "badfile.kdoc.json")
+	badPath := filepath.Join(root, "nodes", "badfile.json")
 	if err := os.WriteFile(badPath, []byte(`{"id":"badfile",`), 0o644); err != nil {
 		t.Fatalf("write invalid external file: %v", err)
 	}
@@ -354,8 +369,9 @@ func TestDesktopWatcherHotRefreshesCleanEditorAndSkipsDirtyOrInvalid(t *testing.
 	_ = os.Remove(badPath)
 	raw, _ = os.ReadFile(nodePath)
 	_ = json.Unmarshal(raw, &nodeMap)
-	nodeMap["kdoc"] = testDocMapFor("p-ext3", "第三次外部修改 thirdwatch")
-	nodeMap["content_hash"] = ""
+	payload3 := storeExternalKDoc(testDocMapFor("p-ext3", "第三次外部修改 thirdwatch"))
+	nodeMap["payload"] = payload3
+	nodeMap["content_hash"] = vault.ObjectContentHash(payload3["object_id"].(string))
 	encoded, _ = json.MarshalIndent(nodeMap, "", "  ")
 	if err := os.WriteFile(nodePath, encoded, 0o644); err != nil {
 		t.Fatalf("write external clean change: %v", err)

@@ -69,9 +69,7 @@ function hasFilePayload(ev: DragEvent): boolean {
 
 function needsLazyAssetFetch(payload: ActiveNodePayload | null | undefined): boolean {
   if (!payload || !payload.has_document) return false;
-  const docType = (payload.doc_type || "kdoc").trim().toLowerCase();
-  if (docType === "kdoc") return false;
-  return payload.asset_ready === false;
+  return payload.object_ready === false;
 }
 
 function descriptorFromPayload(payload: ActiveNodePayload): ActiveNodeDescriptor {
@@ -81,11 +79,11 @@ function descriptorFromPayload(payload: ActiveNodePayload): ActiveNodeDescriptor
     doc_type: payload.doc_type,
     mime_type: payload.mime_type,
     filename: payload.filename,
-    blob_asset_id: payload.blob_asset_id,
-    asset_ready: payload.asset_ready,
-    preview_svg_asset_id: payload.preview_svg_asset_id,
-    preview_png_asset_id: payload.preview_png_asset_id,
-    annotations_asset_id: payload.annotations_asset_id,
+    object_id: payload.object_id ?? payload.payload?.object_id,
+    object_ready: payload.object_ready,
+    payload: payload.payload,
+    sidecars: payload.sidecars,
+    meta: payload.meta,
   };
 }
 
@@ -469,21 +467,21 @@ export function App() {
         .then((active) => {
           if (active?.has_document && active.doc_id) {
             const readyPayload =
-              active.asset_ready === false
-                ? { ...active, asset_ready: true }
+              active.object_ready === false
+                ? { ...active, object_ready: true }
                 : active;
             hostApiRef.current?.applyHostDocument(readyPayload);
             return;
           }
           const cur = activePayloadRef.current;
           if (cur) {
-            hostApiRef.current?.applyHostDocument({ ...cur, asset_ready: true });
+            hostApiRef.current?.applyHostDocument({ ...cur, object_ready: true });
           }
         })
         .catch(() => {
           const cur = activePayloadRef.current;
           if (cur) {
-            hostApiRef.current?.applyHostDocument({ ...cur, asset_ready: true });
+            hostApiRef.current?.applyHostDocument({ ...cur, object_ready: true });
           }
         });
     }
@@ -898,10 +896,10 @@ export function App() {
     },
     showLazy && payload
       ? createElement(LazyAssetFetchView, {
-          key: `${payload.doc_id}:${payload.blob_asset_id ?? ""}`,
+          key: `${payload.doc_id}:${payload.object_id ?? payload.payload?.object_id ?? ""}`,
           nodeId: payload.doc_id,
           title: payload.title,
-          assetId: payload.blob_asset_id,
+          assetId: payload.object_id ?? payload.payload?.object_id,
           filename: payload.filename,
           mimeType: payload.mime_type,
           host: hostContext,

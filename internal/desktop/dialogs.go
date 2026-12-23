@@ -583,7 +583,7 @@ func conflictMergeDialogView(st *ShellState) {
 						})
 					})
 				}
-				if panel.File != nil && panel.File.BlobConflict && panel.File.Local != nil && panel.File.Remote != nil {
+				if panel.File != nil && panel.File.PayloadConflict && panel.File.Local != nil && panel.File.Remote != nil {
 					ui.Textf("PDF/文件原文件元信息对比: %s (%d B, %s) | %s (%d B, %s)",
 						panel.File.Local.Filename, panel.File.Local.ByteSize, shortPDFSHA(panel.File.Local.SHA256),
 						panel.File.Remote.Filename, panel.File.Remote.ByteSize, shortPDFSHA(panel.File.Remote.SHA256),

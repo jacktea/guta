@@ -1470,8 +1470,10 @@ test("mergeKdocDiff flow produces valid KDoc from conflict decisions", () => {
     kind: "content",
     local_label: "本地",
     remote_label: "远端",
-    local: { id: "doc-1", kdoc: localKdoc },
-    remote: { id: "doc-1", kdoc: remoteKdoc },
+    local: { id: "doc-1" },
+    remote: { id: "doc-1" },
+    local_kdoc: localKdoc,
+    remote_kdoc: remoteKdoc,
   };
   const defaultMerged = computeMergedConflictKdoc(payload, {});
   assert.equal(defaultMerged.schema, "kdoc");
@@ -1490,7 +1492,7 @@ test("mergeKdocDiff flow produces valid KDoc from conflict decisions", () => {
   assert.equal(blocks[1].content[0].text, "remote added");
 
   // Missing remote content is surfaced as an error instead of producing invalid output.
-  assert.throws(() => computeMergedConflictKdoc({ ...payload, remote: null }, {}), /local and remote KDoc/);
+  assert.throws(() => computeMergedConflictKdoc({ ...payload, remote_kdoc: null }, {}), /local and remote KDoc/);
 });
 
 test("editor host controller exposes merge decision result for content conflict", () => {
@@ -1532,8 +1534,10 @@ test("editor host controller exposes merge decision result for content conflict"
         kind: "content",
         local_label: "本地 (Local)",
         remote_label: "远端 (Remote)",
-        local: { id: "doc-1", kdoc: localKdoc },
-        remote: { id: "doc-1", kdoc: remoteKdoc },
+        local: { id: "doc-1" },
+        remote: { id: "doc-1" },
+        local_kdoc: localKdoc,
+        remote_kdoc: remoteKdoc,
       },
     }),
     true,
@@ -1569,8 +1573,10 @@ test("editor host controller exposes merge decision result for content conflict"
       conflict_id: "c2",
       node_id: "doc-1",
       kind: "metadata",
-      local: { id: "doc-1", kdoc: localKdoc },
-      remote: { id: "doc-1", kdoc: localKdoc },
+      local: { id: "doc-1" },
+      remote: { id: "doc-1" },
+      local_kdoc: localKdoc,
+      remote_kdoc: localKdoc,
     },
   });
   assert.equal(controller.getSnapshot().conflict_merge_kind, "metadata");
@@ -1608,8 +1614,10 @@ test("App renders KdocDiffView in merge mode and handles onDecisionChange", asyn
       kind: "content",
       local_label: "本地 (Local)",
       remote_label: "远端 (Remote)",
-      local: { id: "doc-conflict", title: "Local", kdoc: localKdoc },
-      remote: { id: "doc-conflict", title: "Remote", kdoc: remoteKdoc },
+      local: { id: "doc-conflict", title: "Local" },
+      remote: { id: "doc-conflict", title: "Remote" },
+      local_kdoc: localKdoc,
+      remote_kdoc: remoteKdoc,
     },
   };
   const previousMygo = (win as unknown as { mygo?: unknown }).mygo;
@@ -1681,8 +1689,10 @@ test("App renders KdocDiffView in merge mode and handles onDecisionChange", asyn
           conflict_id: "c2",
           node_id: "doc-conflict",
           kind: "metadata",
-          local: { id: "doc-conflict", kdoc: localKdoc },
-          remote: { id: "doc-conflict", kdoc: localKdoc },
+          local: { id: "doc-conflict" },
+          remote: { id: "doc-conflict" },
+          local_kdoc: localKdoc,
+          remote_kdoc: localKdoc,
         },
       });
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -1738,7 +1748,8 @@ test("proposal host controller computes merged KDoc from per-block decisions", (
         base_rev: 1,
         current_rev: 2,
         stale: true,
-        local: { id: "doc-prop", title: "Local", kdoc: localKdoc },
+        local: { id: "doc-prop", title: "Local" },
+        local_kdoc: localKdoc,
         target_kdoc: targetKdoc,
       },
     }),
@@ -1864,7 +1875,8 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
       stale: true,
       local_label: "当前本地 (Local)",
       target_label: "提案目标 (Proposal)",
-      local: { id: "doc-prop", title: "Local", kdoc: localKdoc },
+      local: { id: "doc-prop", title: "Local" },
+      local_kdoc: localKdoc,
       target_kdoc: targetKdoc,
     },
   };
@@ -1937,7 +1949,8 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
           base_rev: 1,
           current_rev: 1,
           stale: false,
-          local: { id: "doc-prop", kdoc: localKdoc },
+          local: { id: "doc-prop" },
+          local_kdoc: localKdoc,
           target_meta: { title: "New Title" },
         },
       });

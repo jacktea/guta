@@ -82,9 +82,9 @@ func NewVaultAssetResolver(vaultFn func() *vault.Vault) AssetResolver {
 		if v == nil {
 			return nil, os.ErrNotExist
 		}
-		af, err := v.OpenAsset(ctx, sha256Hex)
+		af, err := v.OpenObject(ctx, sha256Hex)
 		if err != nil {
-			if errors.Is(err, vault.ErrNotFound) || errors.Is(err, vault.ErrInvalidAsset) {
+			if errors.Is(err, vault.ErrNotFound) || errors.Is(err, vault.ErrInvalidObject) {
 				return nil, os.ErrNotExist
 			}
 			return nil, err
