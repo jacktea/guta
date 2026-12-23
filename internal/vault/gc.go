@@ -11,8 +11,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
 // LocalObjectSnapshot describes one local object file discovered by ScanObjectReferences.
@@ -60,10 +58,49 @@ func (v *Vault) ScanObjectReferences(ctx context.Context) (ObjectReferenceScan, 
 			continue
 		}
 		// Unified reference contract: payload, sidecars, and inline references
-		// inside KDoc/Markdown payloads.
+		// scanned by the registered DocTypeAdapter.
 		for _, objectID := range n.ReferencedObjectIDs() {
 			if sha, nerr := NormalizeObjectSHA256(objectID); nerr == nil {
 				scan.Referenced[sha] = true
+			}
+		}
+		// Conservative GC safety rule: if any active or trashed document node's
+		// adapter declares HasInlineObjectRefs == true and its payload object is
+		// missing locally or unreadable, mark Unsafe so nothing is deleted.
+		if n.Kind == NodeKindDocument && v.docTypeHasInlineObjectRefs(n.EffectiveDocType()) {
+			if n.Payload == nil {
+				scan.Unsafe = true
+				scan.Warnings = append(scan.Warnings, fmt.Sprintf("missing payload reference for %s node %s", n.EffectiveDocType(), n.ID))
+				continue
+			}
+			sha, nerr := NormalizeObjectSHA256(n.Payload.ObjectID)
+			if nerr != nil {
+				scan.Unsafe = true
+				scan.Warnings = append(scan.Warnings, fmt.Sprintf("invalid payload object id for %s node %s: %v", n.EffectiveDocType(), n.ID, nerr))
+				continue
+			}
+			raw, rerr := readObjectBytesDirect(v.ObjectsDir(), v.Cipher(), v.MaxObjectBytes(), sha)
+			if rerr != nil {
+				scan.Unsafe = true
+				scan.Warnings = append(scan.Warnings, fmt.Sprintf("unreadable payload %s for %s node %s: %v", sha, n.EffectiveDocType(), n.ID, rerr))
+				continue
+			}
+			scannedIDs, hasScanner, serr := v.scanInlineObjectIDs(n.EffectiveDocType(), raw)
+			if !hasScanner {
+				scan.Unsafe = true
+				scan.Warnings = append(scan.Warnings, fmt.Sprintf("missing inline object scanner for %s node %s", n.EffectiveDocType(), n.ID))
+				continue
+			}
+			if serr != nil {
+				scan.Unsafe = true
+				scan.Warnings = append(scan.Warnings, fmt.Sprintf("corrupt payload %s for %s node %s: %v", sha, n.EffectiveDocType(), n.ID, serr))
+				collectObjectTokensFromText(string(raw), scan.Referenced)
+				continue
+			}
+			for _, refID := range scannedIDs {
+				if refSHA, herr := NormalizeObjectSHA256(refID); herr == nil {
+					scan.Referenced[refSHA] = true
+				}
 			}
 		}
 	}
@@ -223,27 +260,30 @@ func (v *Vault) scanReferenceFileLocked(full, label, name string, scan *ObjectRe
 		collectObjectTokensFromText(string(plain), scan.Referenced)
 		return nil
 	}
-	collectObjectIDsFromJSON(parsed, scan.Referenced)
+	v.collectObjectIDsFromJSON(parsed, scan.Referenced)
 	return nil
 }
 
-func collectObjectIDsFromJSON(value any, out map[string]bool) {
+func (v *Vault) collectObjectIDsFromJSON(value any, out map[string]bool) {
 	switch t := value.(type) {
 	case map[string]any:
 		if schema, _ := t["schema"].(string); schema == "kdoc" {
-			kdoc.NormalizeArrays(t)
-			for _, id := range kdoc.ExtractIndex(t).AssetIDs {
-				if sha, err := NormalizeObjectSHA256(id); err == nil {
-					out[sha] = true
+			if raw, err := json.Marshal(t); err == nil {
+				if ids, ok, serr := v.scanInlineObjectIDs(DocTypeKDoc, raw); ok && serr == nil {
+					for _, id := range ids {
+						if sha, nerr := NormalizeObjectSHA256(id); nerr == nil {
+							out[sha] = true
+						}
+					}
 				}
 			}
 		}
-		for _, v := range t {
-			collectObjectIDsFromJSON(v, out)
+		for _, val := range t {
+			v.collectObjectIDsFromJSON(val, out)
 		}
 	case []any:
-		for _, v := range t {
-			collectObjectIDsFromJSON(v, out)
+		for _, val := range t {
+			v.collectObjectIDsFromJSON(val, out)
 		}
 	case string:
 		collectObjectTokensFromText(t, out)

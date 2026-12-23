@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
 // PDFNoTextLayerNotice is the user-facing explanation for scanned/image-only
@@ -88,7 +86,7 @@ func extractPDFContent(ctx context.Context, input ContentExtractionInput) (Extra
 		return ExtractedContent{}, err
 	}
 	pages := normalizePDFPages(res.Pages)
-	pageBlocks := make([]kdoc.ExtractedBlock, 0, len(pages))
+	pageBlocks := make([]ExtractedBlock, 0, len(pages))
 	blockPages := map[string]int{}
 	for id, page := range commentPages {
 		blockPages[id] = page
@@ -106,7 +104,7 @@ func extractPDFContent(ctx context.Context, input ContentExtractionInput) (Extra
 		hasText = true
 		blockID := fmt.Sprintf("page_%d", p.Page)
 		blockPages[blockID] = p.Page
-		pageBlocks = append(pageBlocks, kdoc.ExtractedBlock{
+		pageBlocks = append(pageBlocks, ExtractedBlock{
 			BlockID:         blockID,
 			TopLevelBlockID: blockID,
 			BlockType:       "page",
@@ -157,7 +155,7 @@ func normalizePDFPages(in []PDFPage) []PDFPage {
 	return out
 }
 
-func pdfAnnotationBlocks(ctx context.Context, node *Node, readObject func(context.Context, string) ([]byte, error)) ([]kdoc.ExtractedBlock, map[string]int) {
+func pdfAnnotationBlocks(ctx context.Context, node *Node, readObject func(context.Context, string) ([]byte, error)) ([]ExtractedBlock, map[string]int) {
 	annID := node.SidecarObjectID(SidecarAnnotations)
 	if node == nil || strings.TrimSpace(annID) == "" || readObject == nil {
 		return nil, nil
@@ -169,7 +167,7 @@ func pdfAnnotationBlocks(ctx context.Context, node *Node, readObject func(contex
 	return parsePDFAnnotationBlocks(raw)
 }
 
-func parsePDFAnnotationBlocks(raw []byte) ([]kdoc.ExtractedBlock, map[string]int) {
+func parsePDFAnnotationBlocks(raw []byte) ([]ExtractedBlock, map[string]int) {
 	var root map[string]any
 	if err := json.Unmarshal(raw, &root); err != nil || root == nil {
 		return nil, nil
@@ -178,7 +176,7 @@ func parsePDFAnnotationBlocks(raw []byte) ([]kdoc.ExtractedBlock, map[string]int
 	if !ok {
 		return nil, nil
 	}
-	blocks := make([]kdoc.ExtractedBlock, 0, len(annotations))
+	blocks := make([]ExtractedBlock, 0, len(annotations))
 	pages := map[string]int{}
 	seen := map[string]int{}
 	for i, rawAnn := range annotations {
@@ -239,7 +237,7 @@ func parsePDFAnnotationBlocks(raw []byte) ([]kdoc.ExtractedBlock, map[string]int
 		if text == "" {
 			continue
 		}
-		blocks = append(blocks, kdoc.ExtractedBlock{
+		blocks = append(blocks, ExtractedBlock{
 			BlockID:         blockID,
 			TopLevelBlockID: blockID,
 			BlockType:       "pdf_comment",

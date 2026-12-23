@@ -3,25 +3,54 @@ package vault
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
-	"sync"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer"
 )
+
+// ExtractedBlock captures human-readable text for one indexed block along with
+// its owning top-level block ID.
+type ExtractedBlock struct {
+	BlockID         string `json:"block_id"`
+	TopLevelBlockID string `json:"top_level_block_id"`
+	BlockType       string `json:"block_type"`
+	HeadingLevel    int    `json:"heading_level,omitempty"`
+	Text            string `json:"text"`
+}
+
+// ExtractedHeading records one heading entry for outline views and navigation.
+type ExtractedHeading struct {
+	BlockID string `json:"block_id"`
+	Level   int    `json:"level"`
+	Text    string `json:"text"`
+}
+
+// ExtractedDocumentLink records one document-link occurrence inside a node.
+type ExtractedDocumentLink struct {
+	OccurrenceID  string `json:"occurrence_id,omitempty"`
+	SourceBlockID string `json:"source_block_id"`
+	DocumentID    string `json:"document_id"`
+	BlockID       string `json:"block_id,omitempty"`
+}
+
+// ExtractedDrawingRef identifies one immutable drawing revision referenced by a
+// document body.
+type ExtractedDrawingRef struct {
+	DrawingID string `json:"drawing_id"`
+	Version   int64  `json:"version"`
+}
 
 // ExtractedContent is the normalized, searchable derivation of one node.
 // Block IDs use stable anchors: KDoc block IDs, Markdown sec_<n>, drawing_text,
 // PDF page_<n>/pdf_comment_<id>, DOCX sec_<n>, or PPTX slide_<n>.
 type ExtractedContent struct {
-	Blocks      []kdoc.ExtractedBlock
-	Headings    []kdoc.HeadingItem
-	DocLinks    []kdoc.DocumentLinkRef
+	Blocks      []ExtractedBlock
+	Headings    []ExtractedHeading
+	DocLinks    []ExtractedDocumentLink
 	ObjectIDs   []string
-	DrawingRefs []kdoc.DrawingRef
+	DrawingRefs []ExtractedDrawingRef
 	PlainText   string
 	Warnings    []string
 	// BlockPages records explicit 1-based page numbers for shards whose page
@@ -47,15 +76,8 @@ type ContentExtractionInput struct {
 	ObjectAvailable bool
 }
 
-// Convenience aliases so extractor implementations outside package vault can
-// construct shard results without importing DocFabric's kdoc package directly.
-type ExtractedBlock = kdoc.ExtractedBlock
-type ExtractedHeading = kdoc.HeadingItem
-type ExtractedDocumentLink = kdoc.DocumentLinkRef
-type ExtractedDrawingRef = kdoc.DrawingRef
-
 // ContentExtractor extracts searchable shards, links, and object references for
-// a node. The registry holds one pluggable extractor per Document Type.
+// a node. Each DocTypeAdapter may supply one extractor.
 type ContentExtractor interface {
 	Extract(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error)
 }
@@ -65,64 +87,6 @@ type ContentExtractorFunc func(ctx context.Context, input ContentExtractionInput
 
 func (f ContentExtractorFunc) Extract(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
 	return f(ctx, input)
-}
-
-// contentExtractorRegistry maps each Document Type to its active extractor.
-type contentExtractorRegistry struct {
-	mu         sync.RWMutex
-	extractors map[DocType]ContentExtractor
-}
-
-func newContentExtractorRegistry() *contentExtractorRegistry {
-	return &contentExtractorRegistry{extractors: map[DocType]ContentExtractor{}}
-}
-
-// defaultContentExtractorRegistry returns the built-in extractors for kdoc,
-// markdown, drawing, and format-dispatched file nodes.
-func defaultContentExtractorRegistry() *contentExtractorRegistry {
-	r := newContentExtractorRegistry()
-	_ = r.Register(DocTypeKDoc, ContentExtractorFunc(extractKDocContent))
-	_ = r.Register(DocTypeMarkdown, ContentExtractorFunc(extractMarkdownContent))
-	_ = r.Register(DocTypeDrawing, ContentExtractorFunc(extractDrawingContent))
-	_ = r.Register(DocTypeFile, ContentExtractorFunc(extractBuiltInFileContent))
-	return r
-}
-
-// Register installs the extractor for docType, replacing any previous one.
-func (r *contentExtractorRegistry) Register(docType DocType, extractor ContentExtractor) error {
-	if r == nil {
-		return errors.New("vault: nil content extractor registry")
-	}
-	if !docType.Valid() {
-		return fmt.Errorf("%w: %q", ErrInvalidDocType, docType)
-	}
-	if extractor == nil {
-		return errors.New("vault: nil content extractor")
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.extractors == nil {
-		r.extractors = map[DocType]ContentExtractor{}
-	}
-	r.extractors[docType] = extractor
-	return nil
-}
-
-// Extract runs the registered extractor for docType, if any.
-func (r *contentExtractorRegistry) Extract(ctx context.Context, docType DocType, input ContentExtractionInput) (ExtractedContent, error) {
-	if r == nil {
-		return ExtractedContent{}, nil
-	}
-	r.mu.RLock()
-	extractor := r.extractors[docType]
-	r.mu.RUnlock()
-	if extractor == nil {
-		return ExtractedContent{}, nil
-	}
-	if ctx != nil && ctx.Err() != nil {
-		return ExtractedContent{}, ctx.Err()
-	}
-	return extractor.Extract(ctx, input)
 }
 
 // extractBuiltInFileContent dispatches the built-in generic file extractors by
@@ -140,59 +104,6 @@ func extractBuiltInFileContent(ctx context.Context, input ContentExtractionInput
 	}
 }
 
-func extractKDocContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
-	node := input.Node
-	if node == nil || node.Payload == nil || input.ReadPayload == nil {
-		return ExtractedContent{}, nil
-	}
-	raw, err := input.ReadPayload(ctx)
-	if err != nil {
-		return ExtractedContent{}, err
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return ExtractedContent{}, fmt.Errorf("%w: parse kdoc payload: %v", ErrInvalidDocument, err)
-	}
-	if doc == nil {
-		return ExtractedContent{}, nil
-	}
-	opts := kdoc.ExtractOptions{}
-	embedded := ExtractEmbeddedDrawingRefs(node.Sidecars)
-	if len(embedded) > 0 && input.ReadObject != nil {
-		texts := make(map[string]string, len(embedded))
-		for key, entry := range embedded {
-			drawingID, versionText, ok := strings.Cut(key, "#")
-			if !ok || drawingID == "" || entry.SchemaObjectID == "" {
-				continue
-			}
-			drwRaw, err := input.ReadObject(ctx, entry.SchemaObjectID)
-			if err != nil {
-				continue
-			}
-			var schema map[string]any
-			if json.Unmarshal(drwRaw, &schema) != nil {
-				continue
-			}
-			text := strings.TrimSpace(transfer.ExtractDrawingText(schema))
-			if text != "" {
-				texts[drawingID+":"+versionText] = text
-			}
-		}
-		if len(texts) > 0 {
-			opts.DrawingTexts = texts
-		}
-	}
-	idx := kdoc.ExtractIndexWithOptions(doc, opts)
-	return ExtractedContent{
-		Blocks:      idx.Blocks,
-		Headings:    idx.Headings,
-		DocLinks:    idx.DocLinks,
-		ObjectIDs:   idx.AssetIDs,
-		DrawingRefs: idx.DrawingRefs,
-		PlainText:   idx.PlainText,
-	}, nil
-}
-
 func extractMarkdownContent(ctx context.Context, input ContentExtractionInput) (ExtractedContent, error) {
 	if input.Node == nil {
 		return ExtractedContent{}, nil
@@ -203,12 +114,12 @@ func extractMarkdownContent(ctx context.Context, input ContentExtractionInput) (
 	}
 	sections := ParseMarkdownSections(data)
 	out := ExtractedContent{
-		Blocks:   make([]kdoc.ExtractedBlock, 0, len(sections)),
-		Headings: make([]kdoc.HeadingItem, 0, len(sections)),
+		Blocks:   make([]ExtractedBlock, 0, len(sections)),
+		Headings: make([]ExtractedHeading, 0, len(sections)),
 	}
 	var plain strings.Builder
 	for i, sec := range sections {
-		out.Blocks = append(out.Blocks, kdoc.ExtractedBlock{
+		out.Blocks = append(out.Blocks, ExtractedBlock{
 			BlockID:         sec.BlockID,
 			TopLevelBlockID: sec.BlockID,
 			BlockType:       "section",
@@ -216,7 +127,7 @@ func extractMarkdownContent(ctx context.Context, input ContentExtractionInput) (
 			Text:            sec.Text,
 		})
 		if sec.Level > 0 && strings.TrimSpace(sec.Heading) != "" {
-			out.Headings = append(out.Headings, kdoc.HeadingItem{
+			out.Headings = append(out.Headings, ExtractedHeading{
 				BlockID: sec.BlockID,
 				Level:   sec.Level,
 				Text:    sec.Heading,
@@ -248,7 +159,7 @@ func extractDrawingContent(ctx context.Context, input ContentExtractionInput) (E
 	text := strings.TrimSpace(transfer.ExtractDrawingText(schema))
 	out := ExtractedContent{PlainText: text}
 	if text != "" {
-		out.Blocks = []kdoc.ExtractedBlock{{
+		out.Blocks = []ExtractedBlock{{
 			BlockID:         "drawing_text",
 			TopLevelBlockID: "drawing_text",
 			BlockType:       "drawing",
@@ -283,7 +194,7 @@ func extractPlainFileContent(ctx context.Context, input ContentExtractionInput) 
 	}
 	return ExtractedContent{
 		PlainText: text,
-		Blocks: []kdoc.ExtractedBlock{{
+		Blocks: []ExtractedBlock{{
 			BlockID:         "sec_1",
 			TopLevelBlockID: "sec_1",
 			BlockType:       "text",

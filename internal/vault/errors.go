@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
 var (
@@ -86,10 +84,17 @@ func NewCapabilityUnsupportedError(docType DocType, capability string) error {
 	return &CapabilityUnsupportedError{DocType: docType, Capability: capability}
 }
 
-// ValidationError carries the KDoc validator issues for an invalid document.
+// ValidationIssue describes a single format validation problem in a payload.
+type ValidationIssue struct {
+	Path    string `json:"path"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// ValidationError carries validator issues for an invalid document payload.
 // It unwraps to ErrInvalidDocument.
 type ValidationError struct {
-	Issues []kdoc.Issue
+	Issues []ValidationIssue
 }
 
 func (e *ValidationError) Error() string {

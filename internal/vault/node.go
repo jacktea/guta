@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/jacktea/DocFabric/pkg/kdoc"
 )
 
 // NodeFileSuffix is the extension for all node envelope files under nodes/.
@@ -92,7 +90,8 @@ type Node struct {
 	Sidecars       map[string]ObjectRef `json:"sidecars,omitempty"`
 	Meta           map[string]any       `json:"meta,omitempty"`
 
-	objectReader func(objectID string) ([]byte, error)
+	objectReader  func(objectID string) ([]byte, error)
+	inlineScanner func(docType DocType, raw []byte) []string
 }
 
 // EmbeddedDrawingSidecarKey returns the canonical sidecar key
@@ -304,21 +303,16 @@ func (n *Node) ReferencedObjectIDs() []string {
 		add(ref.ObjectID)
 	}
 	if n.Payload != nil && n.objectReader != nil {
-		switch n.EffectiveDocType() {
-		case DocTypeKDoc:
-			if data, err := n.objectReader(n.Payload.ObjectID); err == nil {
-				var doc map[string]any
-				if json.Unmarshal(data, &doc) == nil && doc != nil {
-					for _, id := range kdoc.ExtractIndex(doc).AssetIDs {
-						add(id)
-					}
-				}
+		docType := n.EffectiveDocType()
+		if data, err := n.objectReader(n.Payload.ObjectID); err == nil {
+			var ids []string
+			if n.inlineScanner != nil {
+				ids = n.inlineScanner(docType, data)
+			} else if scanned, ok, serr := effectiveScanInlineObjectIDs(nil, docType, data); ok && serr == nil {
+				ids = scanned
 			}
-		case DocTypeMarkdown:
-			if data, err := n.objectReader(n.Payload.ObjectID); err == nil {
-				for _, id := range ExtractMarkdownObjectIDs(data) {
-					seen[id] = struct{}{}
-				}
+			for _, id := range ids {
+				add(id)
 			}
 		}
 	}
@@ -423,23 +417,40 @@ func (v *Vault) StoreKDocPayload(ctx context.Context, body map[string]any) (*Obj
 	if err != nil {
 		return nil, err
 	}
-	if err := ValidateKDoc(normalized); err != nil {
-		return nil, err
+	adapter, ok := v.DocTypeAdapter(DocTypeKDoc)
+	if !ok || adapter.CanonicalizeAndValidate == nil {
+		return nil, fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/gota/internal/vault/adapters/kdoc)", ErrInvalidDocument)
 	}
-	canonical, err := CanonicalJSON(normalized)
+	canonical, err := canonicalizeAndValidateWithAdapter(adapter, normalized)
 	if err != nil {
 		return nil, err
 	}
-	rec, err := v.commitObjectBytes(ctx, "json", KDocMimeType, canonical)
+	filename := adapter.DefaultFilename
+	if filename == "" {
+		filename = KDocPayloadFilename
+	}
+	mimeType := adapter.DefaultMimeType
+	if mimeType == "" {
+		mimeType = KDocMimeType
+	}
+	schemaVer := adapter.DefaultSchemaVersion
+	if schemaVer <= 0 {
+		schemaVer = KDocPayloadSchemaVersion
+	}
+	ext := adapter.DefaultExtension
+	if ext == "" {
+		ext = "json"
+	}
+	rec, err := v.commitObjectBytes(ctx, ext, mimeType, canonical)
 	if err != nil {
 		return nil, err
 	}
 	return &ObjectRef{
 		ObjectID:      rec.SHA256,
-		Filename:      KDocPayloadFilename,
-		MimeType:      KDocMimeType,
+		Filename:      filename,
+		MimeType:      mimeType,
 		ByteSize:      rec.ByteSize,
-		SchemaVersion: KDocPayloadSchemaVersion,
+		SchemaVersion: schemaVer,
 	}, nil
 }
 
@@ -564,7 +575,7 @@ func NormalizeKDoc(doc map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-// ValidateKDoc validates a KDoc document against the formal KDoc V1 schema.
+// ValidateKDoc validates a KDoc document using the globally registered kdoc adapter.
 // Invalid documents return a *ValidationError wrapping ErrInvalidDocument.
 func ValidateKDoc(doc map[string]any) error {
 	normalized, err := NormalizeKDoc(doc)
@@ -572,11 +583,12 @@ func ValidateKDoc(doc map[string]any) error {
 		return err
 	}
 	if normalized == nil {
-		return &ValidationError{Issues: []kdoc.Issue{{Path: "", Code: "schema", Message: "must be object"}}}
+		return &ValidationError{Issues: []ValidationIssue{{Path: "", Code: "schema", Message: "must be object"}}}
 	}
-	verdict, issues := kdoc.NewFormal().Validate(normalized)
-	if verdict != kdoc.VerdictValid {
-		return &ValidationError{Issues: issues}
+	adapter, ok := RegisteredDocTypeAdapter(DocTypeKDoc)
+	if !ok || adapter.CanonicalizeAndValidate == nil {
+		return fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/gota/internal/vault/adapters/kdoc)", ErrInvalidDocument)
 	}
-	return nil
+	_, err = canonicalizeAndValidateWithAdapter(adapter, normalized)
+	return err
 }

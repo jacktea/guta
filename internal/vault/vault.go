@@ -52,6 +52,7 @@ type Options struct {
 	Cipher               BlobCipher
 	PDFPageExtractor     PDFPageExtractor
 	ExtractionTimeout    time.Duration
+	DocTypeAdapters      []DocTypeAdapter
 }
 
 // Option mutates Vault options.
@@ -110,6 +111,14 @@ func WithObjectGCSafetyWindow(window time.Duration) Option {
 	}
 }
 
+// WithDocTypeAdapter installs a per-Vault DocTypeAdapter override without
+// mutating the global registry.
+func WithDocTypeAdapter(adapter DocTypeAdapter) Option {
+	return func(o *Options) {
+		o.DocTypeAdapters = append(o.DocTypeAdapters, adapter)
+	}
+}
+
 func resolveOptions(opts []Option) Options {
 	o := Options{
 		Clock:                time.Now,
@@ -154,7 +163,7 @@ type Vault struct {
 	opts       Options
 	index      *IndexDB
 	syncState  *SyncStateDB
-	extractors *contentExtractorRegistry
+	adapters   *docTypeAdapterRegistry
 	indexQueue *indexQueue
 
 	pdfExtractorMu sync.RWMutex
@@ -272,6 +281,12 @@ func OpenVault(ctx context.Context, root string, opts ...Option) (*Vault, error)
 }
 
 func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (*Vault, error) {
+	adapters := newDocTypeAdapterRegistry()
+	for _, a := range opts.DocTypeAdapters {
+		if err := adapters.register(a); err != nil {
+			return nil, err
+		}
+	}
 	v := &Vault{
 		root:                 absRoot,
 		meta:                 meta,
@@ -279,7 +294,7 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 		objectGCSafetyWindow: opts.ObjectGCSafetyWindow,
 		selfWrites:           map[string]string{},
 		selfDeletes:          map[string]bool{},
-		extractors:           defaultContentExtractorRegistry(),
+		adapters:             adapters,
 		indexWarnings:        map[string]error{},
 		pdfExtractor:         opts.PDFPageExtractor,
 	}
@@ -515,12 +530,12 @@ func (v *Vault) NotifyObjectAvailable(ctx context.Context, objectID string) {
 }
 
 // RegisterContentExtractor installs the pluggable extractor for docType,
-// replacing the previous extractor for that Document Type.
+// replacing the previous extractor for that Document Type on this Vault.
 func (v *Vault) RegisterContentExtractor(docType DocType, extractor ContentExtractor) error {
-	if v == nil || v.extractors == nil {
-		return errors.New("vault: content extractor registry unavailable")
+	if v == nil || v.adapters == nil {
+		return errors.New("vault: adapter registry unavailable")
 	}
-	return v.extractors.Register(docType, extractor)
+	return v.adapters.setExtractor(docType, extractor)
 }
 
 // SyncState returns the local sync state database handle.
