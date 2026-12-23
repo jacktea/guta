@@ -186,25 +186,11 @@ export function normalizeDrawingSchema(
 }
 
 /**
- * Shadow DOM overrides injected into <drawing-board-designer> for the
- * standalone editor so the canvas sits flush with zero outer border or radius.
- */
-export const STANDALONE_DESIGNER_CHROME_CSS = `
-  .shell {
-    border: 0 !important;
-    border-radius: 0 !important;
-  }
-`;
-
-/**
  * Shadow DOM chrome overrides injected into <drawing-board-designer> for the
  * embedded modal editor, matching DocFabric's minimal full-screen bar.
+ * Upstream @drawing-board/designer ships without outer border/radius by default.
  */
 export const EMBEDDED_DESIGNER_CHROME_CSS = `
-  .shell {
-    border: 0 !important;
-    border-radius: 0 !important;
-  }
   .command-bar {
     gap: 8px;
     padding: 8px 14px;

@@ -23,7 +23,6 @@ import {
   normalizeDrawingSchema,
   parseDrawingSchemaJson,
   prepareDrawingBundle,
-  STANDALONE_DESIGNER_CHROME_CSS,
   type DrawingDesignerElementLike,
   type DrawingDesignerModuleLike,
 } from "./drawingShared.ts";
@@ -281,15 +280,7 @@ async function mountDrawingPlugin(
       darkTheme: DEFAULT_DARK_THEME,
     });
 
-  const injectStandaloneChromeStyle = (el: DrawingDesignerElementLike) => {
-    const shadow = el.shadowRoot;
-    if (!shadow) return;
-    if (!shadow.querySelector?.('style[data-gota-drawing-standalone="1"]')) {
-      const style = doc.createElement("style");
-      style.setAttribute("data-gota-drawing-standalone", "1");
-      style.textContent = STANDALONE_DESIGNER_CHROME_CSS;
-      shadow.appendChild(style);
-    }
+  const syncDesignerTheme = (el: DrawingDesignerElementLike) => {
     syncDrawingDesignerShadowTheme(el, doc, currentThemeDef());
   };
 
@@ -594,8 +585,6 @@ async function mountDrawingPlugin(
       el.style.display = "block";
       el.style.width = "100%";
       el.style.height = "100%";
-      el.style.setProperty?.("--drawing-board-designer-border-radius", "0px");
-      el.style.setProperty?.("--drawing-board-designer-border-color", "transparent");
     }
     el.modelElements = [];
     el.viewSchema = initialSchema;
@@ -635,10 +624,10 @@ async function mountDrawingPlugin(
     });
     stage.appendChild(el as unknown as Node);
     designer = el;
-    injectStandaloneChromeStyle(el);
+    syncDesignerTheme(el);
     if (typeof MutationObserver === "function" && el.shadowRoot) {
       shadowObserver = new MutationObserver(() => {
-        injectStandaloneChromeStyle(el);
+        syncDesignerTheme(el);
       });
       shadowObserver.observe(el.shadowRoot, { childList: true, subtree: true });
     }
@@ -647,7 +636,7 @@ async function mountDrawingPlugin(
     } catch {
       // custom element may not expose updateComplete in lightweight hosts
     }
-    injectStandaloneChromeStyle(el);
+    syncDesignerTheme(el);
     setStatus("");
   };
 

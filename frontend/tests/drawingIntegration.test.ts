@@ -329,12 +329,10 @@ test("drawing plugin removes shell border radius, saves latest schema-change pay
       content_hash: `sha256:${"a".repeat(64)}`,
     });
 
-    // Standalone designer removes outer border and border-radius.
-    assert.equal(fakeEl.style?.getPropertyValue("--drawing-board-designer-border-radius"), "0px");
-    assert.equal(fakeEl.style?.getPropertyValue("--drawing-board-designer-border-color"), "transparent");
-    const injected = fakeEl.shadowRoot?.querySelector('style[data-gota-drawing-standalone="1"]');
-    assert.ok(injected);
-    assert.ok((injected?.textContent ?? "").includes("border-radius: 0"));
+    // Upstream @drawing-board/designer ships without outer border/radius by default;
+    // standalone host no longer injects redundant border-reset CSS overrides.
+    assert.equal(fakeEl.shadowRoot?.querySelector('style[data-gota-drawing-standalone="1"]'), null);
+    assert.ok(fakeEl.shadowRoot?.querySelector('style[data-gota-theme="1"]'));
 
     // Simulate real @drawing-board/designer behavior: getter `viewSchema` stays
     // at initial input while edits arrive via `schema-change` event detail.
