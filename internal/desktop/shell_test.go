@@ -789,3 +789,186 @@ func TestBreadcrumbInlineRenameAndDocTypeSpecificToolbarMenus(t *testing.T) {
 	}
 	tt.CloseMenu()
 }
+
+func TestExplorerContextMenus(t *testing.T) {
+	ui.TakeTurn(t)
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+
+	// Without an open vault, right-clicking blank space in the explorer shows no menu.
+	tt.RightClickAt(ui.Point{X: 140, Y: 400})
+	tt.Frame()
+	if menu := tt.Menu(); len(menu) != 0 {
+		t.Fatalf("expected no context menu without active vault, got %v", menu)
+	}
+
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	folder, err := state.CreateFolder(ctx, "", "目录")
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	doc, err := state.CreateDocument(ctx, "", "根文档", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	state.SelectNode(folder.ID)
+	tt.Frame()
+
+	waitForItemCount := func(want int) []desktop.TreeItem {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			tt.Frame()
+			items := state.TreeItems.Peek()
+			if len(items) == want {
+				return items
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		items := state.TreeItems.Peek()
+		t.Fatalf("timed out waiting for %d tree items, got %d (status=%q, items=%+v)", want, len(items), state.StatusMessage.Peek(), items)
+		return nil
+	}
+
+	// 1. Blank area right-click shows root-creation items even when a folder is selected.
+	tt.RightClickAt(ui.Point{X: 140, Y: 500})
+	tt.Frame()
+	blankMenu := tt.Menu()
+	if !slices.Equal(blankMenu, []string{"在此新建文档", "在此新建文件夹", "在此新建画板"}) {
+		t.Fatalf("blank area menu = %v, want [在此新建文档 在此新建文件夹 在此新建画板]", blankMenu)
+	}
+	tt.ChooseMenuItem("在此新建文档")
+	items := waitForItemCount(3)
+	var rootNoteID string
+	for _, it := range items {
+		if it.ID != folder.ID && it.ID != doc.ID {
+			if it.ParentID != "" {
+				t.Fatalf("blank area new note parent = %q, want root", it.ParentID)
+			}
+			rootNoteID = it.ID
+		}
+	}
+	if rootNoteID == "" {
+		t.Fatal("expected root note created from blank area menu")
+	}
+
+	tt.Frame()
+	tt.RightClickAt(ui.Point{X: 140, Y: 500})
+	tt.Frame()
+	tt.ChooseMenuItem("在此新建文件夹")
+	items = waitForItemCount(4)
+	var rootFolderID string
+	for _, it := range items {
+		if it.ID != folder.ID && it.ID != doc.ID && it.ID != rootNoteID {
+			if it.ParentID != "" || it.Kind != vault.NodeKindFolder {
+				t.Fatalf("blank area new folder = %+v, want root folder", it)
+			}
+			rootFolderID = it.ID
+		}
+	}
+	state.CancelInlineRename()
+
+	tt.Frame()
+	tt.RightClickAt(ui.Point{X: 140, Y: 500})
+	tt.Frame()
+	tt.ChooseMenuItem("在此新建画板")
+	items = waitForItemCount(5)
+	var rootDrawingID string
+	for _, it := range items {
+		if it.ID != folder.ID && it.ID != doc.ID && it.ID != rootNoteID && it.ID != rootFolderID {
+			if it.ParentID != "" || it.DocType != string(vault.DocTypeDrawing) {
+				t.Fatalf("blank area new drawing = %+v, want root drawing", it)
+			}
+			rootDrawingID = it.ID
+		}
+	}
+	if rootDrawingID == "" {
+		t.Fatal("expected root drawing created from blank area menu")
+	}
+
+	// 2. Folder node right-click shows child note, child folder, and child drawing.
+	tt.Frame()
+	if err := tt.RightClick("目录"); err != nil {
+		t.Fatalf("RightClick 目录: %v", err)
+	}
+	tt.Frame()
+	folderMenu := tt.Menu()
+	for _, want := range []string{"新建子文档", "新建子文件夹", "新建子画板"} {
+		if !slices.Contains(folderMenu, want) {
+			t.Fatalf("folder menu missing %q: %v", want, folderMenu)
+		}
+	}
+	for _, unwanted := range []string{"在此新建文档", "在此新建文件夹", "在此新建画板"} {
+		if slices.Contains(folderMenu, unwanted) {
+			t.Fatalf("folder menu should not contain %q: %v", unwanted, folderMenu)
+		}
+	}
+	tt.ChooseMenuItem("新建子文件夹")
+	items = waitForItemCount(6)
+	var childFolderID string
+	for _, it := range items {
+		if it.ParentID == folder.ID && it.Kind == vault.NodeKindFolder {
+			childFolderID = it.ID
+		}
+	}
+	if childFolderID == "" {
+		t.Fatalf("expected child folder under %s, items=%+v", folder.ID, items)
+	}
+	state.CancelInlineRename()
+
+	// 3. Document node right-click shows child note & child drawing, NOT child folder,
+	// and creates children directly under the document rather than at root.
+	tt.Frame()
+	if err := tt.RightClick("根文档"); err != nil {
+		t.Fatalf("RightClick 根文档: %v", err)
+	}
+	tt.Frame()
+	docMenu := tt.Menu()
+	for _, want := range []string{"新建子文档", "新建子画板"} {
+		if !slices.Contains(docMenu, want) {
+			t.Fatalf("doc menu missing %q: %v", want, docMenu)
+		}
+	}
+	for _, unwanted := range []string{"新建子文件夹", "在此新建文档", "在此新建文件夹", "在此新建画板"} {
+		if slices.Contains(docMenu, unwanted) {
+			t.Fatalf("doc menu should not contain %q: %v", unwanted, docMenu)
+		}
+	}
+	tt.ChooseMenuItem("新建子文档")
+	items = waitForItemCount(7)
+	var childDocID string
+	for _, it := range items {
+		if it.ParentID == doc.ID && it.Kind == vault.NodeKindDocument && it.DocType == string(vault.DocTypeKDoc) {
+			childDocID = it.ID
+		}
+	}
+	if childDocID == "" {
+		t.Fatalf("expected child note under doc %s, items=%+v", doc.ID, items)
+	}
+
+	// Container document (now has a child) still must not offer 新建子文件夹.
+	tt.Frame()
+	if err := tt.RightClick("根文档"); err != nil {
+		t.Fatalf("RightClick container 根文档: %v", err)
+	}
+	tt.Frame()
+	containerDocMenu := tt.Menu()
+	if slices.Contains(containerDocMenu, "新建子文件夹") {
+		t.Fatalf("container doc menu should not contain 新建子文件夹: %v", containerDocMenu)
+	}
+	tt.ChooseMenuItem("新建子画板")
+	items = waitForItemCount(8)
+	var childDrawingID string
+	for _, it := range items {
+		if it.ParentID == doc.ID && it.DocType == string(vault.DocTypeDrawing) {
+			childDrawingID = it.ID
+		}
+	}
+	if childDrawingID == "" {
+		t.Fatalf("expected child drawing under doc %s, items=%+v", doc.ID, items)
+	}
+}

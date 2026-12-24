@@ -5,11 +5,9 @@ go 1.27.3
 require (
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/fsnotify/fsnotify v1.9.0
-	github.com/jacktea/DocFabric/pkg v0.0.0
+	github.com/jacktea/DocFabric/pkg v0.0.0-20261223102606-3d395c8fbdfc
 	github.com/ncruces/go-sqlite3 v0.39.0
 )
-
-replace github.com/jacktea/DocFabric/pkg => ../DocFabric/pkg
 
 require (
 	github.com/cloudflare/circl v1.6.2 // indirect
@@ -17,9 +15,13 @@ require (
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
+	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
+	github.com/srwiley/rasterx v0.0.0-20210519020934-456a8d69b780 // indirect
+	github.com/yuin/goldmark v1.7.8 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

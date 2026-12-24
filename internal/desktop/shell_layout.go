@@ -1122,7 +1122,28 @@ func fileExplorerView(st *ShellState) {
 		})
 
 		// Main scrollable hierarchical directory tree.
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().
+			Style(s.Grow(1), s.MinHeight(0)).
+			ContextMenu(func(m *ui.Menu) {
+				if st.app.ActiveVault() == nil || strings.TrimSpace(st.VaultPath.Peek()) == "" {
+					return
+				}
+				ct := st.T()
+				m.Item(ct.CtxNewNoteHere).OnClick(func() {
+					st.dispatchTabAction(func() {
+						_, _ = st.CreateUntitledDocument(context.Background(), "")
+					})
+				})
+				m.Item(ct.CtxNewFolderHere).OnClick(func() {
+					_, _ = st.CreateUntitledFolder(context.Background(), "")
+				})
+				m.Item(ct.CtxNewDrawingHere).OnClick(func() {
+					st.dispatchTabAction(func() {
+						_, _ = st.CreateUntitledDrawing(context.Background(), "")
+					})
+				})
+			}).
+			Children(func() {
 			treeContainer := ui.Column().Style(s.Width(s.Fill), s.MinHeight(200), s.Padding(6, 4, 28, 4), s.Gap(0))
 			treeContainer.OnDragOver(func(p treeDragPayload, over bool) {
 				if !over {
@@ -1211,23 +1232,22 @@ func fileExplorerView(st *ShellState) {
 								}).
 								ContextMenu(func(m *ui.Menu) {
 									ct := st.T()
-									m.Item(ct.CtxNewNoteHere).OnClick(func() {
+									m.Item(ct.CtxNewChildNote).OnClick(func() {
 										st.SelectNode(it.ID)
-										parentID := st.targetParentForCreate(it.ID)
 										st.dispatchTabAction(func() {
-											_, _ = st.CreateUntitledDocument(context.Background(), parentID)
+											_, _ = st.CreateUntitledDocument(context.Background(), it.ID)
 										})
 									})
-									m.Item(ct.CtxNewFolderHere).OnClick(func() {
+									if isFolder {
+										m.Item(ct.CtxNewChildFolder).OnClick(func() {
+											st.SelectNode(it.ID)
+											_, _ = st.CreateUntitledFolder(context.Background(), it.ID)
+										})
+									}
+									m.Item(ct.CtxNewChildDrawing).OnClick(func() {
 										st.SelectNode(it.ID)
-										parentID := st.targetParentForCreate(it.ID)
-										_, _ = st.CreateUntitledFolder(context.Background(), parentID)
-									})
-									m.Item(ct.CtxNewDrawingHere).OnClick(func() {
-										st.SelectNode(it.ID)
-										parentID := st.targetParentForCreate(it.ID)
 										st.dispatchTabAction(func() {
-											_, _ = st.CreateUntitledDrawing(context.Background(), parentID)
+											_, _ = st.CreateUntitledDrawing(context.Background(), it.ID)
 										})
 									})
 									m.Separator()

@@ -61,12 +61,15 @@ type UITexts struct {
 	DocTitlePlaceholder string
 
 	// Context menu
-	CtxNewNoteHere    string
-	CtxNewFolderHere  string
-	CtxNewDrawingHere string
-	CtxRename         string
-	CtxNodeActions    string
-	CtxDelete         string
+	CtxNewNoteHere     string
+	CtxNewFolderHere   string
+	CtxNewDrawingHere  string
+	CtxNewChildNote    string
+	CtxNewChildFolder  string
+	CtxNewChildDrawing string
+	CtxRename          string
+	CtxNodeActions     string
+	CtxDelete          string
 
 	// Tabs & Workspace
 	NewTab             string
@@ -439,12 +442,15 @@ var zhCNTexts = UITexts{
 	UntitledDrawing:     "未命名画板",
 	DocTitlePlaceholder: "未命名",
 
-	CtxNewNoteHere:    "在此新建文档",
-	CtxNewFolderHere:  "在此新建文件夹",
-	CtxNewDrawingHere: "在此新建画板",
-	CtxRename:         "重命名",
-	CtxNodeActions:    "重命名 / 移动 / 排序...",
-	CtxDelete:         "移至回收站",
+	CtxNewNoteHere:     "在此新建文档",
+	CtxNewFolderHere:   "在此新建文件夹",
+	CtxNewDrawingHere:  "在此新建画板",
+	CtxNewChildNote:    "新建子文档",
+	CtxNewChildFolder:  "新建子文件夹",
+	CtxNewChildDrawing: "新建子画板",
+	CtxRename:          "重命名",
+	CtxNodeActions:     "重命名 / 移动 / 排序...",
+	CtxDelete:          "移至回收站",
 
 	NewTab:             "新建标签",
 	ScrollTabsLeft:     "向左滚动标签",
@@ -808,12 +814,15 @@ var enUSTexts = UITexts{
 	UntitledDrawing:     "Untitled drawing",
 	DocTitlePlaceholder: "Untitled",
 
-	CtxNewNoteHere:    "New Note Here",
-	CtxNewFolderHere:  "New Folder Here",
-	CtxNewDrawingHere: "New Drawing Here",
-	CtxRename:         "Rename",
-	CtxNodeActions:    "Rename / Move / Sort...",
-	CtxDelete:         "Move to Trash",
+	CtxNewNoteHere:     "New Note Here",
+	CtxNewFolderHere:   "New Folder Here",
+	CtxNewDrawingHere:  "New Drawing Here",
+	CtxNewChildNote:    "New Child Note",
+	CtxNewChildFolder:  "New Child Folder",
+	CtxNewChildDrawing: "New Child Drawing",
+	CtxRename:          "Rename",
+	CtxNodeActions:     "Rename / Move / Sort...",
+	CtxDelete:          "Move to Trash",
 
 	NewTab:             "New Tab",
 	ScrollTabsLeft:     "Scroll Tabs Left",
