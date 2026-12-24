@@ -1,10 +1,16 @@
 import { normalizeSiteLocale } from "./i18n.ts";
 
+export interface ReadOnlyPdfViewerConfigOptions {
+  hasAnnotations?: boolean;
+}
+
 export function buildReadOnlyPdfViewerConfig(
   themeMode: "light" | "dark",
   locale: string | undefined,
+  options?: ReadOnlyPdfViewerConfigOptions,
 ): Record<string, unknown> {
   const normalizedLocale = normalizeSiteLocale(locale) === "en" ? "en-US" : "zh-CN";
+  const hasAnnotations = Boolean(options?.hasAnnotations);
   return {
     persistence: "none",
     locale: normalizedLocale,
@@ -37,7 +43,7 @@ export function buildReadOnlyPdfViewerConfig(
     layout: {
       toolbarPosition: "top",
       leftPanelVisible: true,
-      rightPanelVisible: false,
+      rightPanelVisible: hasAnnotations,
       pageIndicator: true,
       header: false,
     },

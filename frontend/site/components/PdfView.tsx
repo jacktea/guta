@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { pdfJsResources } from "../../src/plugins/pdfResources.ts";
 import type { ThemeDefinition } from "../../src/theme.ts";
-import { formatBytes, type SiteTexts } from "../i18n.ts";
+import type { SiteTexts } from "../i18n.ts";
 import { buildReadOnlyPdfViewerConfig } from "../pdfConfig.ts";
 import { applySiteThemeToPdfViewer } from "../theme.ts";
 import type { DocPayload } from "../types.ts";
@@ -26,6 +26,7 @@ export function PdfView({ doc, theme, texts }: PdfViewProps) {
 
   const pdf = doc.pdf;
   const pdfUrl = pdf && !pdf.missing ? pdf.url : "";
+  const hasAnnotations = Boolean(pdf?.has_annotations);
 
   useEffect(() => {
     if (!pdfUrl) return;
@@ -47,7 +48,9 @@ export function PdfView({ doc, theme, texts }: PdfViewProps) {
         viewer.style.height = "100%";
         viewer.style.display = "block";
         viewer.style.setProperty("--pv-header-height", "0px");
-        viewer.setConfig?.(buildReadOnlyPdfViewerConfig(theme.mode, texts.locale));
+        viewer.setConfig?.(
+          buildReadOnlyPdfViewerConfig(theme.mode, texts.locale, { hasAnnotations }),
+        );
         applySiteThemeToPdfViewer(viewer, theme);
         host.appendChild(viewer);
         viewerRef.current = viewer;
@@ -84,37 +87,36 @@ export function PdfView({ doc, theme, texts }: PdfViewProps) {
       viewerRef.current = null;
       host.innerHTML = "";
     };
-  }, [pdfUrl, pdf?.has_annotations, pdf?.annotations_url, texts.locale]);
+  }, [pdfUrl, hasAnnotations, pdf?.annotations_url, texts.locale]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
-    viewer.setConfig?.(buildReadOnlyPdfViewerConfig(theme.mode, texts.locale));
+    viewer.setConfig?.(
+      buildReadOnlyPdfViewerConfig(theme.mode, texts.locale, { hasAnnotations }),
+    );
     applySiteThemeToPdfViewer(viewer, theme);
-  }, [theme, texts.locale]);
+  }, [theme, texts.locale, hasAnnotations]);
 
   if (!pdfUrl) {
     return (
-      <div className="gota-site-placeholder" role="status">
-        {texts.pdfMissing}
+      <div className="gota-site-full-empty">
+        <div className="gota-site-placeholder" role="status">
+          {texts.pdfMissing}
+        </div>
       </div>
     );
   }
 
   return (
     <div className="gota-site-pdf">
-      <div className="gota-site-pdf-bar">
-        <span className="gota-site-pdf-meta">
-          {pdf?.filename || doc.title}
-          {pdf?.byte_size ? ` · ${formatBytes(pdf.byte_size)}` : ""}
-        </span>
-        <a className="gota-site-btn gota-site-btn-primary" href={pdfUrl} download={pdf?.filename || true}>
-          {texts.downloadPdf}
-        </a>
-      </div>
-      {status && <div className="gota-site-pdf-status">{status}</div>}
+      {status && (
+        <div className="gota-site-status-banner" role="status">
+          {status}
+        </div>
+      )}
       {error && (
-        <div className="gota-site-placeholder gota-site-error" role="alert">
+        <div className="gota-site-status-banner is-error" role="alert">
           {error}
         </div>
       )}

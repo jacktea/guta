@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DrawingView } from "./components/DrawingView.tsx";
 import { FileView } from "./components/FileView.tsx";
+import {
+  IconClose,
+  IconDownload,
+  IconInfo,
+  IconLink,
+  IconMonitor,
+  IconMoon,
+  IconPanelLeft,
+  IconSearch,
+  IconSun,
+  IconVault,
+  NodeTypeIcon,
+} from "./components/Icons.tsx";
 import { KdocView } from "./components/KdocView.tsx";
 import { Lightbox } from "./components/Lightbox.tsx";
 import { NavTree } from "./components/NavTree.tsx";
@@ -13,7 +26,7 @@ import {
   loadDocPayload,
   loadSiteData,
 } from "./data.ts";
-import { formatDate, getSiteTexts } from "./i18n.ts";
+import { formatBytes, formatDate, getSiteTexts } from "./i18n.ts";
 import type { LightboxItem } from "./kdocAdapter.ts";
 import {
   buildDocRoute,
@@ -43,12 +56,44 @@ function isPdfDoc(doc: DocPayload): boolean {
   return (doc.file?.filename ?? "").toLowerCase().endsWith(".pdf");
 }
 
+function extractNodePlainText(node: Record<string, unknown>): string {
+  if (typeof node.text === "string") return node.text;
+  const content = node.content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((child) =>
+      child && typeof child === "object"
+        ? extractNodePlainText(child as Record<string, unknown>)
+        : "",
+    )
+    .join("");
+}
+
+function bodyStartsWithTitleHeading(
+  body: Record<string, unknown> | undefined,
+  title: string | undefined,
+): boolean {
+  const normalizedTitle = (title ?? "").trim().toLowerCase();
+  if (!normalizedTitle || !body || !Array.isArray(body.content)) return false;
+  const first = body.content[0];
+  if (!first || typeof first !== "object") return false;
+  const node = first as Record<string, unknown>;
+  if (node.type !== "heading") return false;
+  const attrs = node.attrs as Record<string, unknown> | undefined;
+  const level = Number(attrs?.level ?? 0);
+  if (level !== 1) return false;
+  const headingText = extractNodePlainText(node).trim().toLowerCase();
+  return headingText !== "" && headingText === normalizedTitle;
+}
+
 function LinksSection({
   title,
   links,
+  onSelect,
 }: {
   title: string;
   links: readonly DocLink[] | undefined;
+  onSelect?: () => void;
 }) {
   if (!links || links.length === 0) return null;
   return (
@@ -57,7 +102,7 @@ function LinksSection({
       <ul>
         {links.map((link, idx) => (
           <li key={`${link.node_id}-${link.block_id ?? ""}-${idx}`}>
-            <a href={buildDocRoute(link.node_id, link.block_id)}>
+            <a href={buildDocRoute(link.node_id, link.block_id)} onClick={onSelect}>
               {link.title || link.node_id}
             </a>
           </li>
@@ -81,8 +126,10 @@ export function App() {
       return false;
     }
   });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
 
   const [doc, setDoc] = useState<DocPayload | null>(null);
@@ -128,11 +175,13 @@ export function App() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setSearchOpen((prev) => !prev);
+      } else if (event.key === "Escape" && infoOpen) {
+        setInfoOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [infoOpen]);
 
   const texts = useMemo(() => getSiteTexts(site?.locale), [site?.locale]);
   const effectiveTheme = useMemo(
@@ -152,6 +201,14 @@ export function App() {
     });
   };
 
+  const handleToggleSidebar = () => {
+    if (window.matchMedia?.("(max-width: 760px)").matches) {
+      setDrawerOpen((prev) => !prev);
+    } else {
+      setSidebarCollapsed((prev) => !prev);
+    }
+  };
+
   const activeDocId = useMemo(() => {
     if (route.kind === "doc") return route.nodeId;
     if (route.kind === "home" && site && !site.home_is_overview && site.home_node_id) {
@@ -165,6 +222,7 @@ export function App() {
   activeBlockIdRef.current = activeBlockId;
 
   useEffect(() => {
+    setInfoOpen(false);
     if (!activeDocId) {
       setDoc(null);
       setDocError("");
@@ -196,10 +254,16 @@ export function App() {
     };
   }, [activeDocId]);
 
+  const isPdf = Boolean(doc && isPdfDoc(doc));
+  const isDrawing = Boolean(doc && doc.doc_type === "drawing");
+  const isFullBleed = Boolean(activeDocId && doc && !docLoading && !docError && (isPdf || isDrawing));
+
   const tocItems = useMemo(() => {
     if (!doc || (doc.doc_type !== "kdoc" && doc.doc_type !== "markdown")) return [];
     return extractDocumentTocFromJson(doc.body);
   }, [doc]);
+
+  const hasToc = Boolean(activeDocId && doc && !docLoading && !docError && !isFullBleed && tocItems.length > 0);
 
   useEffect(() => {
     setActiveTocId(tocItems[0]?.id ?? null);
@@ -245,6 +309,7 @@ export function App() {
   const navigate = useCallback((href: string) => {
     window.location.hash = href;
     setDrawerOpen(false);
+    setInfoOpen(false);
   }, []);
 
   if (siteError) {
@@ -252,7 +317,11 @@ export function App() {
       <div className="gota-site-center">
         <h1>{texts.siteLoadError}</h1>
         <p>{siteError}</p>
-        <button type="button" className="gota-site-btn gota-site-btn-primary" onClick={() => loadSite(true)}>
+        <button
+          type="button"
+          className="gota-site-btn gota-site-btn-primary"
+          onClick={() => loadSite(true)}
+        >
           {texts.retry}
         </button>
       </div>
@@ -269,7 +338,154 @@ export function App() {
       : themeMode === "dark"
         ? texts.themeDark
         : texts.themeSystem;
-  const themeIcon = themeMode === "light" ? "☀" : themeMode === "dark" ? "☾" : "◐";
+  const themeIcon =
+    themeMode === "light" ? (
+      <IconSun size={15} />
+    ) : themeMode === "dark" ? (
+      <IconMoon size={15} />
+    ) : (
+      <IconMonitor size={15} />
+    );
+
+  const renderDocNavBar = () => {
+    if (route.kind === "folder") {
+      const folder = findSiteNode(site.tree, route.nodeId);
+      return (
+        <div className="gota-doc-navbar">
+          <nav className="gota-breadcrumbs" aria-label="Breadcrumb">
+            <a href={buildHomeRoute()}>{site.title}</a>
+            <span className="gota-crumb-sep">/</span>
+            <span className="gota-crumb-current">{folder?.title || route.nodeId}</span>
+          </nav>
+        </div>
+      );
+    }
+
+    if (route.kind === "tag") {
+      const tagEntry = site.tags.find((t) => t.tag === route.tag || t.display === route.tag);
+      return (
+        <div className="gota-doc-navbar">
+          <nav className="gota-breadcrumbs" aria-label="Breadcrumb">
+            <a href={buildHomeRoute()}>{site.title}</a>
+            <span className="gota-crumb-sep">/</span>
+            <span className="gota-crumb-current">#{tagEntry?.display || route.tag}</span>
+          </nav>
+        </div>
+      );
+    }
+
+    if (!activeDocId || !doc || docLoading || docError) {
+      return null;
+    }
+
+    const pdf = doc.pdf;
+    const pdfDownloadUrl = isPdf && pdf && !pdf.missing && pdf.url ? pdf.url : "";
+    const drawingEntry = isDrawing
+      ? doc.drawings?.["preview"] ?? Object.values(doc.drawings ?? {})[0]
+      : undefined;
+    const drawingDownloadUrl =
+      drawingEntry && !drawingEntry.missing
+        ? drawingEntry.svg_url || drawingEntry.png_url || ""
+        : "";
+    const fileDownloadUrl =
+      !isPdf && !isDrawing && doc.file && !doc.file.missing && doc.file.url ? doc.file.url : "";
+
+    const hasLinks = Boolean(doc.outlinks?.length || doc.backlinks?.length);
+    const hasInfo = Boolean(
+      hasLinks || doc.children?.length || doc.tags?.length || doc.updated_at || pdf?.byte_size,
+    );
+
+    const crumbs = doc.breadcrumbs ?? [];
+
+    return (
+      <div className="gota-doc-navbar">
+        <nav className="gota-breadcrumbs" aria-label="Breadcrumb">
+          {crumbs.length > 0 ? (
+            crumbs.map((crumb, idx) => {
+              const isLast = idx === crumbs.length - 1;
+              return (
+                <span key={crumb.id} className="gota-crumb-wrap">
+                  {idx > 0 && <span className="gota-crumb-sep">/</span>}
+                  {isLast ? (
+                    <span className="gota-crumb-current" title={crumb.title || crumb.id}>
+                      {crumb.title || crumb.id}
+                    </span>
+                  ) : (
+                    <a
+                      href={
+                        crumb.kind === "folder"
+                          ? buildFolderRoute(crumb.id)
+                          : buildDocRoute(crumb.id)
+                      }
+                      title={crumb.title || crumb.id}
+                    >
+                      {crumb.title || crumb.id}
+                    </a>
+                  )}
+                </span>
+              );
+            })
+          ) : (
+            <span className="gota-crumb-current" title={doc.title || doc.id}>
+              {doc.title || doc.id}
+            </span>
+          )}
+        </nav>
+
+        <div className="gota-doc-navbar-actions">
+          {pdfDownloadUrl && (
+            <a
+              className="gota-icon-btn"
+              href={pdfDownloadUrl}
+              download={pdf?.filename || true}
+              title={
+                pdf?.filename
+                  ? `${texts.downloadPdf} · ${pdf.filename}${pdf.byte_size ? ` (${formatBytes(pdf.byte_size)})` : ""}`
+                  : texts.downloadPdf
+              }
+              aria-label={texts.downloadPdf}
+            >
+              <IconDownload size={14} />
+            </a>
+          )}
+          {drawingDownloadUrl && (
+            <a
+              className="gota-icon-btn"
+              href={drawingDownloadUrl}
+              download
+              title={texts.download}
+              aria-label={texts.download}
+            >
+              <IconDownload size={14} />
+            </a>
+          )}
+          {fileDownloadUrl && (
+            <a
+              className="gota-icon-btn"
+              href={fileDownloadUrl}
+              download={doc.file?.filename || true}
+              title={texts.download}
+              aria-label={texts.download}
+            >
+              <IconDownload size={14} />
+            </a>
+          )}
+          {(isFullBleed ? hasInfo : hasLinks) && (
+            <button
+              type="button"
+              className={`gota-icon-btn${infoOpen ? " is-active" : ""}`}
+              onClick={() => setInfoOpen((prev) => !prev)}
+              title={isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}
+              aria-label={isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}
+              aria-pressed={infoOpen}
+            >
+              {isFullBleed ? <IconInfo size={14} /> : <IconLink size={14} />}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const renderMain = () => {
     if (route.kind === "folder") {
@@ -289,7 +505,12 @@ export function App() {
                     : buildDocRoute(child.id);
                 return (
                   <a key={child.id} href={href} className="gota-child-card">
-                    <div className="gota-child-card-title">{child.title || child.id}</div>
+                    <div className="gota-child-card-title">
+                      <span className="gota-child-card-icon" aria-hidden="true">
+                        <NodeTypeIcon node={child} size={14} />
+                      </span>
+                      <span>{child.title || child.id}</span>
+                    </div>
                     <div className="gota-child-card-meta">
                       {child.is_folder && !child.is_page_as_folder
                         ? texts.overviewFolders
@@ -325,7 +546,12 @@ export function App() {
                     : buildDocRoute(node.id);
                 return (
                   <a key={node.id} href={href} className="gota-child-card">
-                    <div className="gota-child-card-title">{node.title || node.id}</div>
+                    <div className="gota-child-card-title">
+                      <span className="gota-child-card-icon" aria-hidden="true">
+                        <NodeTypeIcon node={node} size={14} />
+                      </span>
+                      <span>{node.title || node.id}</span>
+                    </div>
                     <div className="gota-child-card-meta">
                       {formatDate(node.updated_at, texts.locale)}
                     </div>
@@ -380,7 +606,12 @@ export function App() {
                           : buildDocRoute(node.id);
                       return (
                         <a key={node.id} href={href} className="gota-child-card">
-                          <div className="gota-child-card-title">{node.title || node.id}</div>
+                          <div className="gota-child-card-title">
+                            <span className="gota-child-card-icon" aria-hidden="true">
+                              <NodeTypeIcon node={node} size={14} />
+                            </span>
+                            <span>{node.title || node.id}</span>
+                          </div>
                           <div className="gota-child-card-meta">
                             {formatDate(node.updated_at, texts.locale)}
                           </div>
@@ -397,19 +628,52 @@ export function App() {
     }
 
     if (docLoading) {
-      return <div className="gota-site-placeholder">{texts.loading}</div>;
-    }
-
-    if (docError || !doc) {
       return (
-        <div className="gota-site-placeholder gota-site-error" role="alert">
-          {texts.docLoadError}: {docError || activeDocId}
+        <div className="gota-site-center-inline">
+          <div className="gota-site-placeholder">{texts.loading}</div>
         </div>
       );
     }
 
+    if (docError || !doc) {
+      return (
+        <div className="gota-site-center-inline">
+          <div className="gota-site-placeholder gota-site-error" role="alert">
+            {texts.docLoadError}: {docError || activeDocId}
+          </div>
+        </div>
+      );
+    }
+
+    if (isFullBleed) {
+      return (
+        <div className="gota-full-bleed-view">
+          {doc.degraded && doc.degraded_reason && (
+            <div className="gota-site-status-banner" role="status">
+              {texts.degradedPrefix}
+              {doc.degraded_reason}
+            </div>
+          )}
+          {doc.missing_objects && doc.missing_objects.length > 0 && (
+            <div className="gota-site-status-banner" role="status">
+              <strong>{texts.missingObjectTitle}</strong>: {texts.missingObjectBody}
+            </div>
+          )}
+          {isPdf ? (
+            <PdfView doc={doc} theme={effectiveTheme} texts={texts} />
+          ) : (
+            <DrawingView doc={doc} texts={texts} />
+          )}
+        </div>
+      );
+    }
+
+    const isRichDoc = doc.doc_type === "kdoc" || doc.doc_type === "markdown";
+    const hideDuplicateTitle = isRichDoc && bodyStartsWithTitleHeading(doc.body, doc.title);
+    const hasMetaRow = Boolean(doc.updated_at || (doc.tags && doc.tags.length > 0));
+
     const renderBody = () => {
-      if (doc.doc_type === "kdoc" || doc.doc_type === "markdown") {
+      if (isRichDoc) {
         return (
           <KdocView
             doc={doc}
@@ -419,56 +683,36 @@ export function App() {
           />
         );
       }
-      if (doc.doc_type === "drawing") {
-        return <DrawingView doc={doc} texts={texts} />;
-      }
-      if (isPdfDoc(doc)) {
-        return <PdfView doc={doc} theme={effectiveTheme} texts={texts} />;
-      }
       return <FileView doc={doc} texts={texts} onOpenLightbox={setLightboxItem} />;
     };
 
     return (
       <article className="gota-article">
-        {doc.breadcrumbs && doc.breadcrumbs.length > 0 && (
-          <nav className="gota-breadcrumbs" aria-label="Breadcrumb">
-            <a href={buildHomeRoute()}>{texts.homeLabel}</a>
-            {doc.breadcrumbs.map((crumb) => (
-              <span key={crumb.id} className="gota-crumb-wrap">
-                <span className="gota-crumb-sep">/</span>
-                <a
-                  href={
-                    crumb.kind === "folder"
-                      ? buildFolderRoute(crumb.id)
-                      : buildDocRoute(crumb.id)
-                  }
-                >
-                  {crumb.title || crumb.id}
-                </a>
-              </span>
-            ))}
-          </nav>
-        )}
-
-        <header className="gota-article-head">
-          <h1 className="gota-article-title">{doc.title || doc.id}</h1>
-          <div className="gota-article-meta">
-            {doc.updated_at && (
-              <span>
-                {texts.updatedAt} {formatDate(doc.updated_at, texts.locale)}
-              </span>
+        {(!hideDuplicateTitle || hasMetaRow) && (
+          <header className={`gota-article-head${hideDuplicateTitle ? " is-compact" : ""}`}>
+            {!hideDuplicateTitle && (
+              <h1 className="gota-article-title">{doc.title || doc.id}</h1>
             )}
-            {doc.tags && doc.tags.length > 0 && (
-              <div className="gota-article-tags">
-                {doc.tags.map((tag) => (
-                  <a key={tag} href={buildTagRoute(tag)} className="gota-tag-pill">
-                    #{tag}
-                  </a>
-                ))}
+            {hasMetaRow && (
+              <div className="gota-article-meta">
+                {doc.updated_at && (
+                  <span>
+                    {texts.updatedAt} {formatDate(doc.updated_at, texts.locale)}
+                  </span>
+                )}
+                {doc.tags && doc.tags.length > 0 && (
+                  <div className="gota-article-tags">
+                    {doc.tags.map((tag) => (
+                      <a key={tag} href={buildTagRoute(tag)} className="gota-tag-pill">
+                        #{tag}
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        </header>
+          </header>
+        )}
 
         {doc.degraded && doc.degraded_reason && (
           <div className="gota-site-notice" role="status">
@@ -499,7 +743,20 @@ export function App() {
                   }
                   className="gota-child-card"
                 >
-                  <div className="gota-child-card-title">{child.title || child.id}</div>
+                  <div className="gota-child-card-title">
+                    <span className="gota-child-card-icon" aria-hidden="true">
+                      <NodeTypeIcon
+                        node={{
+                          kind: child.kind,
+                          doc_type: child.doc_type,
+                          is_folder: child.kind === "folder",
+                          is_page_as_folder: false,
+                        }}
+                        size={14}
+                      />
+                    </span>
+                    <span>{child.title || child.id}</span>
+                  </div>
                   <div className="gota-child-card-meta">
                     {formatDate(child.updated_at, texts.locale)}
                   </div>
@@ -510,7 +767,7 @@ export function App() {
         )}
 
         {(doc.outlinks?.length || doc.backlinks?.length) ? (
-          <footer className="gota-links-panel">
+          <footer className="gota-links-panel-inline">
             <LinksSection title={texts.outlinksTitle} links={doc.outlinks} />
             <LinksSection title={texts.backlinksTitle} links={doc.backlinks} />
           </footer>
@@ -520,44 +777,22 @@ export function App() {
   };
 
   return (
-    <div className="gota-site-shell">
-      <header className="gota-site-header">
-        <div className="gota-header-left">
-          <button
-            type="button"
-            className="gota-site-btn gota-menu-btn"
-            onClick={() => setDrawerOpen((prev) => !prev)}
-            aria-label={texts.menuToggle}
+    <div className={`gota-site-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
+      <aside className={`gota-site-sidebar${drawerOpen ? " is-open" : ""}`}>
+        <div className="gota-sidebar-header">
+          <a
+            href={buildHomeRoute()}
+            className="gota-sidebar-brand"
+            title={site.title}
+            onClick={() => setDrawerOpen(false)}
           >
-            ☰
-          </button>
-          <a href={buildHomeRoute()} className="gota-site-brand">
-            {site.title}
+            <span className="gota-sidebar-brand-icon" aria-hidden="true">
+              <IconVault size={14} />
+            </span>
+            <span className="gota-sidebar-brand-text">{site.title}</span>
           </a>
         </div>
-        <div className="gota-header-right">
-          <button
-            type="button"
-            className="gota-search-trigger"
-            onClick={() => setSearchOpen(true)}
-          >
-            <span>{texts.searchButton}</span>
-            <kbd>⌘K</kbd>
-          </button>
-          <button
-            type="button"
-            className="gota-site-btn"
-            onClick={handleToggleTheme}
-            title={themeLabel}
-            aria-label={themeLabel}
-          >
-            {themeIcon}
-          </button>
-        </div>
-      </header>
-
-      <div className="gota-site-layout">
-        <aside className={`gota-site-sidebar${drawerOpen ? " is-open" : ""}`}>
+        <div className="gota-sidebar-scroll">
           <NavTree
             tree={site.tree}
             tags={site.tags}
@@ -566,39 +801,169 @@ export function App() {
             defaultExpanded={defaultExpanded}
             onNavigate={() => setDrawerOpen(false)}
           />
-        </aside>
-        {drawerOpen && (
-          <div className="gota-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
-        )}
+        </div>
+      </aside>
+      {drawerOpen && (
+        <div className="gota-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
+      )}
 
-        <main ref={mainRef} className="gota-site-main">
-          {renderMain()}
-        </main>
+      <div className="gota-site-workspace">
+        <header className="gota-site-header">
+          <div className="gota-header-left">
+            <button
+              type="button"
+              className={`gota-icon-btn${!sidebarCollapsed ? " is-active-subtle" : ""}`}
+              onClick={handleToggleSidebar}
+              title={texts.toggleSidebar}
+              aria-label={texts.toggleSidebar}
+            >
+              <IconPanelLeft size={15} />
+            </button>
+            <a href={buildHomeRoute()} className="gota-header-brand">
+              {site.title}
+            </a>
+          </div>
+          <div className="gota-header-right">
+            <button
+              type="button"
+              className="gota-search-trigger"
+              onClick={() => setSearchOpen(true)}
+            >
+              <IconSearch size={13} />
+              <span className="gota-search-trigger-label">{texts.searchButton}</span>
+              <kbd>⌘K</kbd>
+            </button>
+            <button
+              type="button"
+              className="gota-icon-btn"
+              onClick={handleToggleTheme}
+              title={themeLabel}
+              aria-label={themeLabel}
+            >
+              {themeIcon}
+            </button>
+          </div>
+        </header>
 
-        <aside className="gota-site-toc" aria-label={texts.tocTitle}>
-          {tocItems.length > 0 && (
-            <div className="gota-toc-inner">
-              <div className="gota-nav-heading">{texts.tocTitle}</div>
-              <ul>
-                {tocItems.map((item) => (
-                  <li key={item.id} style={{ paddingLeft: item.depth * 12 }}>
-                    <a
-                      href={
-                        activeDocId && item.blockId
-                          ? buildDocRoute(activeDocId, item.blockId)
-                          : buildHomeRoute()
-                      }
-                      className={`gota-toc-link${activeTocId === item.id ? " is-active" : ""}`}
-                    >
-                      {item.number ? `${item.number} ` : ""}
-                      {item.text}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
+        {renderDocNavBar()}
+
+        <div className="gota-site-workspace-body">
+          <main
+            ref={mainRef}
+            className={`gota-site-main${isFullBleed ? " is-full-bleed" : ""}`}
+          >
+            {renderMain()}
+          </main>
+
+          {hasToc && (
+            <aside className="gota-site-toc" aria-label={texts.tocTitle}>
+              <div className="gota-toc-inner">
+                <div className="gota-nav-heading">{texts.tocTitle}</div>
+                <ul>
+                  {tocItems.map((item) => (
+                    <li key={item.id} style={{ paddingLeft: item.depth * 12 }}>
+                      <a
+                        href={
+                          activeDocId && item.blockId
+                            ? buildDocRoute(activeDocId, item.blockId)
+                            : buildHomeRoute()
+                        }
+                        className={`gota-toc-link${activeTocId === item.id ? " is-active" : ""}`}
+                      >
+                        {item.number ? `${item.number} ` : ""}
+                        {item.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </aside>
           )}
-        </aside>
+
+          {infoOpen && doc && (
+            <aside
+              className="gota-info-drawer"
+              aria-label={isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}
+            >
+              <div className="gota-info-drawer-head">
+                <span>{isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}</span>
+                <button
+                  type="button"
+                  className="gota-icon-btn"
+                  onClick={() => setInfoOpen(false)}
+                  aria-label={texts.lightboxClose}
+                >
+                  <IconClose size={14} />
+                </button>
+              </div>
+              <div className="gota-info-drawer-body">
+                {isFullBleed && (
+                  <div className="gota-info-meta">
+                    <div className="gota-info-title">{doc.title || doc.id}</div>
+                    {doc.pdf?.filename && (
+                      <div className="gota-info-row">
+                        <span>{doc.pdf.filename}</span>
+                        {doc.pdf.byte_size ? <span>{formatBytes(doc.pdf.byte_size)}</span> : null}
+                      </div>
+                    )}
+                    {doc.updated_at && (
+                      <div className="gota-info-row">
+                        <span>
+                          {texts.updatedAt} {formatDate(doc.updated_at, texts.locale)}
+                        </span>
+                      </div>
+                    )}
+                    {doc.tags && doc.tags.length > 0 && (
+                      <div className="gota-article-tags">
+                        {doc.tags.map((tag) => (
+                          <a
+                            key={tag}
+                            href={buildTagRoute(tag)}
+                            className="gota-tag-pill"
+                            onClick={() => setInfoOpen(false)}
+                          >
+                            #{tag}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {doc.children && doc.children.length > 0 && (
+                  <div className="gota-links-group">
+                    <h3>{texts.childrenTitle}</h3>
+                    <ul>
+                      {doc.children.map((child) => (
+                        <li key={child.id}>
+                          <a
+                            href={
+                              child.kind === "folder"
+                                ? buildFolderRoute(child.id)
+                                : buildDocRoute(child.id)
+                            }
+                            onClick={() => setInfoOpen(false)}
+                          >
+                            {child.title || child.id}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <LinksSection
+                  title={texts.outlinksTitle}
+                  links={doc.outlinks}
+                  onSelect={() => setInfoOpen(false)}
+                />
+                <LinksSection
+                  title={texts.backlinksTitle}
+                  links={doc.backlinks}
+                  onSelect={() => setInfoOpen(false)}
+                />
+              </div>
+            </aside>
+          )}
+        </div>
       </div>
 
       <SearchModal

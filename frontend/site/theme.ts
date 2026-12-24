@@ -58,6 +58,8 @@ export function resolveSiteTheme(
 
 export function applySiteTheme(theme: ThemeDefinition, rootEl?: HTMLElement | null): void {
   applyThemeToDocument(theme, rootEl);
+  const target = rootEl ?? (typeof document !== "undefined" ? document.documentElement : null);
+  target?.setAttribute?.("data-mode", theme.mode);
 }
 
 export function applySiteThemeToPdfViewer(

@@ -40,6 +40,7 @@ test("resolveSiteTheme and applySiteTheme apply light/dark theme pairs from site
   applySiteTheme(resolved, docEl as unknown as HTMLElement);
   assert.equal(docEl.attrs.get("data-gota-theme-id"), "nord-dark");
   assert.equal(docEl.attrs.get("data-gota-theme-mode"), "dark");
+  assert.equal(docEl.attrs.get("data-mode"), "dark");
   assert.equal(docEl.props.get("--gota-bg"), DEFAULT_DARK_THEME.tokens.background);
 });
 
@@ -64,6 +65,12 @@ test("buildReadOnlyPdfViewerConfig enforces strict read-only preview mode and lo
 
   const layoutMode = cfg.layoutMode as Record<string, unknown>;
   assert.equal(layoutMode.layout, "full");
+  const layout = cfg.layout as Record<string, unknown>;
+  assert.equal(layout.rightPanelVisible, false);
+
+  const cfgWithAnnotations = buildReadOnlyPdfViewerConfig("light", "zh", { hasAnnotations: true });
+  const layoutWithAnnotations = cfgWithAnnotations.layout as Record<string, unknown>;
+  assert.equal(layoutWithAnnotations.rightPanelVisible, true);
   const header = layoutMode.header as Record<string, unknown>;
   assert.equal(header.visible, false);
   assert.deepEqual(header.modes, ["preview"]);

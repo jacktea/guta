@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { SiteTexts } from "../i18n.ts";
 import type { LightboxItem } from "../kdocAdapter.ts";
+import { IconClose } from "./Icons.tsx";
 
 interface LightboxProps {
   item: LightboxItem | null;
@@ -27,8 +28,9 @@ export function Lightbox({ item, texts, onClose }: LightboxProps) {
         className="gota-lightbox-close gota-site-btn"
         onClick={onClose}
         aria-label={texts.lightboxClose}
+        title={texts.lightboxClose}
       >
-        ×
+        <IconClose size={18} />
       </button>
       <img
         src={item.src}

@@ -13,9 +13,12 @@ export interface SiteTexts {
   themeLight: string;
   themeDark: string;
   menuToggle: string;
+  toggleSidebar: string;
   navTitle: string;
   tagsTitle: string;
   tocTitle: string;
+  linksPanelTitle: string;
+  docInfoTitle: string;
   homeLabel: string;
   overviewDocs: string;
   overviewFolders: string;
@@ -77,9 +80,12 @@ const ZH_TEXTS: SiteTexts = {
   themeLight: "浅色模式",
   themeDark: "深色模式",
   menuToggle: "目录",
+  toggleSidebar: "展开/收起侧边栏",
   navTitle: "导航",
   tagsTitle: "标签",
   tocTitle: "本页目录",
+  linksPanelTitle: "文档信息与链接",
+  docInfoTitle: "信息与链接",
   homeLabel: "首页",
   overviewDocs: "文档",
   overviewFolders: "目录",
@@ -141,9 +147,12 @@ const EN_TEXTS: SiteTexts = {
   themeLight: "Light mode",
   themeDark: "Dark mode",
   menuToggle: "Menu",
+  toggleSidebar: "Toggle sidebar",
   navTitle: "Navigation",
   tagsTitle: "Tags",
   tocTitle: "On this page",
+  linksPanelTitle: "Document info & links",
+  docInfoTitle: "Info & links",
   homeLabel: "Home",
   overviewDocs: "Documents",
   overviewFolders: "Folders",

@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import type { SiteTexts } from "../i18n.ts";
 import type { DocPayload } from "../types.ts";
+import { IconMinus, IconPlus, IconRotateCcw } from "./Icons.tsx";
 
 interface DrawingViewProps {
   doc: DocPayload;
@@ -23,8 +24,10 @@ export function DrawingView({ doc, texts }: DrawingViewProps) {
 
   if (!src) {
     return (
-      <div className="gota-site-placeholder" role="status">
-        {texts.drawingMissing}
+      <div className="gota-site-full-empty">
+        <div className="gota-site-placeholder" role="status">
+          {texts.drawingMissing}
+        </div>
       </div>
     );
   }
@@ -68,31 +71,6 @@ export function DrawingView({ doc, texts }: DrawingViewProps) {
 
   return (
     <div className="gota-site-drawing">
-      <div className="gota-site-drawing-toolbar">
-        <button
-          type="button"
-          className="gota-site-btn"
-          onClick={() => setScale((prev) => clampScale(prev / 1.2))}
-          aria-label={texts.zoomOut}
-        >
-          −
-        </button>
-        <span className="gota-site-drawing-zoom">{Math.round(scale * 100)}%</span>
-        <button
-          type="button"
-          className="gota-site-btn"
-          onClick={() => setScale((prev) => clampScale(prev * 1.2))}
-          aria-label={texts.zoomIn}
-        >
-          +
-        </button>
-        <button type="button" className="gota-site-btn" onClick={reset}>
-          {texts.zoomReset}
-        </button>
-        <a className="gota-site-btn" href={src} download>
-          {texts.download}
-        </a>
-      </div>
       <div
         className="gota-site-drawing-stage"
         onWheel={handleWheel}
@@ -110,6 +88,37 @@ export function DrawingView({ doc, texts }: DrawingViewProps) {
             transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
           }}
         />
+      </div>
+      <div className="gota-drawing-zoom-pill" role="toolbar" aria-label={texts.zoomReset}>
+        <button
+          type="button"
+          className="gota-icon-btn"
+          onClick={() => setScale((prev) => clampScale(prev / 1.2))}
+          title={texts.zoomOut}
+          aria-label={texts.zoomOut}
+        >
+          <IconMinus size={14} />
+        </button>
+        <span className="gota-site-drawing-zoom">{Math.round(scale * 100)}%</span>
+        <button
+          type="button"
+          className="gota-icon-btn"
+          onClick={() => setScale((prev) => clampScale(prev * 1.2))}
+          title={texts.zoomIn}
+          aria-label={texts.zoomIn}
+        >
+          <IconPlus size={14} />
+        </button>
+        <span className="gota-pill-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="gota-icon-btn"
+          onClick={reset}
+          title={texts.zoomReset}
+          aria-label={texts.zoomReset}
+        >
+          <IconRotateCcw size={13} />
+        </button>
       </div>
     </div>
   );
