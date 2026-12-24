@@ -1,6 +1,6 @@
-# Gota
+# Gota（谷塔）
 
-Gota 是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、DocFabric Go 核心包以及 `@docfabric/kdoc-editor-bundle` 构建，当前首期在 macOS 上验证交付。
+Gota（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、DocFabric Go 核心包以及 `@docfabric/kdoc-editor-bundle` 构建，当前首期在 macOS 上验证交付。
 
 ## 核心特性
 
@@ -8,6 +8,7 @@ Gota 是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文
 - **桌面编辑体验**：单主 `ui.WebView` 复用多标签页编辑、自动保存与窗口失焦/关闭前刷盘，内容寻址图片资源通过 `mygo://asset/<sha256>` 流式加载。
 - **检索与导航**：SQLite WAL（`ncruces/go-sqlite3`）+ 中英文混合 FTS5 全文搜索、命令面板与文档双向/反向链接，带文件系统监听。
 - **离线导入导出**：支持导入 `.md`/`.markdown`、`.docx`、`.dfpkg`；支持导出 `docx`、`pdf`、`md`、`epub`、`zip`、`dfpkg`。GUI 运行时通过隐藏离屏 WebView 将 Mermaid 渲染为 PNG 嵌入 PDF/DOCX，公式渲染支持本机 `typst` 与内置 `mitex`。
+- **静态站点发布**：支持将整个 Vault 或指定子树导出为纯 Go 驱动、内嵌瘦身版只读 SPA 的自包含静态站点（`kdoc`、`markdown`、`drawing`、PDF 与通用文件），支持任意子路径部署、客户端离线全文搜索、断链脱敏、安全增量覆写（`.gota-site-manifest.json`）、按需输出 `pdfjs/`（不含 `pdf_tools_bg.wasm`），并提供桌面端「发布静态站点」弹窗、本机一键 loopback 预览与 `gota publish` CLI 子命令。
 - **WebDAV 增量同步与冲突处理**：同步 `{vault.json, nodes/, objects/}`（`.vault/` 本机派生状态不同步），支持增量拉取/推送、`kdoc`/`markdown` **Payload** 全量拉取、大对象 **Lazy Object Fetch**、热刷新保护、分级冲突合并以及保守安全 **Object** GC。
 - **Proposal 与 AI 协作**：内置 AI 侧边栏（BYOK，支持 OpenAI-Compatible / Ollama 与 Anthropic Messages 流式调用），修改可通过提案（Proposal）差异对比工作流审阅。
 - **MCP 集成**：内置本机 loopback Streamable HTTP 服务（`/mcp`），并提供 `gota mcp` stdio 模式，支持自动代理到 GUI 或 headless 纯 Go 直连 Vault。
@@ -27,14 +28,14 @@ Gota 是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文
 cd frontend && pnpm install --offline && pnpm build && cd ..
 
 # 2. 纯 Go 无 CGO 构建二进制
-CGO_ENABLED=0 go build -o gota ./cmd/gota
+CGO_ENABLED=0 go build -o ./bin/gota ./cmd/gota
 
 # 3. 启动桌面客户端
 # 自动打开上次记录的 Vault，并启动本机 MCP Streamable HTTP 服务
-./gota
+./bin/gota
 
 # 4. 可选：运行 macOS 桌面核心技术尖刺验证后退出
-./gota --spike-verify
+./bin/gota --spike-verify
 ```
 
 ## 测试与检查
@@ -58,6 +59,38 @@ cd frontend && pnpm typecheck && pnpm test
 | `Cmd+W`（`Mod-w`） | 关闭当前标签 |
 | `Cmd+T`（`Mod-t`） | 新建/打开标签 |
 | `Cmd+Shift+F`（`Mod-Shift-f`） | 全局搜索 |
+
+## 静态站点发布（`gota publish`）
+
+`gota publish` 以纯 Go 无 CGO 模式将 Vault 导出为可通过浏览器只读访问的静态站点目录（全相对路径，兼容 GitHub Pages / Cloudflare Pages / Nginx / S3 及任意子路径托管）：
+
+```bash
+# 发布整个 Vault 到指定目录（默认读取 <VaultRoot>/.vault/publish_config.json）
+./bin/gota publish --vault /path/to/vault --out ./site-dist
+
+# 发布指定子树、排除标签并关闭 PDF 批注导出
+./bin/gota publish \
+  --vault /path/to/vault \
+  --out ./site-dist \
+  --title "Team Docs" \
+  --subtitle "Read-only knowledge base" \
+  --locale en \
+  --root-node <node-id> \
+  --exclude-tag private,draft \
+  --include-pdf-annotations=false
+
+# 使用外部配置文件，输出 JSON 报告，或发布后启动本机预览
+./bin/gota publish --config ./publish.json --out ./site-dist --json
+./bin/gota publish --vault /path/to/vault --out ./site-dist --serve --port 8080 --open
+
+# 目标目录非空且不含 .gota-site-manifest.json 时需显式传入 --force
+./bin/gota publish --vault /path/to/vault --out ./existing-dir --force
+```
+
+- **Vault 定位优先级**：`--vault` → `GOTA_VAULT_PATH` → `active-vault.json`。
+- **配置覆盖优先级**：CLI flags → `--config` 指定文件 → `<VaultRoot>/.vault/publish_config.json` → 默认值。
+- **常用参数**：`--vault`、`--out`、`--config`、`--title`、`--subtitle`、`--locale`（`zh` / `en`）、`--root-node`、`--home-node`、`--exclude-tag`（可重复或逗号分隔）、`--include-pdf-annotations`（默认 `true`）、`--force`、`--serve`、`--port`（默认 `0` 随机空闲端口）、`--open`（需配合 `--serve`）、`--json`。
+- **按需优化与安全覆写**：仅在发布集合包含至少一个 PDF 时输出 `pdfjs/`；重复发布时依据 `.gota-site-manifest.json` 清理已删除旧文档，并保留 `.git`、`CNAME` 等用户自有文件。
 
 ## MCP 接入
 
@@ -142,7 +175,8 @@ WebDAV 密码与 AI Provider API Key 统一存储在系统钥匙串（macOS Keyc
 ```text
 cmd/gota/           桌面端与 `gota mcp` CLI 入口
 frontend/           React + Vite 前端壳与 @docfabric/kdoc-editor-bundle 集成
-internal/app/       核心应用服务（导入导出、同步、冲突合并、Proposal、GC）
+internal/app/       核心应用服务（导入导出、静态站点发布编排、同步、冲突合并、Proposal、GC）
+internal/sitepublish/ 静态站点发布核心（配置、范围规划、多格式导出、断链脱敏、清单写入与本机预览）
 internal/desktop/   mygo 桌面外壳、WebView 桥接、协议处理、离屏 Mermaid 与 AI UI
 internal/vault/     单 Vault 存储（nodes/ 与 objects/）、树、回收站、SQLite FTS5 索引与监听
 internal/vault/adapters/kdoc/  KDoc 文档校验、内容提取与内嵌引用扫描适配器

@@ -75,6 +75,11 @@ func isGenericFileCardInfo(card *FileCardInfo) bool {
 	return !strings.HasSuffix(strings.ToLower(strings.TrimSpace(card.Filename)), ".pdf")
 }
 
+func isConvertibleFileExt(filename string) bool {
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
+	return ext == "docx" || ext == "md" || ext == "markdown"
+}
+
 func canConvertNodeToKDoc(node *vault.Node) bool {
 	if node == nil || node.Payload == nil {
 		return false
@@ -83,11 +88,42 @@ func canConvertNodeToKDoc(node *vault.Node) bool {
 	case vault.DocTypeMarkdown:
 		return true
 	case vault.DocTypeFile:
-		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(node.Payload.Filename), "."))
-		return ext == "docx" || ext == "md" || ext == "markdown"
+		return isConvertibleFileExt(node.Payload.Filename)
 	default:
 		return false
 	}
+}
+
+func canConvertTreeItemToKDoc(it TreeItem) bool {
+	if it.Kind != vault.NodeKindDocument {
+		return false
+	}
+	switch it.DocType {
+	case string(vault.DocTypeMarkdown):
+		return true
+	case string(vault.DocTypeFile):
+		return isConvertibleFileExt(it.Filename)
+	default:
+		return false
+	}
+}
+
+func (st *ShellState) canConvertNodeToKDocByID(nodeID string) bool {
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" || st == nil {
+		return false
+	}
+	if it, ok := st.treeItemByID(nodeID); ok {
+		return canConvertTreeItemToKDoc(it)
+	}
+	if st.app != nil {
+		if v := st.app.ActiveVault(); v != nil {
+			if node, err := v.GetNode(context.Background(), nodeID); err == nil && node != nil && !node.IsDeleted() {
+				return canConvertNodeToKDoc(node)
+			}
+		}
+	}
+	return false
 }
 
 func (st *ShellState) fileCardForNode(ctx context.Context, v *vault.Vault, node *vault.Node) FileCardInfo {
@@ -304,10 +340,35 @@ func (st *ShellState) ConvertNodeToKDoc(ctx context.Context, nodeID string) (vau
 		return vault.Node{}, errors.New("desktop: missing shell state")
 	}
 	nodeID = st.activeOrSelectedNodeID(nodeID)
+	if st.ActiveTabDocID() == nodeID {
+		st.tabMu.Lock()
+		rt := st.editorRuntime
+		active := st.activeTabCopyLocked()
+		st.tabMu.Unlock()
+		if rt != nil && active != nil && active.DocID == nodeID && active.Dirty {
+			if _, err := st.FlushDocument(ctx, nodeID); err != nil {
+				st.setStatusError(err)
+				return vault.Node{}, err
+			}
+		}
+	}
 	node, err := st.app.ConvertNodeToKDoc(ctx, nodeID)
 	if err != nil {
 		st.setStatusError(err)
 		return vault.Node{}, err
+	}
+	if v := st.app.ActiveVault(); v != nil {
+		changed := false
+		st.tabMu.Lock()
+		if rec := st.findTabByDocLocked(nodeID); rec != nil {
+			applyTabNodeMetadata(rec, v, node)
+			rec.Dirty = false
+			changed = true
+		}
+		st.tabMu.Unlock()
+		if changed {
+			st.publishTabs()
+		}
 	}
 	_ = st.refresh(ctx, nodeID, fmt.Sprintf("Converted to KDoc: rev %d", node.Rev))
 	if st.ActiveTabDocID() == nodeID {

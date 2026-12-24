@@ -9,9 +9,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/gota/internal/app"
@@ -291,4 +293,226 @@ func TestProtocolHandlerWithoutDrawingResolverReturns404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("drawing without resolver status = %d, want 404", rec.Code)
 	}
+}
+
+func TestExportNodeWithPickerDefaultFilenamesCancelAndTypstGuidance(t *testing.T) {
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	rt := &fakeEditorRuntime{}
+	state.SetEditorRuntime(rt)
+	if _, err := state.CreateVault(ctx, filepath.Join(t.TempDir(), "vault")); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	folder, err := state.CreateFolder(ctx, "", "资料目录")
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	doc, err := state.CreateDocument(ctx, folder.ID, "架构设计笔记", testDocMap("initial export body"))
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	if _, err := state.OpenTab(ctx, doc.ID); err != nil {
+		t.Fatalf("OpenTab: %v", err)
+	}
+
+	// Mark active tab dirty so export flushes latest content first.
+	rt.setBuffer(desktop.EditorBuffer{
+		DocID:   doc.ID,
+		DocType: "kdoc",
+		Dirty:   true,
+		EditSeq: 1,
+		Kdoc:    testDocMap("flushed before export"),
+	})
+	if err := state.NotifyEditorDirty(ctx, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(t.TempDir(), "picked-dir")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	type pickCall struct {
+		title       string
+		defaultPath string
+		filterName  string
+		exts        []string
+	}
+	var calls []pickCall
+	var nextPick string
+	state.SavePickerWithFilter = func(title, defaultPath, filterName string, extensions []string) (string, error) {
+		calls = append(calls, pickCall{title: title, defaultPath: defaultPath, filterName: filterName, exts: append([]string(nil), extensions...)})
+		return nextPick, nil
+	}
+
+	// 1. Export as MD: default filename = "<title>.md", flushes dirty edits.
+	nextPick = filepath.Join(outDir, "custom-name.md")
+	res, cancelled, err := state.ExportNodeWithPicker(ctx, doc.ID, "md")
+	if err != nil || cancelled {
+		t.Fatalf("ExportNodeWithPicker(md) cancelled=%v err=%v", cancelled, err)
+	}
+	if len(calls) != 1 || filepath.Base(calls[0].defaultPath) != "架构设计笔记.md" || !slices.Equal(calls[0].exts, []string{"md"}) {
+		t.Fatalf("md picker call = %+v", calls)
+	}
+	if res.OutPath != nextPick {
+		t.Fatalf("md res.OutPath = %q, want %q", res.OutPath, nextPick)
+	}
+	data, err := os.ReadFile(nextPick)
+	if err != nil || !strings.Contains(string(data), "flushed before export") {
+		t.Fatalf("exported md = %q err=%v", string(data), err)
+	}
+
+	// 2. Subsequent export remembers lastExportDir; DOCX default filename = "<title>.docx".
+	nextPick = filepath.Join(outDir, "架构设计笔记.docx")
+	resDocx, cancelled, err := state.ExportNodeWithPicker(ctx, doc.ID, "docx")
+	if err != nil || cancelled || resDocx.Format != app.ExportFormatDOCX {
+		t.Fatalf("ExportNodeWithPicker(docx) res=%+v cancelled=%v err=%v", resDocx, cancelled, err)
+	}
+	if got := calls[1].defaultPath; got != filepath.Join(outDir, "架构设计笔记.docx") {
+		t.Fatalf("docx defaultPath = %q, want %q", got, filepath.Join(outDir, "架构设计笔记.docx"))
+	}
+	if !slices.Equal(calls[1].exts, []string{"docx"}) {
+		t.Fatalf("docx exts = %v", calls[1].exts)
+	}
+
+	// 3. Cancelling SavePicker returns cancelled=true with no error status.
+	nextPick = ""
+	state.StatusMessage.Set("clean")
+	_, cancelled, err = state.ExportNodeWithPicker(ctx, doc.ID, "md")
+	if err != nil || !cancelled {
+		t.Fatalf("cancelled ExportNodeWithPicker got cancelled=%v err=%v", cancelled, err)
+	}
+	if strings.Contains(state.StatusMessage.Peek(), "Error:") {
+		t.Fatalf("cancel should not set error status: %q", state.StatusMessage.Peek())
+	}
+
+	// 4. Folder exported as md defaults to .zip.
+	nextPick = ""
+	_, cancelled, err = state.ExportNodeWithPicker(ctx, folder.ID, "md")
+	if err != nil || !cancelled {
+		t.Fatalf("folder md cancelled=%v err=%v", cancelled, err)
+	}
+	if last := calls[len(calls)-1]; filepath.Base(last.defaultPath) != "资料目录.zip" || !slices.Equal(last.exts, []string{"zip"}) {
+		t.Fatalf("folder md picker call = %+v", last)
+	}
+
+	// 5. Missing Typst opens export settings guidance without popping SavePicker.
+	callsBefore := len(calls)
+	state.TypstBinPathInput.Set(filepath.Join(t.TempDir(), "no-such-typst"))
+	state.SetTypstBinPathFromInput()
+	state.SettingsOpen.Set(false)
+	_, _, err = state.ExportNodeWithPicker(ctx, doc.ID, "pdf")
+	var typstErr *export.TypstUnavailableError
+	if !errors.As(err, &typstErr) {
+		t.Fatalf("missing Typst pdf err = %v, want TypstUnavailableError", err)
+	}
+	if len(calls) != callsBefore {
+		t.Fatalf("SavePicker should not open when Typst is unavailable")
+	}
+	if !state.SettingsOpen.Peek() || state.SettingsTab.Peek() != desktop.SettingsTabExport {
+		t.Fatalf("settings not opened to export tab: open=%v tab=%q", state.SettingsOpen.Peek(), state.SettingsTab.Peek())
+	}
+}
+
+func TestExportAndConvertMenusInShellUI(t *testing.T) {
+	ui.TakeTurn(t)
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	if _, err := state.CreateVault(ctx, filepath.Join(t.TempDir(), "vault")); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	kdocNode, err := state.CreateDocument(ctx, "", "产品规划", testDocMap("plan body"))
+	if err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	mdNode, err := state.App().CreateMarkdownDocument(ctx, nil, "说明文档", "readme.md", []byte("# Readme\n\nhello\n"), nil)
+	if err != nil {
+		t.Fatalf("CreateMarkdownDocument: %v", err)
+	}
+	if _, err := state.OpenTab(ctx, kdocNode.ID); err != nil {
+		t.Fatalf("OpenTab(kdoc): %v", err)
+	}
+
+	outDir := filepath.Join(t.TempDir(), "ui-export")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var pickedDefault string
+	pickedOut := filepath.Join(outDir, "产品规划.md")
+	state.SavePickerWithFilter = func(title, defaultPath, filterName string, extensions []string) (string, error) {
+		pickedDefault = defaultPath
+		return pickedOut, nil
+	}
+
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+
+	// Ribbon export button opens direct md/pdf/docx menu and triggers SavePicker.
+	if err := tt.Click("导出"); err != nil {
+		t.Fatalf("Click ribbon export: %v", err)
+	}
+	tt.Frame()
+	if got := tt.Menu(); !slices.Equal(got, []string{"Markdown (.md)", "PDF (.pdf)", "Word (.docx)", "-", "发布为静态站点…"}) {
+		t.Fatalf("ribbon export menu = %v", got)
+	}
+	if err := tt.ChooseMenuItem("Markdown (.md)"); err != nil {
+		t.Fatalf("ChooseMenuItem Markdown: %v", err)
+	}
+	waitForCondition(t, tt, "UI export writes 产品规划.md", func() bool {
+		_, statErr := os.Stat(pickedOut)
+		return statErr == nil
+	})
+	if filepath.Base(pickedDefault) != "产品规划.md" {
+		t.Fatalf("pickedDefault = %q, want basename 产品规划.md", pickedDefault)
+	}
+	if state.ExportDialogOpen.Peek() {
+		t.Fatalf("legacy ExportDialogOpen should not open from ribbon export menu")
+	}
+
+	// KDoc doc nav bar More menu contains Export submenu (not Convert to KDoc).
+	if err := tt.Click("文档操作"); err != nil {
+		t.Fatalf("Click 文档操作 (kdoc): %v", err)
+	}
+	tt.Frame()
+	kdocMenu := tt.Menu()
+	if !slices.Contains(kdocMenu, "导出") {
+		t.Fatalf("kdoc More menu missing 导出: %v", kdocMenu)
+	}
+	if slices.Contains(kdocMenu, "转为 KDoc") {
+		t.Fatalf("kdoc More menu should not contain 转为 KDoc: %v", kdocMenu)
+	}
+	pickedSubmenuOut := filepath.Join(outDir, "产品规划-submenu.docx")
+	pickedDefault = ""
+	state.SavePickerWithFilter = func(title, defaultPath, filterName string, extensions []string) (string, error) {
+		pickedDefault = defaultPath
+		return pickedSubmenuOut, nil
+	}
+	if err := tt.ChooseMenuItem("导出", "Word (.docx)"); err != nil {
+		t.Fatalf("ChooseMenuItem 导出 -> Word (.docx): %v", err)
+	}
+	waitForCondition(t, tt, "submenu export writes 产品规划-submenu.docx", func() bool {
+		_, statErr := os.Stat(pickedSubmenuOut)
+		return statErr == nil
+	})
+	if filepath.Base(pickedDefault) != "产品规划.docx" {
+		t.Fatalf("submenu pickedDefault = %q, want basename 产品规划.docx", pickedDefault)
+	}
+
+	// Markdown doc nav bar More menu contains Convert to KDoc (not Export).
+	if _, err := state.OpenTab(ctx, mdNode.ID); err != nil {
+		t.Fatalf("OpenTab(md): %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("文档操作"); err != nil {
+		t.Fatalf("Click 文档操作 (md): %v", err)
+	}
+	tt.Frame()
+	mdMenu := tt.Menu()
+	if !slices.Contains(mdMenu, "转为 KDoc") {
+		t.Fatalf("markdown More menu missing 转为 KDoc: %v", mdMenu)
+	}
+	if slices.Contains(mdMenu, "导出") {
+		t.Fatalf("markdown More menu should not contain 导出: %v", mdMenu)
+	}
+	tt.CloseMenu()
 }

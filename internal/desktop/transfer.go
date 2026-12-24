@@ -4,9 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/ui"
+	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/gota/internal/app"
 	"github.com/jacktea/gota/internal/export"
 	"github.com/jacktea/gota/internal/platform"
@@ -216,6 +220,250 @@ func (st *ShellState) ExportSelectedFromUI(format string) {
 		Format:  parsed,
 		OutPath: outPath,
 	})
+}
+
+type exportFormatMenuSpec struct {
+	format app.ExportFormat
+}
+
+var kdocExportMenuFormats = []exportFormatMenuSpec{
+	{format: app.ExportFormatMD},
+	{format: app.ExportFormatPDF},
+	{format: app.ExportFormatDOCX},
+}
+
+func (st *ShellState) treeItemByID(id string) (TreeItem, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" || st == nil || st.TreeItems == nil {
+		return TreeItem{}, false
+	}
+	for _, it := range st.TreeItems.Peek() {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return TreeItem{}, false
+}
+
+func (st *ShellState) canExportNodeAsKDoc(nodeID string) bool {
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" || st == nil {
+		return false
+	}
+	if it, ok := st.treeItemByID(nodeID); ok {
+		if it.Kind == vault.NodeKindFolder {
+			return true
+		}
+		if it.Kind != vault.NodeKindDocument {
+			return false
+		}
+		return it.DocType == "" || it.DocType == string(vault.DocTypeKDoc)
+	}
+	if st.app != nil {
+		if v := st.app.ActiveVault(); v != nil {
+			if node, err := v.GetNode(context.Background(), nodeID); err == nil && node != nil && !node.IsDeleted() {
+				return node.Kind == vault.NodeKindFolder || (node.Kind == vault.NodeKindDocument && node.EffectiveDocType() == vault.DocTypeKDoc)
+			}
+		}
+	}
+	return false
+}
+
+func exportFormatLabel(t UITexts, format app.ExportFormat) string {
+	switch format {
+	case app.ExportFormatMD:
+		return t.ExportFormatMD
+	case app.ExportFormatPDF:
+		return t.ExportFormatPDF
+	case app.ExportFormatDOCX:
+		return t.ExportFormatDOCX
+	default:
+		return strings.ToUpper(string(format))
+	}
+}
+
+func exportFormatFilter(t UITexts, format app.ExportFormat, isSubtree bool) (filterName, ext string) {
+	switch format {
+	case app.ExportFormatMD:
+		if isSubtree {
+			return t.ExportFilterZIP, "zip"
+		}
+		return t.ExportFilterMD, "md"
+	case app.ExportFormatPDF:
+		return t.ExportFilterPDF, "pdf"
+	case app.ExportFormatDOCX:
+		return t.ExportFilterDOCX, "docx"
+	default:
+		e := string(format)
+		return strings.ToUpper(e), e
+	}
+}
+
+func (st *ShellState) defaultExportDir() string {
+	if st != nil {
+		st.mu.Lock()
+		last := strings.TrimSpace(st.lastExportDir)
+		st.mu.Unlock()
+		if last != "" {
+			if info, err := os.Stat(last); err == nil && info.IsDir() {
+				return last
+			}
+		}
+		if prev := strings.TrimSpace(st.ExportOutPath.Peek()); prev != "" {
+			dir := prev
+			if info, err := os.Stat(prev); err != nil || !info.IsDir() {
+				dir = filepath.Dir(prev)
+			}
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				return dir
+			}
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		desktopDir := filepath.Join(home, "Desktop")
+		if info, statErr := os.Stat(desktopDir); statErr == nil && info.IsDir() {
+			return desktopDir
+		}
+		return home
+	}
+	return "."
+}
+
+func (st *ShellState) setLastExportDir(dir string) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" || st == nil {
+		return
+	}
+	st.mu.Lock()
+	st.lastExportDir = dir
+	st.mu.Unlock()
+}
+
+func (st *ShellState) defaultExportSavePath(ctx context.Context, nodeID string, format app.ExportFormat) (defaultPath, filterName, ext string) {
+	t := textsForLocale(st.Locale.Peek())
+	title := ""
+	isSubtree := false
+	if st.app != nil {
+		if v := st.app.ActiveVault(); v != nil {
+			if node, err := v.GetNode(ctx, nodeID); err == nil && node != nil {
+				title = node.Title
+				if node.Kind == vault.NodeKindFolder {
+					isSubtree = true
+				} else if children, cerr := v.ListNodes(ctx, vault.ListFilter{ParentID: &nodeID}); cerr == nil && len(children) > 0 {
+					isSubtree = true
+				}
+			}
+		}
+	}
+	if it, ok := st.treeItemByID(nodeID); ok {
+		if strings.TrimSpace(title) == "" {
+			title = it.Title
+		}
+		if it.Kind == vault.NodeKindFolder || it.HasChildren {
+			isSubtree = true
+		}
+	}
+	base, _ := transfer.SanitizeFilename(title, "gota-export")
+	filterName, ext = exportFormatFilter(t, format, isSubtree)
+	filename := base + "." + ext
+	return filepath.Join(st.defaultExportDir(), filename), filterName, ext
+}
+
+// ExportNodeWithPicker opens the native local save dialog pre-populated with
+// "<node title>.<ext>" for the chosen format and immediately exports the node.
+// It returns (result, true, nil) when the user cancels the save dialog.
+func (st *ShellState) ExportNodeWithPicker(ctx context.Context, nodeID, format string) (app.ExportResult, bool, error) {
+	if st == nil || st.app == nil {
+		return app.ExportResult{}, false, errors.New("desktop: missing shell state")
+	}
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" {
+		nodeID = st.effectiveExportNodeID()
+	}
+	if nodeID == "" {
+		err := errors.New("Select a document or folder first")
+		st.setStatus(err.Error())
+		return app.ExportResult{}, false, err
+	}
+	parsed, err := app.ParseExportFormat(format)
+	if err != nil {
+		st.setStatusError(err)
+		return app.ExportResult{}, false, err
+	}
+	if parsed == app.ExportFormatPDF {
+		status, perr := st.RefreshTypstStatus(ctx)
+		if perr != nil {
+			return app.ExportResult{}, false, perr
+		}
+		if !status.Available {
+			st.publish(func() {
+				st.SettingsTab.Set(SettingsTabExport)
+				st.SettingsOpen.Set(true)
+			})
+			return app.ExportResult{}, false, &export.TypstUnavailableError{Status: status}
+		}
+	}
+	defaultPath, filterName, ext := st.defaultExportSavePath(ctx, nodeID, parsed)
+	t := textsForLocale(st.Locale.Peek())
+	title := fmt.Sprintf(t.ExportSaveTitleFmt, exportFormatLabel(t, parsed))
+	var chosen string
+	switch {
+	case st.SavePickerWithFilter != nil:
+		chosen, err = st.SavePickerWithFilter(title, defaultPath, filterName, []string{ext})
+	case st.SavePicker != nil:
+		chosen, err = st.SavePicker(title, defaultPath)
+	default:
+		err = app.ErrExportOutPathRequired
+		st.setStatusError(err)
+		return app.ExportResult{}, false, err
+	}
+	if err != nil {
+		st.setStatusError(err)
+		return app.ExportResult{}, false, err
+	}
+	chosen = strings.TrimSpace(chosen)
+	if chosen == "" {
+		return app.ExportResult{}, true, nil
+	}
+	st.setLastExportDir(filepath.Dir(chosen))
+	if st.ActiveTabDocID() == nodeID {
+		st.tabMu.Lock()
+		rt := st.editorRuntime
+		active := st.activeTabCopyLocked()
+		st.tabMu.Unlock()
+		if rt != nil && active != nil && active.DocID == nodeID && active.Dirty {
+			if _, ferr := st.FlushDocument(ctx, nodeID); ferr != nil {
+				st.setStatusError(ferr)
+				return app.ExportResult{}, false, ferr
+			}
+		}
+	}
+	res, err := st.ExportNodes(ctx, app.ExportRequest{
+		NodeIDs: []string{nodeID},
+		Format:  parsed,
+		OutPath: chosen,
+	})
+	if err != nil {
+		return app.ExportResult{}, false, err
+	}
+	return res, false, nil
+}
+
+func (st *ShellState) exportNodeWithPickerFromUI(nodeID, format string) {
+	go func() {
+		_, _, _ = st.ExportNodeWithPicker(context.Background(), nodeID, format)
+	}()
+}
+
+func buildExportFormatMenu(st *ShellState, m *ui.Menu, nodeID string) {
+	t := st.T()
+	for _, spec := range kdocExportMenuFormats {
+		format := string(spec.format)
+		label := exportFormatLabel(t, spec.format)
+		m.Item(label).OnClick(func() {
+			st.exportNodeWithPickerFromUI(nodeID, format)
+		})
+	}
 }
 
 // --- HostBridge IPC bindings ---

@@ -99,16 +99,6 @@ func (st *ShellState) SortSelectedFromInput() {
 	_, _ = st.SetSortOrder(context.Background(), id, order)
 }
 
-// DeleteSelected moves the selected node to trash.
-func (st *ShellState) DeleteSelected() {
-	id := st.SelectedNodeID.Peek()
-	if id == "" {
-		st.setStatus("Select a node first")
-		return
-	}
-	_, _ = st.DeleteNode(context.Background(), id)
-}
-
 // RequestRestoreFromTrash opens the restore flow for a trash item.
 func (st *ShellState) RequestRestoreFromTrash(id string) {
 	_, _ = st.RequestRestore(context.Background(), id)

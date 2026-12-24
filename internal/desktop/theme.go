@@ -108,6 +108,7 @@ type iconSet struct {
 	broom          *ui.SVG
 	link           *ui.SVG
 	arrowLeft      *ui.SVG
+	globe          *ui.SVG
 }
 
 func svgIcon(inner string) *ui.SVG {
@@ -153,6 +154,7 @@ func icons() *iconSet {
 			broom:          svgIcon(`<path d="m13 11 9-9"/><path d="M14.6 12.6c.8.8.9 2.1.2 3L10 22l-8-8 6.4-4.8c.9-.7 2.2-.6 3 .2Z"/><path d="m6.8 10.4 6.8 6.8"/>`),
 			link:           svgIcon(`<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`),
 			arrowLeft:      svgIcon(`<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>`),
+			globe:          svgIcon(`<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>`),
 		}
 	})
 	return uiIcons

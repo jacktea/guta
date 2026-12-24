@@ -176,9 +176,12 @@ export async function mountMarkdownPlugin(
   splitBtn.setAttribute("data-testid", "markdown-mode-split");
   readBtn.setAttribute("data-testid", "markdown-mode-read");
   modeGroup.append(sourceBtn, splitBtn, readBtn);
+  const convertBtn = element(doc, "button", "gota-markdown-convert-btn");
+  convertBtn.type = "button";
+  convertBtn.setAttribute("data-testid", "markdown-convert-kdoc");
   const statusEl = element(doc, "span", "gota-markdown-status");
   statusEl.setAttribute("data-testid", "markdown-status");
-  toolbar.append(titleEl, metaEl, modeGroup, statusEl);
+  toolbar.append(titleEl, metaEl, modeGroup, convertBtn, statusEl);
 
   const body = element(doc, "div", "gota-markdown-body");
   const sourcePane = element(doc, "div", "gota-markdown-source-pane");
@@ -210,6 +213,8 @@ export async function mountMarkdownPlugin(
   let statusIsError = false;
   let suppressEditor = false;
   let loadSeq = 0;
+  let currentLocale = host.locale || "zh-CN";
+  let converting = false;
 
   let conflictPayload: ConflictMergePayload | null = null;
   let proposalPayload: ProposalMergePayload | null = null;
@@ -234,6 +239,38 @@ export async function mountMarkdownPlugin(
   let highlightTimer: ReturnType<typeof setTimeout> | null = null;
   let scrollRestoreTimer: ReturnType<typeof setTimeout> | null = null;
   let anchorTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function isEnglish(): boolean {
+    return currentLocale.toLowerCase().startsWith("en");
+  }
+
+  function convertButtonLabel(): string {
+    return isEnglish() ? "Convert to KDoc" : "转为 KDoc";
+  }
+
+  async function convertToKDoc(): Promise<void> {
+    if (converting || !docId || view === "conflict") return;
+    converting = true;
+    convertBtn.disabled = true;
+    setStatus(isEnglish() ? "Converting..." : "转换中…");
+    try {
+      if (dirty) {
+        await host.bridgeCall("HostBridge.FlushActiveDocument");
+      }
+      await host.bridgeCall("HostBridge.ConvertNodeToKDoc", docId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setStatus(
+        isEnglish() ? `Convert failed: ${message}` : `转换失败: ${message}`,
+        true,
+      );
+      converting = false;
+      convertBtn.disabled = false;
+      return;
+    }
+    converting = false;
+    convertBtn.disabled = false;
+  }
 
   function setStatus(message: string, isError = false): void {
     statusMessage = message;
@@ -535,6 +572,9 @@ export async function mountMarkdownPlugin(
       btn.setAttribute("aria-pressed", mode === value ? "true" : "false");
     }
     modeGroup.style.display = view === "conflict" ? "none" : "flex";
+    convertBtn.textContent = convertButtonLabel();
+    convertBtn.style.display = view === "conflict" || !docId ? "none" : "inline-flex";
+    convertBtn.disabled = converting || !docId;
     statusEl.textContent = statusMessage || (dirty ? "未保存" : "已保存");
     statusEl.classList.toggle("is-error", statusIsError);
     const inConflict = view === "conflict";
@@ -1068,6 +1108,9 @@ export async function mountMarkdownPlugin(
   sourceBtn.addEventListener("click", () => setMode("source"));
   splitBtn.addEventListener("click", () => setMode("split"));
   readBtn.addEventListener("click", () => setMode("read"));
+  convertBtn.addEventListener("click", () => {
+    void convertToKDoc();
+  });
 
   const instance: DocumentPluginInstanceWithHooks = {
     async load(next: ActiveNodePayload) {
@@ -1107,7 +1150,10 @@ export async function mountMarkdownPlugin(
       }
     },
     getViewState,
-    applyHostPreferences() {
+    applyHostPreferences(prefs) {
+      if (prefs?.locale) {
+        currentLocale = prefs.locale;
+      }
       renderChrome();
       if (view === "document" && mode !== "source") renderPreview();
     },

@@ -925,6 +925,7 @@ body,
 }
 
 .gota-markdown-mode-btn,
+.gota-markdown-convert-btn,
 .gota-markdown-diff-btn {
   padding: 5px 10px;
   border: 1px solid var(--kdoc-border, var(--gota-border));
@@ -933,6 +934,21 @@ body,
   color: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+.gota-markdown-convert-btn {
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.gota-markdown-convert-btn:hover:not(:disabled) {
+  background: var(--gota-surface-hover, rgba(127, 127, 127, 0.12));
+}
+
+.gota-markdown-convert-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .gota-markdown-mode-btn.is-active,

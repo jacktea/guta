@@ -11,6 +11,19 @@ frontend/dist/
 frontend/.vite/
 *.tsbuildinfo
 
+# Go test & profiling artifacts
+*.test
+coverage.out
+*.prof
+
+# Local env & secrets (e.g. AI BYOK keys)
+.env
+.env.*
+
+# Editor & IDE
+.idea/
+.vscode/
+
 # Local test/runtime outputs
 *.db
 *.db-wal

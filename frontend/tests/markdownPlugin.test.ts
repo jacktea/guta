@@ -651,3 +651,89 @@ test("markdown plugin renders conflict and proposal text diff merge views and ex
     container.remove();
   }
 });
+
+test("markdown plugin convert button respects locale, flushes dirty edits, and surfaces errors", async () => {
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  let shouldFail = false;
+  const container = createContainer();
+  const { host } = makeHost({
+    locale: "zh-CN",
+    bridgeCall: async <T = unknown>(method: string, ...args: unknown[]) => {
+      calls.push({ method, args });
+      if (method === "HostBridge.ConvertNodeToKDoc" && shouldFail) {
+        throw new Error("conversion exploded");
+      }
+      return null as T;
+    },
+  });
+  const instance = await mountMarkdownPlugin(container, host);
+  try {
+    await instance.load(markdownPayload({ markdown_text: "# Title\n\nBody\n" }));
+    const btn = container.querySelector(
+      "[data-testid='markdown-convert-kdoc']",
+    ) as HTMLButtonElement | null;
+    assert.ok(btn);
+    assert.equal(btn!.textContent, "转为 KDoc");
+    assert.notEqual(btn!.style.display, "none");
+
+    // Locale update switches button text dynamically.
+    instance.applyHostPreferences!({ locale: "en-US", themeMode: "light" });
+    assert.equal(btn!.textContent, "Convert to KDoc");
+
+    // Make document dirty by uploading an image.
+    const file = new win.File(["png"], "img.png", { type: "image/png" }) as unknown as File;
+    const pasteEv = new win.Event("paste", { bubbles: true, cancelable: true }) as unknown as Event & {
+      clipboardData: unknown;
+    };
+    Object.defineProperty(pasteEv, "clipboardData", {
+      value: { files: [file], items: [] },
+      configurable: true,
+    });
+    container.querySelector(".gota-markdown-plugin")!.dispatchEvent(pasteEv);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(instance.probeDirty().dirty, true);
+
+    // Click flushes before converting.
+    btn!.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(
+      calls.map((c) => c.method),
+      ["HostBridge.FlushActiveDocument", "HostBridge.ConvertNodeToKDoc"],
+    );
+    assert.deepEqual(calls[1].args, ["doc_md"]);
+
+    // Failure shows error status and re-enables button.
+    shouldFail = true;
+    btn!.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(btn!.disabled, false);
+    const status = container.querySelector("[data-testid='markdown-status']") as HTMLElement;
+    assert.match(status.textContent ?? "", /Convert failed: conversion exploded/);
+
+    // Hidden in conflict view.
+    await instance.load(
+      markdownPayload({
+        view_mode: "conflict",
+        conflict_merge: {
+          conflict_id: "c1",
+          node_id: "doc_md",
+          kind: "content",
+          doc_type: "markdown",
+          local_label: "Local",
+          remote_label: "Remote",
+          markdown: {
+            local_text: "a",
+            remote_text: "b",
+            local_text_available: true,
+            remote_text_available: true,
+            text_diff: true,
+          },
+        },
+      }),
+    );
+    assert.equal(btn!.style.display, "none");
+  } finally {
+    instance.unmount();
+    container.remove();
+  }
+});

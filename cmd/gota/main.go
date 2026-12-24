@@ -31,6 +31,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		os.Exit(mcp.RunCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "publish" {
+		os.Exit(runPublishCLI(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	spikeVerify := flag.Bool("spike-verify", false, "run live macOS desktop technical spikes and exit")
 	spikeDrawingBoard := flag.Bool("spike-drawing-board", false, "run live macOS WKWebView @drawing-board/designer + DedicatedWorker spike and exit")
@@ -72,7 +75,10 @@ func main() {
 
 	offscreenPDF := desktop.NewOffscreenPDFTextExtractor()
 	shellState.App().SetPDFPageExtractor(offscreenPDF)
-	defer shellState.StopSync()
+	defer func() {
+		_ = shellState.StopSitePreview(context.Background())
+		shellState.StopSync()
+	}()
 	if !*spikeVerify && !*spikeDrawingBoard {
 		if root, err := platform.LoadActiveVaultPath(); err == nil && root != "" {
 			if _, err := shellState.OpenVault(context.Background(), root); err != nil {
@@ -173,6 +179,19 @@ func main() {
 				CreateDirectories: true,
 			})
 		}
+		shellState.SavePickerWithFilter = func(title, defaultPath, filterName string, extensions []string) (string, error) {
+			var filters []mygo.FileFilter
+			if len(extensions) > 0 {
+				filters = []mygo.FileFilter{{Name: filterName, Extensions: extensions}}
+			}
+			return mygo.Dialog.Save(mygo.SaveDialogOptions{
+				Parent:            win,
+				Title:             title,
+				DefaultPath:       defaultPath,
+				Filters:           filters,
+				CreateDirectories: true,
+			})
+		}
 
 		wvURL := "/?asset=" + sampleAsset.SHA256
 		if *spikeVerify {
@@ -215,10 +234,12 @@ func main() {
 		var closing atomic.Bool
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if closing.Load() || !shellState.HasOpenTabs() {
+				_ = shellState.StopSitePreview(context.Background())
 				return
 			}
 			e.PreventDefault()
 			go func() {
+				_ = shellState.StopSitePreview(context.Background())
 				if _, err := shellState.FlushActive(context.Background()); err != nil {
 					if !errors.Is(err, vault.ErrNodeDeleted) &&
 						!errors.Is(err, vault.ErrNotFound) &&
@@ -279,6 +300,7 @@ func main() {
 	}
 	offscreenMermaid.Close()
 	offscreenPDF.Close()
+	_ = shellState.StopSitePreview(context.Background())
 	shellState.StopSync()
 	if runErr != nil {
 		log.Printf("desktop app exited with error: %v", runErr)
