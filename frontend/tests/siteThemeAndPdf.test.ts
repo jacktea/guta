@@ -62,6 +62,19 @@ test("buildReadOnlyPdfViewerConfig enforces strict read-only preview mode and lo
   assert.equal(features.watermarks, false);
   assert.equal(features.dragAndDrop, false);
 
+  const layoutMode = cfg.layoutMode as Record<string, unknown>;
+  assert.equal(layoutMode.layout, "full");
+  const header = layoutMode.header as Record<string, unknown>;
+  assert.equal(header.visible, false);
+  assert.deepEqual(header.modes, ["preview"]);
+  assert.deepEqual(header.buttons, []);
+  const modes = layoutMode.modes as Record<string, Record<string, unknown>>;
+  const previewFeatures = modes.preview.features as Record<string, unknown>;
+  assert.equal(previewFeatures.annotation, false);
+  assert.equal(previewFeatures.pageEditing, false);
+  const previewToolbar = modes.preview.toolbar as Array<{ key?: string }>;
+  assert.equal(previewToolbar.some((item) => item.key === "openLocal" || item.key === "openRemote"), false);
+
   const resources = pdfJsResources("./pdfjs/");
   assert.equal(resources.workerSrc, "./pdfjs/pdf.worker.min.mjs");
   assert.equal(resources.cMapUrl, "./pdfjs/cmaps/");

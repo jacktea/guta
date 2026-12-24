@@ -2,6 +2,7 @@ import type { KdocDiffMergeChoice } from "@docfabric/kdoc-editor-bundle/diff";
 import {
   PDFJS_STATIC_BASE,
   pdfJsResources,
+  pdfToolsResources,
   type PdfJsResourceOptions,
 } from "./pdfResources.ts";
 import type { ConflictMergePayload } from "../conflictMerge.ts";
@@ -305,7 +306,11 @@ async function mountPdfPlugin(
   const pollMs = options.pollMs ?? 180;
   const setTimer = options.setTimerFn ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = options.clearTimerFn ?? ((id) => clearTimeout(id));
-  const resources = pdfJsResources(options.baseUrl ?? PDFJS_STATIC_BASE);
+  const editorBase = options.baseUrl ?? PDFJS_STATIC_BASE;
+  const resources = {
+    ...pdfJsResources(editorBase),
+    tools: pdfToolsResources(editorBase),
+  };
 
   const root = doc.createElement("div");
   root.className = "gota-pdf-plugin";

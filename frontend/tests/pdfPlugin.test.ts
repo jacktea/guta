@@ -373,6 +373,10 @@ test("pdf plugin loads Range asset URL, resources, sidecar, theme, view state an
     cMapUrl: "mygo://localhost/pdfjs/cmaps/",
     standardFontDataUrl: "mygo://localhost/pdfjs/standard_fonts/",
     cMapPacked: true,
+    tools: {
+      wasmUrl: "mygo://localhost/pdfjs/pdf_tools_bg.wasm",
+      workerUrl: "mygo://localhost/pdfjs/pdf-tools-worker.js",
+    },
   });
   const initialConfig = fake.configs[0] as Record<string, unknown>;
   assert.equal(initialConfig.persistence, "none");

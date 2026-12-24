@@ -1,31 +1,15 @@
 import { fileURLToPath } from "node:url";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-/**
- * Strips Vite-resolvable URL references to pdf_tools_bg.wasm and
- * pdf-tools-worker.js inside @jacktea/pdf-viewer-core so the slim read-only
- * static site never emits or bundles those export/edit-only assets.
- */
-function stripPdfToolsAssetsPlugin(): Plugin {
-  return {
-    name: "gota-strip-pdf-tools-assets",
-    transform(code, id) {
-      if (!id.includes("@jacktea/pdf-viewer-core")) return null;
-      if (!code.includes("pdf_tools_bg.wasm") && !code.includes("pdf-tools-worker.js")) {
-        return null;
-      }
-      const next = code
-        .replace(/new URL\((["'])(?:\.\/)?pdf_tools_bg\.wasm\1,\s*import\.meta\.url\)/g, 'new URL("about:blank")')
-        .replace(/new Worker\(new URL\((["'])(?:\.\/)?pdf-tools-worker\.js\1,\s*import\.meta\.url\),\s*\{[^}]*\}\)/g, '(() => { throw new Error("PDF tools disabled in read-only static site"); })()');
-      return { code: next, map: null };
-    },
-  };
-}
+// pdf-viewer-core 1.0+ no longer statically self-references pdf_tools_bg.wasm /
+// pdf-tools-worker.js (tools assets are host-injected via tools config), so the
+// read-only static site build emits no PDF tools assets on its own. The
+// copy-pdfjs-assets script also skips wasm/worker for this site target.
 
 export default defineConfig({
   root: fileURLToPath(new URL("./site", import.meta.url)),
-  plugins: [stripPdfToolsAssetsPlugin(), react()],
+  plugins: [react()],
   base: "./",
   build: {
     outDir: fileURLToPath(new URL("./dist-site", import.meta.url)),

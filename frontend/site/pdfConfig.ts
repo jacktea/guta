@@ -50,5 +50,48 @@ export function buildReadOnlyPdfViewerConfig(
       scaleModeSelector: true,
       rotateButton: true,
     },
+    layoutMode: {
+      layout: "full",
+      pageIndicator: {
+        items: ["pageNo", "sep", "pageTotal"],
+      },
+      header: {
+        visible: false,
+        modes: ["preview"],
+        buttons: [],
+      },
+      modes: {
+        preview: {
+          toolbar: [
+            { key: "sidebar", pos: "left" },
+            {
+              pos: "center",
+              container: "segment",
+              children: [
+                { key: "select", pos: "center" },
+                { key: "pan", pos: "center" },
+              ],
+            },
+            { key: "zoomControls", pos: "center" },
+            {
+              pos: "center",
+              container: "segment",
+              children: [
+                { key: "fitPage", pos: "center" },
+                { key: "fitWidth", pos: "center" },
+                { key: "fitActual", pos: "center" },
+              ],
+            },
+            { key: "rotate", pos: "center" },
+            { key: "annotations", pos: "right" },
+            { key: "info", pos: "right" },
+          ],
+          features: {
+            annotation: false,
+            pageEditing: false,
+          },
+        },
+      },
+    },
   };
 }

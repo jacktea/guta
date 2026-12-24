@@ -46,6 +46,7 @@ export function PdfView({ doc, theme, texts }: PdfViewProps) {
         viewer.style.width = "100%";
         viewer.style.height = "100%";
         viewer.style.display = "block";
+        viewer.style.setProperty("--pv-header-height", "0px");
         viewer.setConfig?.(buildReadOnlyPdfViewerConfig(theme.mode, texts.locale));
         applySiteThemeToPdfViewer(viewer, theme);
         host.appendChild(viewer);

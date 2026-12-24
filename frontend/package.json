@@ -18,8 +18,8 @@
     "@codemirror/view": "6.44.3",
     "@docfabric/kdoc-editor-bundle": "file:./vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz",
     "@drawing-board/designer": "file:./vendor/drawing-board-designer-0.2.0.tgz",
-    "@jacktea/pdf-viewer-component": "file:./vendor/jacktea-pdf-viewer-component-0.1.29.tgz",
-    "@jacktea/pdf-viewer-core": "file:./vendor/jacktea-pdf-viewer-core-0.1.29.tgz",
+    "@jacktea/pdf-viewer-component": "file:./vendor/jacktea-pdf-viewer-component-1.0.0.tgz",
+    "@jacktea/pdf-viewer-core": "file:./vendor/jacktea-pdf-viewer-core-1.0.0.tgz",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

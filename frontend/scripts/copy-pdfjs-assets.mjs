@@ -4,9 +4,10 @@
  * from the installed @jacktea/pdf-viewer-component dist into frontend/dist/pdfjs
  * so the mygo:// protocol serves them fully offline.
  *
- * Also copies the on-demand PDF tools worker/WASM next to the Vite chunk so the
- * explicit "export annotated PDF" action can lazy-load them without touching
- * normal reading/annotation flows.
+ * Also copies the on-demand PDF tools worker/WASM into pdfjs/ so the explicit
+ * "export annotated PDF" action can lazy-load them via the injected
+ * tools.wasmUrl/tools.workerUrl config (pdf-viewer-core 1.0+). The static site
+ * target excludes them entirely: the read-only site never invokes PDF tools.
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -81,8 +82,6 @@ if (isSiteTarget) {
     const src = join(coreDist, file);
     if (!existsSync(src)) continue;
     mustCopy(src, join(pdfjsDir, file), file);
-    mkdirSync(join(distDir, "assets"), { recursive: true });
-    mustCopy(src, join(distDir, "assets", file), file);
   }
 }
 
