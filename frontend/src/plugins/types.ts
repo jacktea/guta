@@ -221,6 +221,9 @@ export interface PluginLegacyHostHooks {
   ): void;
   focusTitle?(selectAll?: boolean): boolean;
   updateTitle?(title: string): void;
+  setMarkdownMode?(mode: "source" | "split" | "read"): void;
+  exportAnnotatedPDF?(): Promise<void> | void;
+  convertToKDoc?(): Promise<void> | void;
   noteEditorReady?(): void;
   handleKdocChange?(kdoc?: unknown): void;
   clearDocument?(): void;

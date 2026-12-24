@@ -126,37 +126,11 @@ async function mountDrawingPlugin(
   root.style.minHeight = "0";
   root.style.boxSizing = "border-box";
 
-  const toolbar = doc.createElement("div");
-  toolbar.className = "gota-drawing-toolbar";
-  toolbar.style.display = "flex";
-  toolbar.style.alignItems = "center";
-  toolbar.style.gap = "8px";
-  toolbar.style.padding = "6px 12px";
-  toolbar.style.borderBottom = "1px solid var(--gota-border, #e4e4e4)";
-  toolbar.style.flex = "0 0 auto";
-
-  const titleInput = doc.createElement("input");
-  titleInput.type = "text";
-  titleInput.className = "gota-drawing-title gota-drawing-title-input";
-  titleInput.setAttribute("data-testid", "drawing-title-input");
-  titleInput.setAttribute("aria-label", "画板标题");
-  titleInput.placeholder = "未命名";
-
-  const statusEl = doc.createElement("span");
-  statusEl.className = "gota-drawing-status";
+  const statusEl = doc.createElement("div");
+  statusEl.className = "gota-drawing-status-banner";
   statusEl.setAttribute("data-testid", "drawing-save-status");
-  statusEl.style.fontSize = "12px";
-  statusEl.style.color = "var(--gota-muted, #707070)";
-
-  const saveBtn = doc.createElement("button");
-  saveBtn.type = "button";
-  saveBtn.className = "gota-drawing-save";
-  saveBtn.setAttribute("data-testid", "drawing-save-button");
-  saveBtn.textContent = "保存";
-  saveBtn.addEventListener("click", () => {
-    void saveNow();
-  });
-  toolbar.append(titleInput, statusEl, saveBtn);
+  statusEl.setAttribute("role", "status");
+  statusEl.hidden = true;
 
   const stage = doc.createElement("div");
   stage.className = "gota-drawing-stage";
@@ -166,7 +140,7 @@ async function mountDrawingPlugin(
   stage.style.minHeight = "0";
   stage.style.overflow = "hidden";
 
-  root.append(toolbar, stage);
+  root.append(statusEl, stage);
   container.appendChild(root);
 
   let payload: ActiveNodePayload | null = null;
@@ -181,87 +155,22 @@ async function mountDrawingPlugin(
   let editSeq = 0;
   let currentRev = 0;
   let currentTitle = "";
-  let lastAppliedTitle = "";
-  let titleTimer: ReturnType<typeof setTimeout> | null = null;
   let saving = false;
   let conflictResult: { conflict_id: string; action: string } | null = null;
 
-  const setStatus = (text: string) => {
+  const setStatus = (text: string, isError = false) => {
     statusEl.textContent = text;
+    if (isError) statusEl.setAttribute("data-error", "true");
+    else statusEl.removeAttribute("data-error");
+    statusEl.hidden = !text || (!isError && (text === "已保存" || text === "未保存" || text === "加载中…"));
   };
 
-  const clearTitleTimer = () => {
-    if (titleTimer !== null) {
-      clearTimeout(titleTimer);
-      titleTimer = null;
-    }
-  };
-
-  const applyTitleFromHost = (nextTitle: string, force = false) => {
+  const applyTitleFromHost = (nextTitle: string) => {
     currentTitle = nextTitle;
-    lastAppliedTitle = nextTitle;
     if (payload) {
       payload = { ...payload, title: nextTitle };
     }
-    if (force || doc.activeElement !== titleInput) {
-      titleInput.value = nextTitle;
-    }
   };
-
-  const commitTitleRename = (rawTitle: string) => {
-    clearTitleTimer();
-    const docId = payload?.doc_id ?? "";
-    if (!docId) return;
-    const trimmed = rawTitle.trim();
-    if (!trimmed) {
-      titleInput.value = lastAppliedTitle;
-      return;
-    }
-    if (trimmed === lastAppliedTitle) return;
-    lastAppliedTitle = trimmed;
-    currentTitle = trimmed;
-    if (payload) {
-      payload = { ...payload, title: trimmed };
-    }
-    if (host.renameNode) {
-      void host.renameNode(docId, trimmed).catch(() => {
-        // Host bridge may be unavailable in standalone preview.
-      });
-    } else {
-      void host.bridgeCall("HostBridge.RenameNode", docId, trimmed).catch(() => {
-        // Host bridge may be unavailable in standalone preview.
-      });
-    }
-  };
-
-  titleInput.addEventListener("input", () => {
-    clearTitleTimer();
-    const trimmed = titleInput.value.trim();
-    if (!trimmed || trimmed === lastAppliedTitle) return;
-    const docId = payload?.doc_id ?? "";
-    if (!docId) return;
-    titleTimer = setTimeout(() => {
-      titleTimer = null;
-      if ((payload?.doc_id ?? "") !== docId) return;
-      commitTitleRename(titleInput.value);
-    }, 250);
-  });
-  titleInput.addEventListener("blur", () => {
-    commitTitleRename(titleInput.value);
-  });
-  titleInput.addEventListener("keydown", (ev: KeyboardEvent) => {
-    if (ev.isComposing) return;
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      commitTitleRename(titleInput.value);
-      titleInput.blur();
-    } else if (ev.key === "Escape") {
-      ev.preventDefault();
-      clearTitleTimer();
-      titleInput.value = lastAppliedTitle;
-      titleInput.blur();
-    }
-  });
 
   const safeSchemaJson = (schema: Record<string, unknown> | null): string | null => {
     if (!schema) return null;
@@ -333,7 +242,6 @@ async function mountDrawingPlugin(
   const saveNow = async () => {
     if (saving) return;
     saving = true;
-    saveBtn.disabled = true;
     setStatus("保存中…");
     try {
       const res = await host.bridgeCall<{ saved?: boolean; dirty?: boolean }>(
@@ -345,9 +253,8 @@ async function mountDrawingPlugin(
         setStatus("未保存");
       }
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : "保存失败");
+      setStatus(err instanceof Error ? err.message : "保存失败", true);
     } finally {
-      saveBtn.disabled = false;
       saving = false;
     }
   };
@@ -513,7 +420,7 @@ async function mountDrawingPlugin(
           // Host refresh is best-effort; the native shell also pushes updates.
         }
       } catch (err) {
-        setStatus(err instanceof Error ? err.message : "冲突解决失败");
+        setStatus(err instanceof Error ? err.message : "冲突解决失败", true);
       }
     };
 
@@ -559,10 +466,9 @@ async function mountDrawingPlugin(
   };
 
   const load = async (next: ActiveNodePayload) => {
-    clearTitleTimer();
     payload = next;
     currentRev = Number.isFinite(next.rev) ? next.rev : 0;
-    applyTitleFromHost(next.title ?? "", true);
+    applyTitleFromHost(next.title ?? "");
     dirty = false;
     editSeq = 0;
     conflictResult = null;
@@ -764,7 +670,6 @@ async function mountDrawingPlugin(
       return true;
     },
     unmount() {
-      clearTitleTimer();
       root.removeEventListener("keydown", onKeyDown, true);
       cleanupDesigner();
       root.remove();

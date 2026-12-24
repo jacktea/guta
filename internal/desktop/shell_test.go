@@ -602,3 +602,190 @@ func TestSingleSettingsButtonAndTreeBadgesAndSelectionCoexistence(t *testing.T) 
 		t.Fatalf("selected folder fill %+v must differ from active doc fill %+v", fc, dc)
 	}
 }
+
+func TestBreadcrumbInlineRenameAndDocTypeSpecificToolbarMenus(t *testing.T) {
+	ui.TakeTurn(t)
+	ctx := context.Background()
+	state := desktop.NewShellState(nil)
+	if _, err := state.CreateVault(ctx, t.TempDir()); err != nil {
+		t.Fatalf("CreateVault: %v", err)
+	}
+	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
+	tt.Frame()
+
+	// Create one node of each type.
+	folder, err := state.CreateFolder(ctx, "", "系列目录")
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	kdocNode, err := state.CreateDocument(ctx, folder.ID, "KDoc笔记", nil)
+	if err != nil {
+		t.Fatalf("CreateDocument(kdoc): %v", err)
+	}
+	v := state.App().ActiveVault()
+	mdNode, err := state.App().CreateMarkdownDocument(ctx, &folder.ID, "README", "README.md", []byte("# Hello\n"), nil)
+	if err != nil {
+		t.Fatalf("CreateMarkdownDocument: %v", err)
+	}
+	pdfBytes := []byte("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n")
+	pdfRec, err := v.StoreBlobObject(ctx, "test.pdf", "application/pdf", pdfBytes)
+	if err != nil {
+		t.Fatalf("StoreBlobObject(pdf): %v", err)
+	}
+	pdfNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindDocument,
+		DocType:  vault.DocTypeFile,
+		ParentID: &folder.ID,
+		Title:    "测试PDF",
+		Payload: &vault.ObjectRef{
+			ObjectID: pdfRec.SHA256, Filename: "test.pdf", MimeType: "application/pdf", ByteSize: pdfRec.ByteSize,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateNode(pdf): %v", err)
+	}
+	drawNode, err := state.CreateUntitledDrawing(ctx, folder.ID)
+	if err != nil {
+		t.Fatalf("CreateUntitledDrawing: %v", err)
+	}
+	fileRec, err := v.StoreBlobObject(ctx, "notes.txt", "text/plain", []byte("hello attachment"))
+	if err != nil {
+		t.Fatalf("StoreBlobObject(txt): %v", err)
+	}
+	fileNode, err := state.App().CreateNode(ctx, vault.CreateNodeInput{
+		Kind:     vault.NodeKindDocument,
+		DocType:  vault.DocTypeFile,
+		ParentID: &folder.ID,
+		Title:    "说明附件",
+		Payload: &vault.ObjectRef{
+			ObjectID: fileRec.SHA256, Filename: "notes.txt", MimeType: "text/plain", ByteSize: fileRec.ByteSize,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateNode(file): %v", err)
+	}
+
+	// 1. KDoc: shows AI button + Backlinks button; More menu has Export submenu, NOT Whole-doc AI.
+	if _, err := state.OpenTab(ctx, kdocNode.ID); err != nil {
+		t.Fatalf("OpenTab(kdoc): %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("整篇文档 AI 操作") || !tt.HasText("双链") {
+		t.Fatalf("expected AI button and Backlinks button for kdoc; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("文档操作"); err != nil {
+		t.Fatalf("Click 文档操作 (kdoc): %v", err)
+	}
+	tt.Frame()
+	kdocMenu := tt.Menu()
+	if !slices.Contains(kdocMenu, "导出") {
+		t.Fatalf("kdoc More menu missing 导出: %v", kdocMenu)
+	}
+	if slices.Contains(kdocMenu, "整篇文档 AI 操作") {
+		t.Fatalf("kdoc More menu should move 整篇文档 AI 操作 to toolbar: %v", kdocMenu)
+	}
+	tt.CloseMenu()
+
+	// Breadcrumb inline rename: start -> edit -> commit persists title.
+	state.StartBreadcrumbRename(kdocNode.ID, "KDoc笔记")
+	tt.Frame()
+	if !state.BreadcrumbRenaming.Peek() {
+		t.Fatal("expected BreadcrumbRenaming to be true")
+	}
+	state.BreadcrumbTitleInput.Set("KDoc已重命名")
+	state.CommitBreadcrumbRename()
+	tt.Frame()
+	if state.BreadcrumbRenaming.Peek() {
+		t.Fatal("expected BreadcrumbRenaming to be false after commit")
+	}
+	if !tt.HasExactText("KDoc已重命名") {
+		t.Fatalf("expected renamed KDoc title in UI; texts=%v", tt.Texts())
+	}
+
+	// Cancel keeps original title unchanged.
+	state.StartBreadcrumbRename(kdocNode.ID, "KDoc已重命名")
+	tt.Frame()
+	state.BreadcrumbTitleInput.Set("不应保存")
+	state.CancelBreadcrumbRename()
+	tt.Frame()
+	if tt.HasExactText("不应保存") {
+		t.Fatalf("cancelled rename should not persist; texts=%v", tt.Texts())
+	}
+
+	// 2. Markdown: shows icon mode buttons + Convert to KDoc icon, NOT AI/Backlinks.
+	if _, err := state.OpenTab(ctx, mdNode.ID); err != nil {
+		t.Fatalf("OpenTab(md): %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"源码", "分屏", "阅读", "转为 KDoc"} {
+		if !tt.HasText(want) {
+			t.Fatalf("markdown nav bar missing icon button %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("整篇文档 AI 操作") || tt.HasText("双链") {
+		t.Fatalf("markdown nav bar should not show kdoc-only AI/Backlinks; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("文档操作"); err != nil {
+		t.Fatalf("Click 文档操作 (md): %v", err)
+	}
+	tt.Frame()
+	mdMenu := tt.Menu()
+	if !slices.Contains(mdMenu, "转为 KDoc") || slices.Contains(mdMenu, "整篇文档 AI 操作") || slices.Contains(mdMenu, "导出") {
+		t.Fatalf("unexpected markdown More menu: %v", mdMenu)
+	}
+	tt.CloseMenu()
+
+	// 3. PDF: shows Export Annotated PDF icon button, NOT AI/Backlinks.
+	if _, err := state.OpenTab(ctx, pdfNode.ID); err != nil {
+		t.Fatalf("OpenTab(pdf): %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("导出带批注 PDF") {
+		t.Fatalf("pdf nav bar missing 导出带批注 PDF icon button; texts=%v", tt.Texts())
+	}
+	if tt.HasText("整篇文档 AI 操作") || tt.HasText("双链") {
+		t.Fatalf("pdf nav bar should not show kdoc-only AI/Backlinks; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("文档操作"); err != nil {
+		t.Fatalf("Click 文档操作 (pdf): %v", err)
+	}
+	tt.Frame()
+	pdfMenu := tt.Menu()
+	if !slices.Contains(pdfMenu, "导出带批注 PDF") || !slices.Contains(pdfMenu, "导出原文件") || slices.Contains(pdfMenu, "整篇文档 AI 操作") {
+		t.Fatalf("unexpected pdf More menu: %v", pdfMenu)
+	}
+	tt.CloseMenu()
+
+	// 4. Drawing: shows Save icon button, NOT AI/Backlinks.
+	if _, err := state.OpenTab(ctx, drawNode.DocID); err != nil {
+		t.Fatalf("OpenTab(drawing): %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("保存") {
+		t.Fatalf("drawing nav bar missing 保存 icon button; texts=%v", tt.Texts())
+	}
+	if tt.HasText("整篇文档 AI 操作") || tt.HasText("双链") {
+		t.Fatalf("drawing nav bar should not show kdoc-only AI/Backlinks; texts=%v", tt.Texts())
+	}
+
+	// 5. Generic file: More menu has file actions, NOT AI/Backlinks/Export submenu.
+	if _, err := state.OpenTab(ctx, fileNode.ID); err != nil {
+		t.Fatalf("OpenTab(file): %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("整篇文档 AI 操作") || tt.HasText("双链") {
+		t.Fatalf("file nav bar should not show kdoc-only AI/Backlinks; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("文档操作"); err != nil {
+		t.Fatalf("Click 文档操作 (file): %v", err)
+	}
+	tt.Frame()
+	fileMenu := tt.Menu()
+	if !slices.Contains(fileMenu, "用系统默认应用打开") || !slices.Contains(fileMenu, "替换原文件") || !slices.Contains(fileMenu, "导出原文件") {
+		t.Fatalf("unexpected file More menu: %v", fileMenu)
+	}
+	if slices.Contains(fileMenu, "整篇文档 AI 操作") || slices.Contains(fileMenu, "导出") {
+		t.Fatalf("file More menu should not contain kdoc items: %v", fileMenu)
+	}
+	tt.CloseMenu()
+}

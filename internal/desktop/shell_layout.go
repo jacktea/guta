@@ -602,13 +602,36 @@ func (st *ShellState) hasActiveEditorTab() bool {
 func (st *ShellState) requestDocTitleFocus() {
 	st.docTitleMu.Lock()
 	st.docTitleSelectAll = true
+	docID := st.docTitleDocID
+	title := st.docTitleLastApplied
 	st.docTitleMu.Unlock()
 	st.publish(func() {
 		st.DocTitleFocusReq.Update(func(n int) int { return n + 1 })
 	})
+	if docID != "" {
+		st.StartBreadcrumbRename(docID, title)
+	}
 }
 
 func (st *ShellState) syncDocTitleForTab(docID, title string) {
+	st.breadcrumbRenameMu.Lock()
+	if st.breadcrumbRenameDocID != "" && st.breadcrumbRenameDocID != docID {
+		st.breadcrumbRenameDocID = ""
+		st.breadcrumbRenameOriginal = ""
+		st.breadcrumbRenameDone = true
+		st.breadcrumbRenameSelectPending = false
+		st.breadcrumbRenameMu.Unlock()
+		st.publish(func() {
+			if st.BreadcrumbRenaming != nil {
+				st.BreadcrumbRenaming.Set(false)
+			}
+			if st.BreadcrumbTitleInput != nil {
+				st.BreadcrumbTitleInput.Set("")
+			}
+		})
+	} else {
+		st.breadcrumbRenameMu.Unlock()
+	}
 	staleInput := st.DocTitleInput.Peek()
 	st.docTitleMu.Lock()
 	st.docTitleGen++
@@ -1734,16 +1757,231 @@ func mainWorkspaceView(st *ShellState) {
 	})
 }
 
+// --- Breadcrumb inline title rename & doc-type action helpers ---
+
+type activeDocCategory string
+
+const (
+	docCategoryKDoc     activeDocCategory = "kdoc"
+	docCategoryMarkdown activeDocCategory = "markdown"
+	docCategoryDrawing  activeDocCategory = "drawing"
+	docCategoryPDF      activeDocCategory = "pdf"
+	docCategoryFile     activeDocCategory = "file"
+	docCategoryUnknown  activeDocCategory = "unknown"
+)
+
+func classifyTabCategory(tab *TabInfo) activeDocCategory {
+	if tab == nil {
+		return docCategoryUnknown
+	}
+	docType := strings.ToLower(strings.TrimSpace(tab.DocType))
+	switch docType {
+	case "", string(vault.DocTypeKDoc):
+		return docCategoryKDoc
+	case string(vault.DocTypeMarkdown):
+		return docCategoryMarkdown
+	case string(vault.DocTypeDrawing):
+		return docCategoryDrawing
+	case string(vault.DocTypeFile):
+		mime := strings.ToLower(strings.TrimSpace(tab.MimeType))
+		if idx := strings.IndexByte(mime, ';'); idx >= 0 {
+			mime = strings.TrimSpace(mime[:idx])
+		}
+		if mime == "application/pdf" || strings.HasSuffix(strings.ToLower(strings.TrimSpace(tab.Filename)), ".pdf") {
+			return docCategoryPDF
+		}
+		return docCategoryFile
+	default:
+		return docCategoryUnknown
+	}
+}
+
+func (st *ShellState) activeTabInfo() *TabInfo {
+	for _, tab := range st.Tabs.Get() {
+		if tab.Active {
+			cp := tab
+			return &cp
+		}
+	}
+	return nil
+}
+
+// StartBreadcrumbRename switches the active breadcrumb's final segment into an
+// auto-focused inline text input for renaming the active document.
+func (st *ShellState) StartBreadcrumbRename(docID, currentTitle string) {
+	docID = strings.TrimSpace(docID)
+	if docID == "" || st == nil {
+		return
+	}
+	st.breadcrumbRenameMu.Lock()
+	st.breadcrumbRenameDocID = docID
+	st.breadcrumbRenameOriginal = currentTitle
+	st.breadcrumbRenameDone = false
+	st.breadcrumbRenameSelectPending = true
+	st.breadcrumbRenameMu.Unlock()
+	st.publish(func() {
+		st.BreadcrumbTitleInput.Set(currentTitle)
+		st.BreadcrumbRenaming.Set(true)
+	})
+}
+
+// CancelBreadcrumbRename exits breadcrumb inline rename mode without saving.
+func (st *ShellState) CancelBreadcrumbRename() {
+	if st == nil {
+		return
+	}
+	st.breadcrumbRenameMu.Lock()
+	if st.breadcrumbRenameDone {
+		st.breadcrumbRenameMu.Unlock()
+		return
+	}
+	st.breadcrumbRenameDone = true
+	st.breadcrumbRenameDocID = ""
+	st.breadcrumbRenameSelectPending = false
+	st.breadcrumbRenameMu.Unlock()
+	st.publish(func() {
+		st.BreadcrumbRenaming.Set(false)
+		st.BreadcrumbTitleInput.Set("")
+	})
+}
+
+// CommitBreadcrumbRename persists the edited breadcrumb title and exits rename
+// mode. Blank input leaves the original title unchanged.
+func (st *ShellState) CommitBreadcrumbRename() {
+	if st == nil {
+		return
+	}
+	st.breadcrumbRenameMu.Lock()
+	if st.breadcrumbRenameDone || st.breadcrumbRenameDocID == "" {
+		st.breadcrumbRenameMu.Unlock()
+		return
+	}
+	docID := st.breadcrumbRenameDocID
+	original := st.breadcrumbRenameOriginal
+	st.breadcrumbRenameDone = true
+	st.breadcrumbRenameDocID = ""
+	st.breadcrumbRenameSelectPending = false
+	st.breadcrumbRenameMu.Unlock()
+
+	next := strings.TrimSpace(st.BreadcrumbTitleInput.Peek())
+	st.publish(func() {
+		st.BreadcrumbRenaming.Set(false)
+		st.BreadcrumbTitleInput.Set("")
+	})
+	if next == "" || next == original {
+		return
+	}
+	_, _ = st.RenameNode(context.Background(), docID, next)
+}
+
+func (st *ShellState) takeBreadcrumbRenameSelectPending() bool {
+	st.breadcrumbRenameMu.Lock()
+	defer st.breadcrumbRenameMu.Unlock()
+	if !st.breadcrumbRenameSelectPending {
+		return false
+	}
+	st.breadcrumbRenameSelectPending = false
+	return true
+}
+
+func (st *ShellState) isBreadcrumbRenamingDoc(docID string) bool {
+	if !st.BreadcrumbRenaming.Get() || docID == "" {
+		return false
+	}
+	st.breadcrumbRenameMu.Lock()
+	defer st.breadcrumbRenameMu.Unlock()
+	return st.breadcrumbRenameDocID == docID
+}
+
+// SetMarkdownModeFromUI switches the active Markdown plugin view mode and
+// persists it in the active tab's view state.
+func (st *ShellState) SetMarkdownModeFromUI(mode string) {
+	mode = normalizeMarkdownMode(mode)
+	activeDocID := st.ActiveTabDocID()
+	if st.MarkdownMode != nil {
+		st.MarkdownMode.Set(mode)
+	}
+	if activeDocID == "" {
+		return
+	}
+	st.dispatchTabAction(func() {
+		_ = st.UpdateTabViewState(context.Background(), activeDocID, map[string]any{"mode": mode})
+		rt := st.EditorRuntime()
+		if setter, ok := rt.(MarkdownModeRuntime); ok {
+			_ = setter.SetMarkdownMode(context.Background(), mode)
+		}
+	})
+}
+
+// ExportAnnotatedPDFFromUI triggers annotated PDF export in the active PDF plugin.
+func (st *ShellState) ExportAnnotatedPDFFromUI() {
+	st.dispatchTabAction(func() {
+		rt := st.EditorRuntime()
+		if exporter, ok := rt.(PDFExportRuntime); ok {
+			_ = exporter.ExportAnnotatedPDF(context.Background())
+		}
+	})
+}
+
+// SaveActiveDocumentFromUI flushes the active document (used by the drawing toolbar).
+func (st *ShellState) SaveActiveDocumentFromUI() {
+	activeDocID := st.ActiveTabDocID()
+	if activeDocID == "" {
+		return
+	}
+	st.dispatchTabAction(func() {
+		_, _ = st.FlushDocument(context.Background(), activeDocID)
+	})
+}
+
+func buildDocAiMenu(st *ShellState, m *ui.Menu) {
+	ct := st.T()
+	items := []struct {
+		label  string
+		action string
+	}{
+		{ct.DocAiRewrite, "rewrite"},
+		{ct.DocAiPolish, "polish"},
+		{ct.DocAiExpand, "expand"},
+		{ct.DocAiShorten, "shorten"},
+		{ct.DocAiTone, "tone"},
+		{ct.DocAiFixGrammar, "fix_grammar"},
+		{ct.DocAiStructurize, "structurize"},
+		{ct.DocAiDraft, "draft"},
+	}
+	for _, it := range items {
+		item := it
+		m.Item(item.label).OnClick(func() {
+			st.OpenDocumentAiFromUI(item.action)
+		})
+	}
+}
+
 // docNavBarView renders the Obsidian-style breadcrumb navigation row beneath
-// the tab bar, with document actions (Backlinks toggle and More menu) on the right.
+// the tab bar, with an inline-editable active title on the last crumb and
+// doc-type-specific actions + More menu on the right.
 func docNavBarView(st *ShellState) {
 	ic := icons()
 	ui.Show(func() bool { return st.hasActiveEditorTab() }, func() {
 		ui.Row().Style(navBarChromeSt).Children(func() {
 			ui.Dynamic(func() {
 				t := st.T()
-				activeDocID := st.ActiveTabDocID()
+				activeTab := st.activeTabInfo()
+				activeDocID := ""
+				activeTitle := ""
+				activeDirty := false
+				if activeTab != nil {
+					activeDocID = activeTab.DocID
+					activeTitle = activeTab.Title
+					activeDirty = activeTab.Dirty
+				}
+				category := classifyTabCategory(activeTab)
 				crumbs := st.nodeBreadcrumbs(activeDocID)
+				if len(crumbs) > 0 {
+					activeTitle = crumbs[len(crumbs)-1].Title
+				}
+				isRenamingBreadcrumb := st.isBreadcrumbRenamingDoc(activeDocID)
+
 				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
 					for i, crumb := range crumbs {
 						c := crumb
@@ -1751,76 +1989,168 @@ func docNavBarView(st *ShellState) {
 						if i > 0 {
 							ui.Text("/").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 						}
-						txtStyle := s.Of(s.FontSize(12), s.SingleLine(true))
-						if isLast {
-							txtStyle = s.Of(txtStyle, s.TextColor(s.Palette.Text), s.FontWeight(s.Medium), s.MinWidth(0))
-						} else {
-							txtStyle = s.Of(txtStyle, s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(s.Palette.Text)))
+						if isLast && isRenamingBreadcrumb {
+							inp := ui.TextInput(st.BreadcrumbTitleInput).
+								OnSubmit(st.CommitBreadcrumbRename).
+								OnTextKey(func(k ui.TextKey) bool {
+									if k.Key == ui.KeyEscape {
+										st.CancelBreadcrumbRename()
+										return true
+									}
+									return false
+								})
+							if st.takeBreadcrumbRenameSelectPending() {
+								inp.SetTextSelection(0, len([]rune(c.Title)))
+							}
+							inp.OnFocusLeave(st.CommitBreadcrumbRename)
+							inp.AutoFocus()
+							inp.Style(
+								s.MinWidth(120),
+								s.MaxWidth(360),
+								s.Grow(1),
+								s.FontSize(12),
+								s.FontWeight(s.Medium),
+								s.Padding(1, 6),
+								s.Radius(4),
+								s.Background(s.Palette.Background),
+								s.BorderWidth(1),
+								s.BorderColor(s.Palette.Accent),
+							)
+							continue
 						}
-						el := ui.Text(c.Title).Style(txtStyle)
-						if !isLast {
-							el.Role(ui.RoleButton).OnClick(func() {
-								st.SelectNode(c.ID)
-								st.ensureFolderExpanded(c.ID)
-							})
+						if isLast {
+							ui.Text(c.Title).
+								Style(
+									s.FontSize(12),
+									s.SingleLine(true),
+									s.TextColor(s.Palette.Text),
+									s.FontWeight(s.Medium),
+									s.MinWidth(0),
+									s.Padding(1, 4),
+									s.Radius(4),
+									s.Cursor(s.CursorPointer),
+									s.Hover(s.Background(s.Palette.SurfaceHover)),
+								).
+								Role(ui.RoleButton).
+								Tooltip(t.CtxRename).
+								OnClick(func() {
+									st.StartBreadcrumbRename(c.ID, c.Title)
+								})
+						} else {
+							ui.Text(c.Title).
+								Style(
+									s.FontSize(12),
+									s.SingleLine(true),
+									s.TextColor(s.Palette.TextMuted),
+									s.Cursor(s.CursorPointer),
+									s.Hover(s.TextColor(s.Palette.Text)),
+								).
+								Role(ui.RoleButton).
+								OnClick(func() {
+									st.SelectNode(c.ID)
+									st.ensureFolderExpanded(c.ID)
+								})
 						}
 					}
 				})
 
-				linksStyle := smallIconBtnSt
-				if st.LinksPanelOpen.Get() {
-					linksStyle = s.Of(smallIconBtnSt, iconBtnActive)
+				// Doc-type-specific quick actions on the right side of the breadcrumb bar.
+				switch category {
+				case docCategoryKDoc:
+					aiBtn := iconButton(ic.sparkles, t.DocAiSubmenu, smallIconBtnSt, 14, nil)
+					aiBtn.Menu(func(m *ui.Menu) {
+						buildDocAiMenu(st, m)
+					})
+					linksStyle := smallIconBtnSt
+					if st.LinksPanelOpen.Get() {
+						linksStyle = s.Of(smallIconBtnSt, iconBtnActive)
+					}
+					iconButton(ic.link, t.Backlinks, linksStyle, 14, st.ToggleLinksPanelFromUI)
+
+				case docCategoryMarkdown:
+					curMode := st.MarkdownMode.Get()
+					modes := []struct {
+						id    string
+						label string
+						icon  *ui.SVG
+					}{
+						{"source", t.MarkdownModeSource, ic.code},
+						{"split", t.MarkdownModeSplit, ic.columns},
+						{"read", t.MarkdownModeRead, ic.eye},
+					}
+					for _, modeItem := range modes {
+						m := modeItem
+						btnSt := smallIconBtnSt
+						if curMode == m.id {
+							btnSt = s.Of(smallIconBtnSt, iconBtnActive)
+						}
+						iconButton(m.icon, m.label, btnSt, 14, func() {
+							st.SetMarkdownModeFromUI(m.id)
+						})
+					}
+					ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Background(s.Palette.Border), s.Margin(0, 2))
+					iconButton(ic.arrowRightLeft, t.FileCardConvertBtn, smallIconBtnSt, 14, func() {
+						st.dispatchTabAction(func() {
+							_, _ = st.ConvertNodeToKDoc(context.Background(), activeDocID)
+						})
+					})
+
+				case docCategoryPDF:
+					iconButton(ic.download, t.ExportAnnotatedPDF, smallIconBtnSt, 14, st.ExportAnnotatedPDFFromUI)
+
+				case docCategoryDrawing:
+					saveLabel := t.Save
+					saveSt := smallIconBtnSt
+					if activeDirty {
+						saveLabel = t.Save + " •"
+						saveSt = s.Of(smallIconBtnSt, iconBtnActive)
+					}
+					iconButton(ic.save, saveLabel, saveSt, 14, st.SaveActiveDocumentFromUI)
 				}
-				iconButton(ic.link, t.Backlinks, linksStyle, 14, st.ToggleLinksPanelFromUI)
 
 				moreBtn := iconButton(ic.more, t.DocMoreActions, smallIconBtnSt, 14, nil)
 				moreBtn.Menu(func(m *ui.Menu) {
 					ct := st.T()
 					m.Item(ct.CtxRename).OnClick(func() {
-						if activeDocID == "" {
-							return
-						}
-						for _, it := range st.TreeItems.Peek() {
-							if it.ID == activeDocID {
-								st.StartInlineRename(it.ID, it.Title)
-								return
-							}
+						if activeDocID != "" {
+							st.StartBreadcrumbRename(activeDocID, activeTitle)
 						}
 					})
-					if st.canConvertNodeToKDocByID(activeDocID) {
-						m.Item(ct.FileCardConvertBtn).OnClick(func() {
-							st.dispatchTabAction(func() {
-								_, _ = st.ConvertNodeToKDoc(context.Background(), activeDocID)
-							})
-						})
-					}
-					if st.canExportNodeAsKDoc(activeDocID) {
-						m.Submenu(ct.ExportDoc, func(sm *ui.Menu) {
-							buildExportFormatMenu(st, sm, activeDocID)
-						})
-					}
-					m.Separator()
-					m.Submenu(ct.DocAiSubmenu, func(sm *ui.Menu) {
-						items := []struct {
-							label  string
-							action string
-						}{
-							{ct.DocAiRewrite, "rewrite"},
-							{ct.DocAiPolish, "polish"},
-							{ct.DocAiExpand, "expand"},
-							{ct.DocAiShorten, "shorten"},
-							{ct.DocAiTone, "tone"},
-							{ct.DocAiFixGrammar, "fix_grammar"},
-							{ct.DocAiStructurize, "structurize"},
-							{ct.DocAiDraft, "draft"},
-						}
-						for _, it := range items {
-							item := it
-							sm.Item(item.label).OnClick(func() {
-								st.OpenDocumentAiFromUI(item.action)
+					switch category {
+					case docCategoryKDoc:
+						if st.canExportNodeAsKDoc(activeDocID) {
+							m.Submenu(ct.ExportDoc, func(sm *ui.Menu) {
+								buildExportFormatMenu(st, sm, activeDocID)
 							})
 						}
-					})
+					case docCategoryMarkdown:
+						if st.canConvertNodeToKDocByID(activeDocID) {
+							m.Item(ct.FileCardConvertBtn).OnClick(func() {
+								st.dispatchTabAction(func() {
+									_, _ = st.ConvertNodeToKDoc(context.Background(), activeDocID)
+								})
+							})
+						}
+					case docCategoryPDF:
+						m.Item(ct.ExportAnnotatedPDF).OnClick(st.ExportAnnotatedPDFFromUI)
+						m.Item(ct.FileCardExportBtn).OnClick(st.exportActiveOriginalFromPicker)
+					case docCategoryDrawing:
+						m.Item(ct.Save).OnClick(st.SaveActiveDocumentFromUI)
+					case docCategoryFile:
+						m.Item(ct.FileCardOpenBtn).OnClick(st.openActiveFileInSystemAppFromUI)
+						if card := st.FileCard.Peek(); card != nil && card.NodeID == activeDocID && card.ExternalEditChanged {
+							m.Item(ct.FileCardWritebackBtn).OnClick(st.writebackActiveExternalEditFromUI)
+						}
+						m.Item(ct.FileCardReplaceBtn).OnClick(st.replaceActiveOriginalFromPicker)
+						m.Item(ct.FileCardExportBtn).OnClick(st.exportActiveOriginalFromPicker)
+						if st.canConvertNodeToKDocByID(activeDocID) {
+							m.Item(ct.FileCardConvertBtn).OnClick(func() {
+								st.dispatchTabAction(func() {
+									_, _ = st.ConvertNodeToKDoc(context.Background(), activeDocID)
+								})
+							})
+						}
+					}
 					m.Separator()
 					m.Item(ct.CtxDelete).OnClick(func() {
 						if activeDocID != "" {

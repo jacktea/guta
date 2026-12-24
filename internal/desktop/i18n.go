@@ -86,6 +86,10 @@ type UITexts struct {
 	Backlinks          string
 	DocMoreActions     string
 	ExportDoc          string
+	ExportAnnotatedPDF string
+	MarkdownModeSource string
+	MarkdownModeSplit  string
+	MarkdownModeRead   string
 	DocAiSubmenu       string
 	DocAiRewrite       string
 	DocAiPolish        string
@@ -459,6 +463,10 @@ var zhCNTexts = UITexts{
 	Backlinks:          "双链",
 	DocMoreActions:     "文档操作",
 	ExportDoc:          "导出",
+	ExportAnnotatedPDF: "导出带批注 PDF",
+	MarkdownModeSource: "源码",
+	MarkdownModeSplit:  "分屏",
+	MarkdownModeRead:   "阅读",
 	DocAiSubmenu:       "整篇文档 AI 操作",
 	DocAiRewrite:       "全文重写 / 改写",
 	DocAiPolish:        "全文润色",
@@ -824,6 +832,10 @@ var enUSTexts = UITexts{
 	Backlinks:          "Backlinks",
 	DocMoreActions:     "Document Actions",
 	ExportDoc:          "Export",
+	ExportAnnotatedPDF: "Export Annotated PDF",
+	MarkdownModeSource: "Source",
+	MarkdownModeSplit:  "Split",
+	MarkdownModeRead:   "Read",
 	DocAiSubmenu:       "Whole-document AI",
 	DocAiRewrite:       "Rewrite Document",
 	DocAiPolish:        "Polish Document",

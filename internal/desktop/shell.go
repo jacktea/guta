@@ -175,9 +175,12 @@ type ShellState struct {
 	QuickCreateMode   *ui.Signal[string]
 	DocTitleInput     *ui.Signal[string]
 	DocTitleFocusReq  *ui.Signal[int]
-	RenamingNodeID    *ui.Signal[string]
-	RenamingTitle     *ui.Signal[string]
-	LinksPanelOpen    *ui.Signal[bool]
+	RenamingNodeID       *ui.Signal[string]
+	RenamingTitle        *ui.Signal[string]
+	BreadcrumbRenaming   *ui.Signal[bool]
+	BreadcrumbTitleInput *ui.Signal[string]
+	MarkdownMode         *ui.Signal[string]
+	LinksPanelOpen       *ui.Signal[bool]
 	DraggingNodeID    *ui.Signal[string]
 	DropTargetID      *ui.Signal[string]
 	DropZone          *ui.Signal[string]
@@ -264,6 +267,12 @@ type ShellState struct {
 	renamingOriginal      string
 	renamingDone          bool
 	renamingSelectPending bool
+
+	breadcrumbRenameMu            sync.Mutex
+	breadcrumbRenameDocID         string
+	breadcrumbRenameOriginal      string
+	breadcrumbRenameDone          bool
+	breadcrumbRenameSelectPending bool
 
 	publishState publishState
 }
@@ -415,9 +424,12 @@ func NewShellStateWithApp(a *app.App, initialWebView ui.NativeWebView) *ShellSta
 		QuickCreateMode:   ui.NewSignal(""),
 		DocTitleInput:     ui.NewSignal(""),
 		DocTitleFocusReq:  ui.NewSignal(0),
-		RenamingNodeID:    ui.NewSignal(""),
-		RenamingTitle:     ui.NewSignal(""),
-		LinksPanelOpen:    ui.NewSignal(false),
+		RenamingNodeID:       ui.NewSignal(""),
+		RenamingTitle:        ui.NewSignal(""),
+		BreadcrumbRenaming:   ui.NewSignal(false),
+		BreadcrumbTitleInput: ui.NewSignal(""),
+		MarkdownMode:         ui.NewSignal("split"),
+		LinksPanelOpen:       ui.NewSignal(false),
 		DraggingNodeID:    ui.NewSignal(""),
 		DropTargetID:      ui.NewSignal(""),
 		DropZone:          ui.NewSignal(""),

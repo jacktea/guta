@@ -218,12 +218,29 @@ func (t *tabRecord) info(activeID string) TabInfo {
 	}
 }
 
-func (st *ShellState) tabsSnapshotLocked() ([]TabInfo, string) {
+func normalizeMarkdownMode(raw any) string {
+	s, ok := raw.(string)
+	if !ok {
+		return "split"
+	}
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "source", "split", "read":
+		return strings.ToLower(strings.TrimSpace(s))
+	default:
+		return "split"
+	}
+}
+
+func (st *ShellState) tabsSnapshotLocked() ([]TabInfo, string, string) {
 	out := make([]TabInfo, 0, len(st.tabs))
+	mdMode := "split"
 	for _, t := range st.tabs {
 		out = append(out, t.info(st.activeTabID))
+		if t.ID == st.activeTabID && t.DocType == string(vault.DocTypeMarkdown) {
+			mdMode = normalizeMarkdownMode(t.ViewState["mode"])
+		}
 	}
-	return out, st.activeTabID
+	return out, st.activeTabID, mdMode
 }
 
 func (st *ShellState) publishTabs() {
@@ -231,11 +248,14 @@ func (st *ShellState) publishTabs() {
 		return
 	}
 	st.tabMu.Lock()
-	snapshot, activeID := st.tabsSnapshotLocked()
+	snapshot, activeID, mdMode := st.tabsSnapshotLocked()
 	st.tabMu.Unlock()
 	st.publish(func() {
 		st.Tabs.Set(snapshot)
 		st.ActiveTabID.Set(activeID)
+		if st.MarkdownMode != nil {
+			st.MarkdownMode.Set(mdMode)
+		}
 	})
 }
 
@@ -244,11 +264,14 @@ func (st *ShellState) publishTabsAndSelect(docID string) {
 		return
 	}
 	st.tabMu.Lock()
-	snapshot, activeID := st.tabsSnapshotLocked()
+	snapshot, activeID, mdMode := st.tabsSnapshotLocked()
 	st.tabMu.Unlock()
 	st.publish(func() {
 		st.Tabs.Set(snapshot)
 		st.ActiveTabID.Set(activeID)
+		if st.MarkdownMode != nil {
+			st.MarkdownMode.Set(mdMode)
+		}
 		if docID != "" {
 			st.SelectedNodeID.Set(docID)
 		}
@@ -588,7 +611,7 @@ func (st *ShellState) ListTabs(_ context.Context) ([]TabInfo, error) {
 	}
 	st.tabMu.Lock()
 	defer st.tabMu.Unlock()
-	snapshot, _ := st.tabsSnapshotLocked()
+	snapshot, _, _ := st.tabsSnapshotLocked()
 	return snapshot, nil
 }
 
@@ -1084,11 +1107,25 @@ func (st *ShellState) UpdateTabViewState(_ context.Context, docID string, viewSt
 	if st == nil {
 		return errors.New("desktop: missing shell state")
 	}
+	trimmedDocID := strings.TrimSpace(docID)
+	var activeMode string
+	var syncMode bool
 	st.tabMu.Lock()
-	if rec := st.findTabByDocLocked(strings.TrimSpace(docID)); rec != nil {
+	if rec := st.findTabByDocLocked(trimmedDocID); rec != nil {
 		rec.applyViewState(viewState, rec.ScrollTop, false)
+		if rec.ID == st.activeTabID && rec.DocType == string(vault.DocTypeMarkdown) {
+			if _, hasMode := viewState["mode"]; hasMode {
+				activeMode = normalizeMarkdownMode(rec.ViewState["mode"])
+				syncMode = true
+			}
+		}
 	}
 	st.tabMu.Unlock()
+	if syncMode && st.MarkdownMode != nil {
+		st.publish(func() {
+			st.MarkdownMode.Set(activeMode)
+		})
+	}
 	return nil
 }
 

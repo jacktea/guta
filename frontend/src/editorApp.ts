@@ -641,6 +641,24 @@ export function App() {
         }
         activeInstanceRef.current?.updateTitle?.(title);
       },
+      setMarkdownMode(mode: "source" | "split" | "read"): boolean {
+        const fn = activeInstanceRef.current?.setMarkdownMode;
+        if (typeof fn !== "function") return false;
+        fn(mode);
+        return true;
+      },
+      exportAnnotatedPDF(): boolean {
+        const fn = activeInstanceRef.current?.exportAnnotatedPDF;
+        if (typeof fn !== "function") return false;
+        void fn();
+        return true;
+      },
+      convertToKDoc(): boolean {
+        const fn = activeInstanceRef.current?.convertToKDoc;
+        if (typeof fn !== "function") return false;
+        void fn();
+        return true;
+      },
       getSnapshot() {
         const inst = activeInstanceRef.current;
         if (inst?.getSnapshot) {

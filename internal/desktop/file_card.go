@@ -579,9 +579,6 @@ func fileCardView(st *ShellState) {
 						title = card.Title
 					}
 					ui.Text(title).Style(s.FontSize(20), s.FontWeight(s.Bold), s.Wrap(true))
-					if card.Title != "" && card.Title != title {
-						ui.Text(card.Title).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-					}
 				})
 
 				ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {

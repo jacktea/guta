@@ -241,8 +241,9 @@ test("App routes kdoc and non-kdoc nodes to matching plugins", async () => {
       "[data-plugin-id='markdown']",
     ) as unknown as HTMLElement | null;
     assert.ok(placeholder, `expected markdown plugin, html=${container.innerHTML}`);
-    assert.ok((container.textContent ?? "").includes("Markdown"));
-    assert.ok((container.textContent ?? "").includes("notes.md"));
+    assert.equal(container.querySelector(".gota-markdown-toolbar"), null);
+    assert.ok(container.querySelector(".gota-markdown-plugin .cm-editor"));
+    assert.ok(container.querySelector("[data-testid='markdown-preview-pane']"));
     assert.equal(container.querySelector(".ProseMirror"), null);
 
     await act(async () => {

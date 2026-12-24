@@ -776,9 +776,9 @@ test("pdf plugin explicit export annotated PDF action sends bytes through HostBr
   win.document.body.appendChild(container);
   const instance = await plugin.mount(container as unknown as HTMLElement, host);
   await instance.load(basePayload());
-  const exportBtn = container.querySelector("[data-testid='pdf-export-annotated']") as unknown as HTMLButtonElement;
-  assert.ok(exportBtn);
-  exportBtn.click();
+  assert.equal(container.querySelector("[data-testid='pdf-toolbar']"), null);
+  assert.equal(container.querySelector("[data-testid='pdf-export-annotated']"), null);
+  await (instance as { exportAnnotatedPDF?: () => Promise<void> }).exportAnnotatedPDF?.();
   for (let i = 0; i < 20; i += 1) {
     if (calls.some((c) => c.method === "HostBridge.ExportAnnotatedPDF")) break;
     await wait(10);
@@ -828,17 +828,13 @@ test("pdf plugin constrains viewer host height so virtual scrolling stays active
   container.remove();
 });
 
-test("pdf plugin supports inline title editing and external updateTitle sync", async () => {
+test("pdf plugin omits in-plugin title toolbar and keeps updateTitle hook safe", async () => {
   const fake = createFakeViewer();
   const plugin = createPdfPlugin({
     loadModule: async () => ({}) as PdfViewerModuleLike,
     createViewer: () => fake.el,
   });
-  const renamed: Array<{ docId: string; title: string }> = [];
   const { host } = createHost();
-  host.renameNode = async (docId: string, title: string) => {
-    renamed.push({ docId, title });
-  };
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const instance = await plugin.mount(container as unknown as HTMLElement, host);
@@ -857,21 +853,11 @@ test("pdf plugin supports inline title editing and external updateTitle sync", a
     rev: 1,
     content_hash: "h1",
   });
-  const titleInput = container.querySelector(
-    "[data-testid='pdf-title-input']",
-  ) as unknown as HTMLInputElement;
-  assert.ok(titleInput);
-  assert.equal(titleInput.value, "原始 PDF 标题");
-
-  titleInput.value = "改名后的 PDF";
-  titleInput.dispatchEvent(
-    new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event,
-  );
-  assert.deepEqual(renamed, [{ docId: "doc-pdf-title", title: "改名后的 PDF" }]);
-
+  assert.equal(container.querySelector("[data-testid='pdf-title-input']"), null);
+  assert.equal(container.querySelector("[data-testid='pdf-toolbar']"), null);
+  const status = container.querySelector("[data-testid='pdf-status']") as unknown as HTMLElement;
+  assert.equal(status.hidden, true);
   (instance as { updateTitle?: (title: string) => void }).updateTitle?.("左侧树改名 PDF");
-  assert.equal(titleInput.value, "左侧树改名 PDF");
-
   instance.unmount();
   container.remove();
 });

@@ -280,7 +280,8 @@ test("drawing plugin lazy-loads designer, probes dirty canvas and flushes bundle
     });
     assert.equal(instance.probeDirty().dirty, false);
     assert.ok(calls.some((c) => c.method === "HostBridge.GetDrawingSchema"));
-    assert.ok(container.querySelector("[data-testid='drawing-save-button']"));
+    assert.equal(container.querySelector("[data-testid='drawing-save-button']"), null);
+    assert.equal(container.querySelector(".gota-drawing-toolbar"), null);
     instance.unmount();
   } finally {
     container.remove();
@@ -359,19 +360,12 @@ test("drawing plugin removes shell border radius, saves latest schema-change pay
     });
     assert.equal(instance.probeDirty().dirty, false);
 
-    // Inline title editing and external tree-rename sync.
-    const titleInput = container.querySelector(
-      "[data-testid='drawing-title-input']",
-    ) as unknown as HTMLInputElement;
-    assert.equal(titleInput.value, "初始画板");
-    titleInput.value = "新画板名称";
-    titleInput.dispatchEvent(
-      new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event,
-    );
-    assert.deepEqual(renamed, [{ docId: "doc-draw-2", title: "新画板名称" }]);
-
+    // In-plugin title toolbar is removed; title is edited in the native breadcrumb bar.
+    assert.equal(container.querySelector("[data-testid='drawing-title-input']"), null);
+    assert.equal(container.querySelector(".gota-drawing-toolbar"), null);
     (instance as { updateTitle?: (title: string) => void }).updateTitle?.("树重命名画板");
-    assert.equal(titleInput.value, "树重命名画板");
+    const flushedAfterRename = await instance.flush();
+    assert.equal(flushedAfterRename, null);
 
     instance.unmount();
   } finally {

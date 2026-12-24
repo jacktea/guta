@@ -322,24 +322,11 @@ async function mountPdfPlugin(
   root.style.minHeight = "0";
   root.style.overflow = "hidden";
 
-  const toolbar = doc.createElement("div");
-  toolbar.className = "gota-pdf-toolbar";
-  toolbar.setAttribute("data-testid", "pdf-toolbar");
-  const titleInput = doc.createElement("input");
-  titleInput.type = "text";
-  titleInput.className = "gota-pdf-title gota-pdf-title-input";
-  titleInput.setAttribute("data-testid", "pdf-title-input");
-  titleInput.setAttribute("aria-label", "PDF 标题");
-  titleInput.placeholder = "未命名";
-  const statusEl = doc.createElement("span");
-  statusEl.className = "gota-pdf-status";
+  const statusEl = doc.createElement("div");
+  statusEl.className = "gota-pdf-status-banner";
   statusEl.setAttribute("data-testid", "pdf-status");
-  const exportBtn = doc.createElement("button");
-  exportBtn.type = "button";
-  exportBtn.className = "gota-pdf-export";
-  exportBtn.setAttribute("data-testid", "pdf-export-annotated");
-  exportBtn.textContent = "导出带批注 PDF";
-  toolbar.append(titleInput, statusEl, exportBtn);
+  statusEl.setAttribute("role", "status");
+  statusEl.hidden = true;
 
   const conflictPanel = doc.createElement("div");
   conflictPanel.className = "gota-pdf-conflict";
@@ -359,7 +346,7 @@ async function mountPdfPlugin(
   viewerHost.style.overflow = "hidden";
   viewerHost.style.position = "relative";
 
-  root.append(toolbar, conflictPanel, noticeEl, viewerHost);
+  root.append(statusEl, conflictPanel, noticeEl, viewerHost);
   container.appendChild(root);
 
   let viewer: PdfViewerLike | null = null;
@@ -381,8 +368,6 @@ async function mountPdfPlugin(
   let unsubscribeState: (() => void) | null = null;
   let themeMedia: MediaQueryList | null = null;
   let themeListener: ((ev: MediaQueryListEvent) => void) | null = null;
-  let lastAppliedTitle = "";
-  let titleTimer: ReturnType<typeof setTimeout> | null = null;
   const eventListeners: Array<{ type: string; listener: EventListener }> = [];
 
   const updateStatus = (text: string, isError = false) => {
@@ -390,80 +375,8 @@ async function mountPdfPlugin(
     statusEl.setAttribute("data-state", isError ? "error" : text ? "info" : "idle");
     if (isError) statusEl.setAttribute("data-error", "true");
     else statusEl.removeAttribute("data-error");
+    statusEl.hidden = !text || (!isError && text === "正在加载 PDF…");
   };
-
-  const clearTitleTimer = () => {
-    if (titleTimer !== null) {
-      clearTimer(titleTimer);
-      titleTimer = null;
-    }
-  };
-
-  const applyTitleText = (name: string, force = false) => {
-    lastAppliedTitle = name;
-    if (force || doc.activeElement !== titleInput) {
-      titleInput.value = name;
-    }
-  };
-
-  const updateTitle = (payload: ActiveNodePayload | null, force = false) => {
-    const name = payload?.title || payload?.filename || "PDF";
-    applyTitleText(name, force);
-  };
-
-  const commitTitleRename = (rawTitle: string) => {
-    clearTitleTimer();
-    const docId = currentDocId;
-    if (!docId) return;
-    const trimmed = rawTitle.trim();
-    if (!trimmed) {
-      titleInput.value = lastAppliedTitle;
-      return;
-    }
-    if (trimmed === lastAppliedTitle) return;
-    lastAppliedTitle = trimmed;
-    if (currentPayload) {
-      currentPayload = { ...currentPayload, title: trimmed };
-    }
-    if (host.renameNode) {
-      void host.renameNode(docId, trimmed).catch(() => {
-        // Host bridge may be unavailable in standalone preview.
-      });
-    } else {
-      void host.bridgeCall("HostBridge.RenameNode", docId, trimmed).catch(() => {
-        // Host bridge may be unavailable in standalone preview.
-      });
-    }
-  };
-
-  titleInput.addEventListener("input", () => {
-    clearTitleTimer();
-    const trimmed = titleInput.value.trim();
-    if (!trimmed || trimmed === lastAppliedTitle) return;
-    const docId = currentDocId;
-    if (!docId) return;
-    titleTimer = setTimer(() => {
-      titleTimer = null;
-      if (currentDocId !== docId) return;
-      commitTitleRename(titleInput.value);
-    }, 250);
-  });
-  titleInput.addEventListener("blur", () => {
-    commitTitleRename(titleInput.value);
-  });
-  titleInput.addEventListener("keydown", (ev: KeyboardEvent) => {
-    if (ev.isComposing) return;
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      commitTitleRename(titleInput.value);
-      titleInput.blur();
-    } else if (ev.key === "Escape") {
-      ev.preventDefault();
-      clearTitleTimer();
-      titleInput.value = lastAppliedTitle;
-      titleInput.blur();
-    }
-  });
 
   const clearDebounce = () => {
     if (debounceTimer !== null) {
@@ -864,7 +777,6 @@ async function mountPdfPlugin(
   const exportAnnotatedPDF = async (): Promise<void> => {
     if (exporting) return;
     exporting = true;
-    exportBtn.disabled = true;
     updateStatus("正在导出带批注 PDF…");
     const docIdAtStart = currentDocId;
     try {
@@ -895,13 +807,8 @@ async function mountPdfPlugin(
       updateStatus(`导出失败: ${errorMessage(err)}`, true);
     } finally {
       exporting = false;
-      exportBtn.disabled = false;
     }
   };
-
-  exportBtn.addEventListener("click", () => {
-    void exportAnnotatedPDF();
-  });
 
   const load = async (payload: ActiveNodePayload): Promise<void> => {
     const nextDocId = payload.doc_id || "";
@@ -925,7 +832,6 @@ async function mountPdfPlugin(
       conflictState = null;
       renderConflictPanel();
     }
-    updateTitle(payload, true);
     const showNoTextNotice = Boolean(payload.no_text_layer);
     noticeEl.hidden = !showNoTextNotice;
     if (showNoTextNotice) {
@@ -1084,7 +990,9 @@ async function mountPdfPlugin(
       if (currentPayload) {
         currentPayload = { ...currentPayload, title };
       }
-      applyTitleText(title || currentPayload?.filename || "PDF");
+    },
+    exportAnnotatedPDF(): Promise<void> {
+      return exportAnnotatedPDF();
     },
     scrollToAnchor(anchor: string): boolean {
       const page = parsePageAnchor(anchor);
@@ -1110,7 +1018,6 @@ async function mountPdfPlugin(
     unmount(): void {
       loadToken += 1;
       clearDebounce();
-      clearTitleTimer();
       if (unsubscribeState) {
         try {
           unsubscribeState();

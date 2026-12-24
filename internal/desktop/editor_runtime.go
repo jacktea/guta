@@ -451,6 +451,42 @@ return host.toggleLinksPanel();
 	return err
 }
 
+// MarkdownModeRuntime is optionally implemented by runtimes that support
+// switching the Markdown document plugin between source, split, and read modes.
+type MarkdownModeRuntime interface {
+	SetMarkdownMode(ctx context.Context, mode string) error
+}
+
+// SetMarkdownMode switches the active Markdown plugin view mode.
+func (r *PageEditorRuntime) SetMarkdownMode(ctx context.Context, mode string) error {
+	modeJSON, err := json.Marshal(mode)
+	if err != nil {
+		return fmt.Errorf("desktop: encode markdown mode: %w", err)
+	}
+	_, err = r.eval(ctx, fmt.Sprintf(`
+const host = window.__gotaHost;
+if (!host || typeof host.setMarkdownMode !== "function") return false;
+return host.setMarkdownMode(%s);
+`, modeJSON))
+	return err
+}
+
+// PDFExportRuntime is optionally implemented by runtimes that support
+// triggering annotated PDF export from the native toolbar.
+type PDFExportRuntime interface {
+	ExportAnnotatedPDF(ctx context.Context) error
+}
+
+// ExportAnnotatedPDF triggers annotated PDF export inside the active PDF plugin.
+func (r *PageEditorRuntime) ExportAnnotatedPDF(ctx context.Context) error {
+	_, err := r.eval(ctx, `
+const host = window.__gotaHost;
+if (!host || typeof host.exportAnnotatedPDF !== "function") return false;
+return host.exportAnnotatedPDF();
+`)
+	return err
+}
+
 // TitleUpdateRuntime is optionally implemented by runtimes that can sync a
 // renamed node's title into the active plugin's in-WebView title bar.
 type TitleUpdateRuntime interface {

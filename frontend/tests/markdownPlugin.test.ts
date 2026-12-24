@@ -342,20 +342,15 @@ test("markdown plugin mounts CodeMirror, switches modes, restores view state and
       "expected anchor highlight in preview or editor",
     );
 
-    // Mode toggles hide/show source and preview panes.
-    const readBtn = container.querySelector(
-      "[data-testid='markdown-mode-read']",
-    ) as HTMLElement;
-    readBtn.click();
+    // In-plugin toolbar is removed; mode toggles are driven via host hook.
+    assert.equal(container.querySelector(".gota-markdown-toolbar"), null);
+    instance.setMarkdownMode!("read");
     assert.equal(instance.getViewState().mode, "read");
     const sourcePane = container.querySelector(
       "[data-testid='markdown-source-pane']",
     ) as HTMLElement;
     assert.equal(sourcePane.style.display, "none");
-    const sourceBtn = container.querySelector(
-      "[data-testid='markdown-mode-source']",
-    ) as HTMLElement;
-    sourceBtn.click();
+    instance.setMarkdownMode!("source");
     assert.equal(instance.getViewState().mode, "source");
     const previewPane = container.querySelector(
       "[data-testid='markdown-preview-pane']",
@@ -669,16 +664,11 @@ test("markdown plugin convert button respects locale, flushes dirty edits, and s
   const instance = await mountMarkdownPlugin(container, host);
   try {
     await instance.load(markdownPayload({ markdown_text: "# Title\n\nBody\n" }));
-    const btn = container.querySelector(
-      "[data-testid='markdown-convert-kdoc']",
-    ) as HTMLButtonElement | null;
-    assert.ok(btn);
-    assert.equal(btn!.textContent, "转为 KDoc");
-    assert.notEqual(btn!.style.display, "none");
+    assert.equal(container.querySelector(".gota-markdown-toolbar"), null);
+    assert.equal(container.querySelector("[data-testid='markdown-convert-kdoc']"), null);
 
-    // Locale update switches button text dynamically.
+    // Locale update switches conversion status text dynamically.
     instance.applyHostPreferences!({ locale: "en-US", themeMode: "light" });
-    assert.equal(btn!.textContent, "Convert to KDoc");
 
     // Make document dirty by uploading an image.
     const file = new win.File(["png"], "img.png", { type: "image/png" }) as unknown as File;
@@ -693,8 +683,8 @@ test("markdown plugin convert button respects locale, flushes dirty edits, and s
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(instance.probeDirty().dirty, true);
 
-    // Click flushes before converting.
-    btn!.click();
+    // Convert hook flushes before converting.
+    await instance.convertToKDoc!();
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual(
       calls.map((c) => c.method),
@@ -702,15 +692,16 @@ test("markdown plugin convert button respects locale, flushes dirty edits, and s
     );
     assert.deepEqual(calls[1].args, ["doc_md"]);
 
-    // Failure shows error status and re-enables button.
+    // Failure shows error status banner.
     shouldFail = true;
-    btn!.click();
+    await instance.convertToKDoc!();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(btn!.disabled, false);
     const status = container.querySelector("[data-testid='markdown-status']") as HTMLElement;
+    assert.equal(status.hidden, false);
     assert.match(status.textContent ?? "", /Convert failed: conversion exploded/);
 
-    // Hidden in conflict view.
+    // Convert is ignored in conflict view.
+    const callsBeforeConflict = calls.length;
     await instance.load(
       markdownPayload({
         view_mode: "conflict",
@@ -731,7 +722,8 @@ test("markdown plugin convert button respects locale, flushes dirty edits, and s
         },
       }),
     );
-    assert.equal(btn!.style.display, "none");
+    await instance.convertToKDoc!();
+    assert.equal(calls.length, callsBeforeConflict);
   } finally {
     instance.unmount();
     container.remove();

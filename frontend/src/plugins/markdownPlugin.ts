@@ -162,26 +162,10 @@ export async function mountMarkdownPlugin(
   root.setAttribute("data-plugin-id", "markdown");
   container.appendChild(root);
 
-  const toolbar = element(doc, "div", "gota-markdown-toolbar");
-  const titleEl = element(doc, "span", "gota-markdown-title");
-  const metaEl = element(doc, "span", "gota-markdown-meta");
-  const modeGroup = element(doc, "div", "gota-markdown-mode-group");
-  const sourceBtn = element(doc, "button", "gota-markdown-mode-btn", "源码");
-  const splitBtn = element(doc, "button", "gota-markdown-mode-btn", "分屏");
-  const readBtn = element(doc, "button", "gota-markdown-mode-btn", "阅读");
-  sourceBtn.type = "button";
-  splitBtn.type = "button";
-  readBtn.type = "button";
-  sourceBtn.setAttribute("data-testid", "markdown-mode-source");
-  splitBtn.setAttribute("data-testid", "markdown-mode-split");
-  readBtn.setAttribute("data-testid", "markdown-mode-read");
-  modeGroup.append(sourceBtn, splitBtn, readBtn);
-  const convertBtn = element(doc, "button", "gota-markdown-convert-btn");
-  convertBtn.type = "button";
-  convertBtn.setAttribute("data-testid", "markdown-convert-kdoc");
-  const statusEl = element(doc, "span", "gota-markdown-status");
+  const statusEl = element(doc, "div", "gota-markdown-status-banner");
   statusEl.setAttribute("data-testid", "markdown-status");
-  toolbar.append(titleEl, metaEl, modeGroup, convertBtn, statusEl);
+  statusEl.setAttribute("role", "status");
+  statusEl.hidden = true;
 
   const body = element(doc, "div", "gota-markdown-body");
   const sourcePane = element(doc, "div", "gota-markdown-source-pane");
@@ -195,11 +179,9 @@ export async function mountMarkdownPlugin(
   linkPickerEl.setAttribute("data-testid", "markdown-link-picker");
   linkPickerEl.style.display = "none";
   linkPickerEl.addEventListener("mousedown", (ev) => ev.preventDefault());
-  root.append(toolbar, body, linkPickerEl);
+  root.append(statusEl, body, linkPickerEl);
 
   let docId = "";
-  let title = "";
-  let filename = "";
   let docType = "markdown";
   let rev = 0;
   let currentText = "";
@@ -244,14 +226,9 @@ export async function mountMarkdownPlugin(
     return currentLocale.toLowerCase().startsWith("en");
   }
 
-  function convertButtonLabel(): string {
-    return isEnglish() ? "Convert to KDoc" : "转为 KDoc";
-  }
-
   async function convertToKDoc(): Promise<void> {
     if (converting || !docId || view === "conflict") return;
     converting = true;
-    convertBtn.disabled = true;
     setStatus(isEnglish() ? "Converting..." : "转换中…");
     try {
       if (dirty) {
@@ -265,18 +242,22 @@ export async function mountMarkdownPlugin(
         true,
       );
       converting = false;
-      convertBtn.disabled = false;
       return;
     }
     converting = false;
-    convertBtn.disabled = false;
+  }
+
+  function updateStatusVisibility(message: string, isError: boolean): void {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("is-error", isError);
+    statusEl.hidden =
+      !isError && (!message || message === "已保存" || message === "未保存");
   }
 
   function setStatus(message: string, isError = false): void {
     statusMessage = message;
     statusIsError = isError;
-    statusEl.textContent = message;
-    statusEl.classList.toggle("is-error", isError);
+    updateStatusVisibility(message, isError);
   }
 
   function currentScrollTop(): number {
@@ -561,22 +542,7 @@ export async function mountMarkdownPlugin(
   function renderChrome(): void {
     root.setAttribute("data-view", view);
     root.setAttribute("data-mode", mode);
-    titleEl.textContent = title || "Markdown";
-    metaEl.textContent = filename ? `Markdown · ${filename}` : "Markdown";
-    for (const [btn, value] of [
-      [sourceBtn, "source"],
-      [splitBtn, "split"],
-      [readBtn, "read"],
-    ] as const) {
-      btn.classList.toggle("is-active", mode === value);
-      btn.setAttribute("aria-pressed", mode === value ? "true" : "false");
-    }
-    modeGroup.style.display = view === "conflict" ? "none" : "flex";
-    convertBtn.textContent = convertButtonLabel();
-    convertBtn.style.display = view === "conflict" || !docId ? "none" : "inline-flex";
-    convertBtn.disabled = converting || !docId;
-    statusEl.textContent = statusMessage || (dirty ? "未保存" : "已保存");
-    statusEl.classList.toggle("is-error", statusIsError);
+    updateStatusVisibility(statusMessage || (dirty ? "未保存" : "已保存"), statusIsError);
     const inConflict = view === "conflict";
     sourcePane.style.display = inConflict || mode === "read" ? "none" : "block";
     previewPane.style.display = inConflict || mode === "source" ? "none" : "block";
@@ -889,8 +855,6 @@ export async function mountMarkdownPlugin(
 
   function applyMeta(next: ActiveNodePayload): void {
     docId = next.doc_id || "";
-    title = next.title || "";
-    filename = next.filename || "";
     docType = next.doc_type || "markdown";
     rev = Number.isFinite(next.rev) ? next.rev : 0;
     root.setAttribute("data-doc-id", docId);
@@ -1105,13 +1069,6 @@ export async function mountMarkdownPlugin(
   root.addEventListener("drop", onDrop, true);
   root.addEventListener("dragover", onDragOver, true);
 
-  sourceBtn.addEventListener("click", () => setMode("source"));
-  splitBtn.addEventListener("click", () => setMode("split"));
-  readBtn.addEventListener("click", () => setMode("read"));
-  convertBtn.addEventListener("click", () => {
-    void convertToKDoc();
-  });
-
   const instance: DocumentPluginInstanceWithHooks = {
     async load(next: ActiveNodePayload) {
       await applyPayload(next);
@@ -1198,8 +1155,6 @@ export async function mountMarkdownPlugin(
     clearDocument() {
       loadSeq += 1;
       docId = "";
-      title = "";
-      filename = "";
       currentText = "";
       originalText = "";
       dirty = false;
@@ -1258,9 +1213,14 @@ export async function mountMarkdownPlugin(
     getActiveDocId() {
       return docId;
     },
-    updateTitle(nextTitle: string) {
-      title = nextTitle;
-      renderChrome();
+    updateTitle(_nextTitle: string) {
+      // Title is rendered and edited in the native host breadcrumb bar.
+    },
+    setMarkdownMode(nextMode: MarkdownViewMode) {
+      setMode(nextMode);
+    },
+    convertToKDoc() {
+      return convertToKDoc();
     },
     unmount() {
       loadSeq += 1;

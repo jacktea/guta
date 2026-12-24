@@ -103,18 +103,11 @@ function KdocPluginView({
   const [linksPanelOpen, setLinksPanelOpen] = useState(false);
   const [linksData, setLinksData] = useState<DocumentLinksPayload>(EMPTY_LINKS);
   const [linksError, setLinksError] = useState("");
-  const [titleDraft, setTitleDraft] = useState("");
   const [docAiState, setDocAiState] = useState<{
     open: boolean;
     action: KdocAiAction;
     kdoc: Record<string, unknown>;
   }>({ open: false, action: "rewrite", kdoc: EMPTY_EDITOR_KDOC });
-
-  const titleInputRef = useRef<HTMLInputElement>(null);
-  const titleTimerRef = useRef<number | null>(null);
-  const titleDocIdRef = useRef("");
-  const titleLastAppliedRef = useRef("");
-  const titleFocusPendingRef = useRef<boolean | null>(null);
 
   const linkPickerOpenRef = useRef(false);
   const linkPickerSeqRef = useRef(0);
@@ -128,20 +121,7 @@ function KdocPluginView({
   const hooks = slots;
   hooks.forceRender = forceRender;
   hooks.onToggleLinksPanel = () => setLinksPanelOpen((open) => !open);
-  hooks.onFocusTitle = (selectAll: boolean) => {
-    titleFocusPendingRef.current = selectAll;
-    const focusNow = () => {
-      const el = titleInputRef.current;
-      if (!el) return false;
-      el.focus();
-      if (selectAll) el.select();
-      titleFocusPendingRef.current = null;
-      return true;
-    };
-    if (!focusNow() && typeof window !== "undefined") {
-      window.setTimeout(focusNow, 30);
-    }
-  };
+  hooks.onFocusTitle = null;
 
   const bridgeCall = useMemo<MygoCall>(
     () => host.bridgeCall,
@@ -385,67 +365,6 @@ function KdocPluginView({
   const activeDocId = snapshot.doc_id;
   const activeRev = snapshot.rev;
 
-  // Keep the inline document title input synced with the active host document.
-  useEffect(() => {
-    if (titleTimerRef.current !== null && titleDocIdRef.current !== activeDocId) {
-      window.clearTimeout(titleTimerRef.current);
-      titleTimerRef.current = null;
-    }
-    titleDocIdRef.current = activeDocId;
-    titleLastAppliedRef.current = snapshot.title;
-    setTitleDraft(snapshot.title);
-    if (titleFocusPendingRef.current !== null && titleInputRef.current && activeDocId) {
-      const selectAll = titleFocusPendingRef.current;
-      titleFocusPendingRef.current = null;
-      titleInputRef.current.focus();
-      if (selectAll) titleInputRef.current.select();
-    }
-  }, [activeDocId, snapshot.title]);
-
-  const commitTitleRename = (docId: string, rawTitle: string) => {
-    if (titleTimerRef.current !== null) {
-      window.clearTimeout(titleTimerRef.current);
-      titleTimerRef.current = null;
-    }
-    if (!docId) return;
-    const trimmed = rawTitle.trim();
-    if (!trimmed) {
-      setTitleDraft(titleLastAppliedRef.current);
-      return;
-    }
-    if (trimmed === titleLastAppliedRef.current) return;
-    titleLastAppliedRef.current = trimmed;
-    controller.updateTitle(trimmed);
-    if (host.renameNode) {
-      void host.renameNode(docId, trimmed).catch(() => {
-        // Host bridge unavailable in standalone preview.
-      });
-    } else {
-      void host
-        .bridgeCall("HostBridge.RenameNode", docId, trimmed)
-        .catch(() => {
-          // Host bridge unavailable in standalone preview.
-        });
-    }
-  };
-
-  const handleTitleChange = (value: string) => {
-    setTitleDraft(value);
-    const docId = titleDocIdRef.current;
-    if (!docId) return;
-    if (titleTimerRef.current !== null) {
-      window.clearTimeout(titleTimerRef.current);
-      titleTimerRef.current = null;
-    }
-    const trimmed = value.trim();
-    if (!trimmed || trimmed === titleLastAppliedRef.current) return;
-    titleTimerRef.current = window.setTimeout(() => {
-      titleTimerRef.current = null;
-      if (titleDocIdRef.current !== docId) return;
-      commitTitleRename(docId, trimmed);
-    }, 250);
-  };
-
   const conflictMerge = controller.getConflictMergePayload();
   const mergeDecisions = controller.getConflictMergeDecisions();
   const mergeResult =
@@ -596,35 +515,6 @@ function KdocPluginView({
         className: "gota-doc-surface",
         style: { display: showDiff ? "none" : "block" },
       },
-      snapshot.has_document
-        ? createElement(
-            "div",
-            { className: "gota-doc-title-wrap" },
-            createElement("input", {
-              ref: titleInputRef,
-              type: "text",
-              className: "gota-doc-title-input",
-              "data-testid": "doc-title-input",
-              placeholder: "未命名",
-              value: titleDraft,
-              onChange: (ev: { target: { value: string } }) =>
-                handleTitleChange(ev.target.value),
-              onBlur: (ev: { target: { value: string } }) =>
-                commitTitleRename(titleDocIdRef.current, ev.target.value),
-              onKeyDown: (ev: KeyboardEvent) => {
-                if (ev.isComposing) return;
-                if (ev.key === "Enter") {
-                  ev.preventDefault();
-                  commitTitleRename(titleDocIdRef.current, titleDraft);
-                  const pm = pluginRootRef.current?.querySelector(
-                    ".ProseMirror",
-                  ) as HTMLElement | null;
-                  pm?.focus();
-                }
-              },
-            }),
-          )
-        : null,
       createElement(KdocEditor, {
         key: host.initialAssetId ?? "kdoc",
         ref: editorRef as never,

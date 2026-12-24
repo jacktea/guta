@@ -193,6 +193,9 @@ export interface EditorHostController {
   toggleLinksPanel(): boolean;
   focusTitle(selectAll?: boolean): boolean;
   updateTitle(title: string): void;
+  setMarkdownMode?(mode: "source" | "split" | "read"): boolean;
+  exportAnnotatedPDF?(): boolean;
+  convertToKDoc?(): boolean;
   getSnapshot(): EditorHostSnapshot;
   isDirty(): boolean;
   getActiveDocId(): string;
