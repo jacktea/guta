@@ -10,6 +10,7 @@ import {
   parseDrawingSchemaJson,
   parseSvgDimensions,
   prepareDrawingBundle,
+  stripDrawingContentBoundsForExport,
   type DrawingDesignerElementLike,
   type DrawingDesignerModuleLike,
 } from "../src/plugins/drawingShared.ts";
@@ -192,6 +193,40 @@ test("drawing helpers parse SVG dimensions and prepare validated bundles", async
     prepareDrawingBundle(el, createFakeDesignerModule({ failPrepare: true })),
     /bad schema/,
   );
+
+  // Strip default contentBounds when exporting non-empty drawings so SVG bounds stay tight.
+  const emptyWithBounds = {
+    schemaVersion: 1,
+    settings: { background: "#fff", contentBounds: { x: 0, y: 0, width: 640, height: 480 } },
+    elements: [],
+    edges: [],
+  };
+  assert.equal(stripDrawingContentBoundsForExport(emptyWithBounds), null);
+
+  const nonEmptyWithBounds = {
+    schemaVersion: 1,
+    settings: { background: "#fff", contentBounds: { x: 0, y: 0, width: 640, height: 480 } },
+    elements: [{ id: "e1" }],
+    edges: [],
+  };
+  const stripped = stripDrawingContentBoundsForExport(nonEmptyWithBounds);
+  assert.ok(stripped);
+  assert.equal("contentBounds" in (stripped.settings as Record<string, unknown>), false);
+  // Original schema must remain untouched.
+  assert.ok("contentBounds" in nonEmptyWithBounds.settings);
+
+  const elWithBounds = createFakeDesignerElement();
+  elWithBounds.viewSchema = nonEmptyWithBounds;
+  let sawCompact = false;
+  const compactBundle = await prepareDrawingBundle(elWithBounds, createFakeDesignerModule(), {
+    renderCompactSvg: (compactSchema) => {
+      sawCompact = !("contentBounds" in (compactSchema.settings as Record<string, unknown>));
+      return '<svg xmlns="http://www.w3.org/2000/svg" width="344" height="727" viewBox="-20 -20 344 727"></svg>';
+    },
+  });
+  assert.equal(sawCompact, true);
+  assert.equal(compactBundle.drawing_bundle.width_px, 344);
+  assert.equal(compactBundle.drawing_bundle.height_px, 727);
 });
 
 test("drawing plugin lazy-loads designer, probes dirty canvas and flushes bundle", async () => {

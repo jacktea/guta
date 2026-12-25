@@ -570,6 +570,7 @@ async function mountDrawingPlugin(
         latestSchema ?? designer.viewSchema ?? mod.createEmptyViewSchema();
       const bundleTarget: DrawingDesignerElementLike = {
         viewSchema: rawSchema,
+        modelElements: designer.modelElements,
         toSvg:
           typeof designer.toSvg === "function"
             ? (opts) => designer!.toSvg!(opts)

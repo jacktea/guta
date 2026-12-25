@@ -272,10 +272,45 @@ export function createDesignerCloseIcon(doc: Document): SVGSVGElement {
   return svg;
 }
 
+/**
+ * Strip `settings.contentBounds` from a non-empty ViewSchema before SVG preview
+ * export so @drawing-board/designer computes a tight bounding box around the
+ * actual elements and edges instead of unioning the default 640×480 canvas.
+ * Returns null when stripping is unnecessary (empty canvas or no contentBounds).
+ */
+export function stripDrawingContentBoundsForExport(
+  schema: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const elements = Array.isArray(schema.elements) ? schema.elements : [];
+  const edges = Array.isArray(schema.edges) ? schema.edges : [];
+  if (elements.length === 0 && edges.length === 0) return null;
+  const settings = schema.settings;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return null;
+  if (
+    !("contentBounds" in settings) ||
+    (settings as Record<string, unknown>).contentBounds === undefined
+  ) {
+    return null;
+  }
+  const restSettings = { ...(settings as Record<string, unknown>) };
+  delete restSettings.contentBounds;
+  return {
+    ...schema,
+    settings: restSettings,
+  };
+}
+
 export async function prepareDrawingBundle(
   element: DrawingDesignerElementLike,
   mod: DrawingDesignerModuleLike,
-  options: { title?: string; warn?: (message: string, error: unknown) => void } = {},
+  options: {
+    title?: string;
+    warn?: (message: string, error: unknown) => void;
+    renderCompactSvg?: (
+      compactSchema: Record<string, unknown>,
+      modelElements?: readonly unknown[],
+    ) => Promise<string> | string;
+  } = {},
 ): Promise<DrawingBundleFlushPayload> {
   const rawSchema =
     (element.viewSchema && typeof element.viewSchema === "object"
@@ -291,7 +326,39 @@ export async function prepareDrawingBundle(
     throw new Error("画板设计器尚未就绪");
   }
   const schemaJson = JSON.stringify(prepared.schema);
-  const svg = await element.toSvg({ preserveDimensions: true });
+  let svg = "";
+  const compactSchema = stripDrawingContentBoundsForExport(prepared.schema);
+  if (compactSchema) {
+    try {
+      if (options.renderCompactSvg) {
+        svg = await options.renderCompactSvg(compactSchema, element.modelElements);
+      } else {
+        const svgMod = await import("@drawing-board/designer/svg");
+        svg = svgMod.viewSchemaToSvg(
+          compactSchema as unknown as Parameters<typeof svgMod.viewSchemaToSvg>[0],
+          {
+            preserveDimensions: true,
+            ...(Array.isArray(element.modelElements)
+              ? {
+                  modelElements: element.modelElements as Parameters<
+                    typeof svgMod.viewSchemaToSvg
+                  >[1] extends infer O
+                    ? O extends { modelElements?: infer M }
+                      ? M
+                      : never
+                    : never,
+                }
+              : {}),
+          },
+        );
+      }
+    } catch {
+      svg = "";
+    }
+  }
+  if (!svg || !svg.trim()) {
+    svg = await element.toSvg({ preserveDimensions: true });
+  }
   if (!svg || !svg.trim()) {
     throw new Error("画板 SVG 快照为空");
   }

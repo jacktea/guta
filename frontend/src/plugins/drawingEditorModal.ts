@@ -234,6 +234,7 @@ export function openEmbeddedDrawingEditor(
         const title = preservedTitle.trim();
         const bundleTarget: DrawingDesignerElementLike = {
           viewSchema: rawSchema,
+          modelElements: designer.modelElements,
           toSvg:
             typeof designer.toSvg === "function"
               ? (opts) => designer!.toSvg!(opts)
