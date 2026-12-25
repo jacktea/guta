@@ -5,6 +5,7 @@ import {
   applyThemeToPdfViewer,
   detectSystemPrefersDark,
   resolveEffectiveTheme,
+  syncPdfViewerShadowChrome,
   type ThemeDefinition,
 } from "../src/theme.ts";
 import type { ThemePair } from "./types.ts";
@@ -63,8 +64,16 @@ export function applySiteTheme(theme: ThemeDefinition, rootEl?: HTMLElement | nu
 }
 
 export function applySiteThemeToPdfViewer(
-  el: { style?: { setProperty?: (k: string, v: string) => void } } | null | undefined,
+  el: {
+    style?: { setProperty?: (k: string, v: string) => void };
+    shadowRoot?: ShadowRoot | null;
+    ownerDocument?: Document | null;
+  } | null | undefined,
   theme: ThemeDefinition,
 ): void {
   applyThemeToPdfViewer(el, theme);
+  const doc = el?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+  if (doc) {
+    syncPdfViewerShadowChrome(el, doc, theme);
+  }
 }

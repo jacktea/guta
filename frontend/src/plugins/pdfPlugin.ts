@@ -11,6 +11,7 @@ import {
   DEFAULT_LIGHT_THEME,
   applyThemeToPdfViewer,
   resolveEffectiveTheme,
+  syncPdfViewerShadowChrome,
 } from "../theme.ts";
 import {
   applyAnnotationConflictChoices,
@@ -366,6 +367,7 @@ async function mountPdfPlugin(
   let conflictState: PDFConflictState | null = null;
   let lastViewState: Record<string, unknown> = {};
   let unsubscribeState: (() => void) | null = null;
+  let shadowObserver: MutationObserver | null = null;
   let themeMedia: MediaQueryList | null = null;
   let themeListener: ((ev: MediaQueryListEvent) => void) | null = null;
   const eventListeners: Array<{ type: string; listener: EventListener }> = [];
@@ -469,6 +471,11 @@ async function mountPdfPlugin(
         darkTheme: DEFAULT_DARK_THEME,
       });
     applyThemeToPdfViewer(viewer as unknown as HTMLElement, themeDef);
+    syncPdfViewerShadowChrome(
+      viewer as unknown as { shadowRoot?: ShadowRoot | null },
+      doc,
+      themeDef,
+    );
   };
 
   const setupThemeWatcher = () => {
@@ -527,9 +534,34 @@ async function mountPdfPlugin(
         created.style.display = "block";
         created.style.setProperty?.("--pv-header-height", "0px");
       }
+      (created as unknown as { setAttribute?: (k: string, v: string) => void }).setAttribute?.(
+        "compact",
+        "",
+      );
       viewerHost.appendChild(created as unknown as Node);
       viewer = created;
       attachViewer(created);
+      applyTheme();
+      const shadowRoot = (created as unknown as { shadowRoot?: ShadowRoot | null }).shadowRoot;
+      if (shadowRoot && typeof MutationObserver === "function") {
+        shadowObserver = new MutationObserver(() => {
+          if (viewer) {
+            const themeDef =
+              host.theme ??
+              resolveEffectiveTheme({
+                themeMode: resolvePdfTheme(host),
+                lightTheme: DEFAULT_LIGHT_THEME,
+                darkTheme: DEFAULT_DARK_THEME,
+              });
+            syncPdfViewerShadowChrome(
+              viewer as unknown as { shadowRoot?: ShadowRoot | null },
+              doc,
+              themeDef,
+            );
+          }
+        });
+        shadowObserver.observe(shadowRoot, { childList: true, subtree: true });
+      }
       setupThemeWatcher();
     } catch (err) {
       moduleError = `PDF 组件加载失败: ${errorMessage(err)}`;
@@ -1018,6 +1050,10 @@ async function mountPdfPlugin(
     unmount(): void {
       loadToken += 1;
       clearDebounce();
+      if (shadowObserver) {
+        shadowObserver.disconnect();
+        shadowObserver = null;
+      }
       if (unsubscribeState) {
         try {
           unsubscribeState();

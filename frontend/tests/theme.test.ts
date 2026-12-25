@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_DARK_THEME,
   DEFAULT_LIGHT_THEME,
+  GOTA_CHROME_METRICS,
   applyThemeToDocument,
   applyThemeToDrawingDesigner,
   applyThemeToPdfViewer,
   buildDrawingDesignerThemeCSS,
+  buildPdfViewerChromeCSS,
   resolveEffectiveTheme,
+  syncPdfViewerShadowChrome,
   type ThemeDefinition,
 } from "../src/theme.ts";
 
@@ -107,6 +110,56 @@ test("applyThemeToPdfViewer and applyThemeToDrawingDesigner set host Shadow DOM 
   assert.equal(pdfEl.props.get("--pv-surface"), "#2e3440");
   assert.equal(pdfEl.props.get("--pv-primary"), "#88c0d0");
   assert.equal(pdfEl.props.get("--pv-text"), "#eceff4");
+  assert.equal(pdfEl.props.get("--pv-toolbar-height"), GOTA_CHROME_METRICS.toolbarHeight);
+  assert.equal(pdfEl.props.get("--pv-button-size-md"), GOTA_CHROME_METRICS.buttonSize);
+  assert.equal(pdfEl.props.get("--pv-button-icon-size-md"), GOTA_CHROME_METRICS.iconSize);
+  assert.equal(pdfEl.props.get("--pv-segment-padding"), "0px");
+  assert.equal(pdfEl.props.get("--pv-radius-md"), GOTA_CHROME_METRICS.buttonRadius);
+
+  const pdfChrome = buildPdfViewerChromeCSS(nordTheme);
+  assert.ok(pdfChrome.includes(`height: ${GOTA_CHROME_METRICS.toolbarHeight}`));
+  assert.ok(pdfChrome.includes("border: 0;"));
+
+  // syncPdfViewerShadowChrome must not populate a detached <pdf-viewer>'s
+  // shadowRoot (otherwise ensureUi() aborts because hasChildNodes() is true).
+  let appended = 0;
+  const fakeDoc = {
+    createElement: () => ({
+      setAttribute: () => {},
+      textContent: "",
+    }),
+  } as unknown as Document;
+  syncPdfViewerShadowChrome(
+    {
+      isConnected: false,
+      shadowRoot: {
+        querySelector: () => null,
+        appendChild: () => {
+          appended += 1;
+        },
+      } as unknown as ShadowRoot,
+    },
+    fakeDoc,
+    nordTheme,
+  );
+  assert.equal(appended, 0);
+
+  syncPdfViewerShadowChrome(
+    {
+      isConnected: true,
+      shadowRoot: {
+        querySelector: () => null,
+        appendChild: () => {
+          appended += 1;
+        },
+      } as unknown as ShadowRoot,
+    },
+    fakeDoc,
+    nordTheme,
+  );
+  assert.equal(appended, 1);
+  assert.ok(pdfChrome.includes("background: transparent;"));
+  assert.ok(pdfChrome.includes(`width: ${GOTA_CHROME_METRICS.iconSize}`));
 
   const dbEl = makeFakeElement();
   applyThemeToDrawingDesigner(dbEl, nordTheme);
@@ -118,4 +171,11 @@ test("applyThemeToPdfViewer and applyThemeToDrawingDesigner set host Shadow DOM 
   const css = buildDrawingDesignerThemeCSS(nordTheme);
   assert.ok(css.includes(".shell[data-theme='dark']"));
   assert.ok(css.includes("--db-accent: #88c0d0 !important"));
+  assert.ok(css.includes(`height: ${GOTA_CHROME_METRICS.toolbarHeight}`));
+  assert.ok(css.includes(`height: ${GOTA_CHROME_METRICS.buttonSize}`));
+  assert.ok(css.includes(`width: ${GOTA_CHROME_METRICS.iconSize}`));
+  assert.ok(css.includes(".command-title"));
+  assert.ok(css.includes(`width: ${GOTA_CHROME_METRICS.paletteWidth}`));
+  assert.ok(css.includes(`height: ${GOTA_CHROME_METRICS.floatingHeight}`));
+  assert.ok(css.includes(".contextual-toolbar"));
 });

@@ -824,6 +824,29 @@ test("pdf plugin constrains viewer host height so virtual scrolling stays active
   assert.equal(viewerHost.style.overflow, "hidden");
   assert.equal(viewerHost.style.flex, "1 1 0%");
   assert.equal(fake.el.style?.getPropertyValue?.("--pv-header-height"), "0px");
+  assert.equal((fake.el as unknown as HTMLElement).getAttribute("compact"), "");
+  assert.equal(fake.el.style?.getPropertyValue?.("--pv-toolbar-height"), "36px");
+  assert.equal(fake.el.style?.getPropertyValue?.("--pv-button-size-md"), "28px");
+  assert.equal(fake.el.style?.getPropertyValue?.("--pv-button-icon-size-md"), "15px");
+  instance.unmount();
+  container.remove();
+});
+
+test("pdf plugin injects flat compact chrome stylesheet into shadowRoot", async () => {
+  const fake = createFakeViewer();
+  const shadow = (fake.el as unknown as HTMLElement).attachShadow({ mode: "open" });
+  const plugin = createPdfPlugin({
+    loadModule: async () => ({}) as PdfViewerModuleLike,
+    createViewer: () => fake.el,
+  });
+  const { host } = createHost();
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const instance = await plugin.mount(container as unknown as HTMLElement, host);
+  const styleEl = shadow.querySelector('style[data-gota-chrome="1"]');
+  assert.ok(styleEl);
+  assert.ok((styleEl.textContent ?? "").includes("height: 36px;"));
+  assert.ok((styleEl.textContent ?? "").includes(".toolbar-segment"));
   instance.unmount();
   container.remove();
 });

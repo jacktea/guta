@@ -48,15 +48,17 @@ export function PdfView({ doc, theme, texts }: PdfViewProps) {
         viewer.style.height = "100%";
         viewer.style.display = "block";
         viewer.style.setProperty("--pv-header-height", "0px");
+        viewer.setAttribute("compact", "");
         viewer.setConfig?.(
           buildReadOnlyPdfViewerConfig(theme.mode, texts.locale, { hasAnnotations }),
         );
-        applySiteThemeToPdfViewer(viewer, theme);
         host.appendChild(viewer);
+        applySiteThemeToPdfViewer(viewer, theme);
         viewerRef.current = viewer;
 
         await viewer.loadDocument(pdfUrl);
         if (cancelled) return;
+        applySiteThemeToPdfViewer(viewer, theme);
 
         if (pdf?.has_annotations && pdf.annotations_url && typeof viewer.importData === "function") {
           try {

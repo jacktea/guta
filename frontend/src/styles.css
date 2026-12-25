@@ -696,13 +696,13 @@ body,
 
 .gota-embedded-drawing-loading-close {
   position: absolute;
-  top: 10px;
-  left: 14px;
+  top: 4px;
+  left: 10px;
 }
 
 .gota-embedded-drawing-error-banner {
   position: absolute;
-  top: 52px;
+  top: 44px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;

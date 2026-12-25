@@ -192,8 +192,10 @@ export function normalizeDrawingSchema(
  */
 export const EMBEDDED_DESIGNER_CHROME_CSS = `
   .command-bar {
-    gap: 8px;
-    padding: 8px 14px;
+    gap: 6px;
+    padding: 0 10px;
+    height: 36px;
+    min-height: 36px;
     background: var(--drawing-board-designer-toolbar-background, var(--db-surface));
   }
   .command-bar [aria-label="History commands"],
@@ -205,19 +207,20 @@ export const EMBEDDED_DESIGNER_CHROME_CSS = `
   .gota-drawing-chrome-actions {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     flex-shrink: 0;
   }
   .command-bar button.gota-drawing-chrome-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 4px;
     min-width: auto;
-    height: 30px;
-    padding: 0 11px;
-    border-radius: 7px;
-    font-size: 13px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 8px;
+    border-radius: 5px;
+    font-size: 12px;
     font-weight: 500;
     line-height: 1;
   }
@@ -227,13 +230,13 @@ export const EMBEDDED_DESIGNER_CHROME_CSS = `
     color: var(--db-text);
   }
   .command-bar button.gota-drawing-chrome-close:hover:not(:disabled) {
-    background: var(--db-surface-secondary, rgba(15, 23, 42, 0.06));
+    background: var(--db-panel-strong, var(--db-surface-secondary, rgba(15, 23, 42, 0.06)));
   }
   .gota-drawing-dirty-badge {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 8px;
+    padding: 2px 7px;
     border-radius: 999px;
     font-size: 11px;
     font-weight: 500;

@@ -489,8 +489,34 @@ export function applyThemeToDocument(
 }
 
 /**
- * Push theme tokens directly onto a <pdf-viewer> host element so they override
- * Shadow DOM :host([theme=...]) declarations.
+ * Shared compact toolbar/chrome metrics aligned with the native Go shell
+ * (internal/desktop/theme.go: tabBarChromeSt 36px, navBarChromeSt 32px/px10,
+ * iconBtnBase 28x28 r5, iconButton 15px).
+ */
+export const GOTA_CHROME_METRICS = {
+  toolbarHeight: "36px",
+  toolbarPaddingX: "10px",
+  groupGap: "6px",
+  itemGap: "2px",
+  buttonSize: "28px",
+  buttonSizeSm: "22px",
+  buttonSizeLg: "32px",
+  iconSize: "15px",
+  iconSizeSm: "13px",
+  iconSizeLg: "17px",
+  buttonRadius: "5px",
+  inputHeight: "26px",
+  panelTabsWidth: "36px",
+  floatingHeight: "32px",
+  floatingButtonSize: "26px",
+  paletteWidth: "42px",
+  paletteButtonSize: "32px",
+  paletteIconSize: "16px",
+} as const;
+
+/**
+ * Push theme tokens and compact chrome metrics directly onto a <pdf-viewer>
+ * host element so they override Shadow DOM :host([theme=...]) declarations.
  */
 export function applyThemeToPdfViewer(
   el: { style?: { setProperty?: (k: string, v: string) => void } } | null | undefined,
@@ -498,6 +524,7 @@ export function applyThemeToPdfViewer(
 ): void {
   if (!el) return;
   const tk = completeThemeTokens(theme);
+  const m = GOTA_CHROME_METRICS;
   setVars(el, {
     "--pv-bg": tk.canvas,
     "--pv-surface": tk.background,
@@ -530,7 +557,194 @@ export function applyThemeToPdfViewer(
     "--pv-scrollbar-thumb-hover": tk.text_muted,
     "--pv-annotation-selected": tk.selection,
     "--pv-annotation-hover": tk.selection,
+
+    // Compact toolbar metrics aligned with Gota native chrome & drawing board.
+    "--pv-toolbar-height": m.toolbarHeight,
+    "--pv-group-gap": m.groupGap,
+    "--pv-panel-gap": "8px",
+    "--pv-segment-padding": "0px",
+    "--pv-segment-gap": m.itemGap,
+    "--pv-panel-tabs-width": m.panelTabsWidth,
+    "--pv-panel-tab-size": m.buttonSize,
+    "--pv-panel-tab-icon-size": m.iconSize,
+    "--pv-button-size-sm": m.buttonSizeSm,
+    "--pv-button-size-md": m.buttonSize,
+    "--pv-button-size-lg": m.buttonSizeLg,
+    "--pv-button-height": m.buttonSize,
+    "--pv-button-icon-size-sm": m.iconSizeSm,
+    "--pv-button-icon-size-md": m.iconSize,
+    "--pv-button-icon-size-lg": m.iconSizeLg,
+    "--pv-button-icon-size": m.iconSize,
+    "--pv-input-height": m.inputHeight,
+    "--pv-radius": m.buttonRadius,
+    "--pv-radius-md": m.buttonRadius,
   });
+}
+
+/**
+ * Shadow DOM stylesheet injected inside <pdf-viewer> so its toolbar shell,
+ * button density, icon scale, and flat dividers match Gota's native bar and
+ * the drawing board designer.
+ */
+export function buildPdfViewerChromeCSS(theme: ThemeDefinition): string {
+  const tk = completeThemeTokens(theme);
+  const m = GOTA_CHROME_METRICS;
+  return `
+    :host {
+      --pv-toolbar-height: ${m.toolbarHeight};
+      --pv-group-gap: ${m.groupGap};
+      --pv-segment-padding: 0px;
+      --pv-segment-gap: ${m.itemGap};
+      --pv-button-size-md: ${m.buttonSize};
+      --pv-button-height: ${m.buttonSize};
+      --pv-button-icon-size-md: ${m.iconSize};
+      --pv-button-icon-size: ${m.iconSize};
+      --pv-input-height: ${m.inputHeight};
+      --pv-radius: ${m.buttonRadius};
+      --pv-radius-md: ${m.buttonRadius};
+    }
+    .toolbar {
+      box-sizing: border-box;
+      height: ${m.toolbarHeight};
+      min-height: ${m.toolbarHeight};
+      padding: 0 ${m.toolbarPaddingX};
+      gap: ${m.groupGap};
+      background: ${tk.surface};
+      border-bottom: 1px solid ${tk.border};
+    }
+    .toolbar-group {
+      gap: ${m.groupGap};
+    }
+    .toolbar-segment,
+    .toolbar-scale,
+    .toolbar-annotation-group,
+    .toolbar-annotation-tools {
+      display: inline-flex;
+      align-items: center;
+      gap: ${m.itemGap};
+      padding: 0;
+      border: 0;
+      border-radius: ${m.buttonRadius};
+      background: transparent;
+      box-shadow: none;
+    }
+    .toolbar-group > .toolbar-segment,
+    .toolbar-group > .toolbar-scale,
+    .toolbar-group > .toolbar-annotation-group,
+    .toolbar-group > .toolbar-annotation-tools {
+      position: relative;
+    }
+    .toolbar-group > * + .toolbar-segment,
+    .toolbar-group > * + .toolbar-scale,
+    .toolbar-group > * + .toolbar-annotation-group,
+    .toolbar-group > * + .toolbar-annotation-tools,
+    .toolbar-group > .toolbar-segment + *,
+    .toolbar-group > .toolbar-scale + *,
+    .toolbar-group > .toolbar-annotation-group + *,
+    .toolbar-group > .toolbar-annotation-tools + * {
+      padding-left: 6px;
+      border-left: 1px solid ${tk.border};
+      border-radius: 0;
+    }
+    .toolbar .icon-button,
+    .toolbar .segment-button,
+    .toolbar .pdf-toolbar-btn {
+      box-sizing: border-box;
+      width: ${m.buttonSize};
+      min-width: ${m.buttonSize};
+      height: ${m.buttonSize};
+      min-height: ${m.buttonSize};
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: ${m.buttonRadius};
+      background: transparent;
+      color: ${tk.text_muted};
+      box-shadow: none;
+      transition: background .15s ease, color .15s ease, border-color .15s ease;
+    }
+    .toolbar .icon-button svg,
+    .toolbar .segment-button svg,
+    .toolbar .pdf-toolbar-btn svg {
+      width: ${m.iconSize};
+      height: ${m.iconSize};
+    }
+    .toolbar .icon-button:hover:not(:disabled),
+    .toolbar .segment-button:hover:not(:disabled),
+    .toolbar .pdf-toolbar-btn:hover:not(:disabled) {
+      background: ${tk.surface_hover};
+      color: ${tk.text};
+      box-shadow: none;
+    }
+    .toolbar .icon-button.active,
+    .toolbar .segment-button.active,
+    .toolbar .pdf-toolbar-item.active .pdf-toolbar-btn,
+    .toolbar .annotation-tool.active {
+      background: ${tk.selection};
+      color: ${tk.accent};
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .toolbar-zoom {
+      display: inline-flex;
+      align-items: center;
+      gap: ${m.itemGap};
+    }
+    .zoom-input {
+      box-sizing: border-box;
+      width: 48px;
+      height: ${m.inputHeight};
+      padding: 0 4px;
+      border: 1px solid ${tk.border};
+      border-radius: ${m.buttonRadius};
+      background: ${tk.background};
+      color: ${tk.text};
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1;
+    }
+    .zoom-input:hover {
+      border-color: ${tk.border_strong};
+    }
+    .zoom-input:focus {
+      border-color: ${tk.accent};
+      background: ${tk.background};
+    }
+    .pdf-toolbar-divider {
+      width: 1px;
+      height: 16px;
+      margin: 0 3px;
+      background: ${tk.border};
+    }
+    .page-indicator {
+      bottom: 20px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+    }
+  `;
+}
+
+/** Insert or update the injected Shadow DOM chrome stylesheet on a <pdf-viewer> element. */
+export function syncPdfViewerShadowChrome(
+  el: { shadowRoot?: ShadowRoot | null; isConnected?: boolean } | null | undefined,
+  doc: Document,
+  theme: ThemeDefinition,
+): void {
+  const shadow = el?.shadowRoot;
+  if (!shadow || typeof shadow.querySelector !== "function") return;
+  // Never inject into a detached <pdf-viewer>'s shadowRoot: its ensureUi()
+  // returns early if shadowRoot.hasChildNodes() is already true on connect.
+  if (el?.isConnected === false) return;
+  let styleEl = shadow.querySelector('style[data-gota-chrome="1"]') as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = doc.createElement("style");
+    styleEl.setAttribute("data-gota-chrome", "1");
+    shadow.appendChild(styleEl);
+  }
+  const css = buildPdfViewerChromeCSS(theme);
+  if (styleEl.textContent !== css) {
+    styleEl.textContent = css;
+  }
 }
 
 /**
@@ -578,11 +792,12 @@ export function applyThemeToDrawingDesigner(
 
 /**
  * Shadow DOM stylesheet injected inside <drawing-board-designer> so `.shell`
- * and `.shell[data-theme='light'|'dark']` use Gota's active theme tokens
- * instead of the designer's built-in hardcoded slate/blue presets.
+ * and `.shell[data-theme='light'|'dark']` use Gota's active theme tokens and
+ * compact chrome metrics matching the native bar and <pdf-viewer>.
  */
 export function buildDrawingDesignerThemeCSS(theme: ThemeDefinition): string {
   const tk = completeThemeTokens(theme);
+  const m = GOTA_CHROME_METRICS;
   return `
     :host, .shell, .shell[data-theme='light'], .shell[data-theme='dark'] {
       --db-surface: ${tk.background} !important;
@@ -619,6 +834,180 @@ export function buildDrawingDesignerThemeCSS(theme: ThemeDefinition): string {
     }
     .canvas-stage, .canvas-scroll, .stage {
       background-color: ${tk.canvas};
+    }
+
+    /* Compact toolbar & shell aligned with Gota native chrome and <pdf-viewer>. */
+    .command-bar {
+      box-sizing: border-box;
+      height: ${m.toolbarHeight};
+      min-height: ${m.toolbarHeight};
+      gap: ${m.groupGap};
+      padding: 0 ${m.toolbarPaddingX};
+      border-bottom: 1px solid ${tk.border};
+      background: var(--drawing-board-designer-toolbar-background, ${tk.surface});
+    }
+    .command-group {
+      gap: ${m.itemGap};
+    }
+    .command-group + .command-group {
+      padding-left: 6px;
+      border-left: 1px solid ${tk.border};
+    }
+    .command-group.command-group-end {
+      padding-left: 0;
+      border-left: 0;
+    }
+    .command-title {
+      display: none;
+    }
+    .command-bar button,
+    .command-bar .command-dropdown summary {
+      box-sizing: border-box;
+      min-width: ${m.buttonSize};
+      height: ${m.buttonSize};
+      min-height: ${m.buttonSize};
+      gap: 4px;
+      padding: 0 6px;
+      border: 1px solid transparent;
+      border-radius: ${m.buttonRadius};
+      background: transparent;
+      color: ${tk.text_muted};
+      font-size: 12px;
+      line-height: 1;
+      box-shadow: none;
+    }
+    .command-bar button b,
+    .command-bar .command-dropdown summary b {
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .command-bar button svg,
+    .command-bar .command-dropdown summary svg,
+    .command-bar .command-dropdown-panel button svg,
+    .contextual-toolbar button svg,
+    .contextual-toolbar summary svg,
+    .hierarchy-controls-compact button svg {
+      width: ${m.iconSize};
+      height: ${m.iconSize};
+      stroke-width: 1.75;
+    }
+    .command-bar button:hover:not(:disabled),
+    .command-bar .command-dropdown[open] summary {
+      border-color: transparent;
+      background: ${tk.surface_hover};
+      color: ${tk.text};
+    }
+    .command-bar button[aria-pressed='true'],
+    .command-bar button[data-active='true'],
+    .command-bar button.is-active {
+      border-color: transparent;
+      background: ${tk.selection};
+      color: ${tk.accent};
+    }
+    .command-bar .command-dropdown-panel {
+      padding: 4px;
+      border-radius: 8px;
+      min-width: 160px;
+    }
+    .command-bar .command-dropdown-panel button {
+      min-height: ${m.buttonSize};
+      height: ${m.buttonSize};
+      padding: 0 8px;
+      border-radius: ${m.buttonRadius};
+      color: ${tk.text};
+    }
+    .command-bar .command-dropdown-panel button:hover {
+      background: ${tk.surface_hover};
+      color: ${tk.text};
+    }
+    .command-bar .auto-layout-close {
+      width: ${m.buttonSize};
+      min-width: ${m.buttonSize};
+      height: ${m.buttonSize};
+      border-radius: ${m.buttonRadius};
+    }
+
+    /* Compact floating mini palette */
+    .visual-palette-panel[data-palette-mode='mini'] {
+      top: 10px;
+      left: 10px;
+      width: ${m.paletteWidth};
+      max-width: ${m.paletteWidth};
+      padding: 4px;
+      border-radius: 8px;
+      box-shadow: var(--db-shadow-sm);
+    }
+    .mini-palette {
+      gap: ${m.itemGap};
+    }
+    .mini-palette > button,
+    .mini-palette-anchor > button {
+      width: ${m.paletteButtonSize};
+      height: ${m.paletteButtonSize};
+      min-width: ${m.paletteButtonSize};
+      border-radius: ${m.buttonRadius};
+    }
+    .mini-palette > button svg,
+    .mini-palette-anchor > button svg {
+      width: ${m.paletteIconSize};
+      height: ${m.paletteIconSize};
+    }
+
+    /* Compact bottom-right zoom/minimap capsule */
+    .canvas-floating-toolbar {
+      right: 12px;
+      bottom: 12px;
+      gap: 6px;
+    }
+    .floating-capsule {
+      height: ${m.floatingHeight};
+      padding: 0 3px;
+      gap: 1px;
+      border-radius: 6px;
+      box-shadow: var(--db-shadow-sm);
+    }
+    .floating-divider {
+      height: 14px;
+      margin: 0 3px;
+    }
+    .floating-btn {
+      min-width: ${m.floatingButtonSize};
+      height: ${m.floatingButtonSize};
+      padding: 0 5px;
+      border-radius: ${m.buttonRadius};
+      font-size: 11px;
+    }
+    .floating-btn-icon svg {
+      width: ${m.iconSize};
+      height: ${m.iconSize};
+    }
+
+    /* Compact element contextual toolbar */
+    .contextual-toolbar {
+      min-height: 34px;
+      gap: ${m.itemGap};
+      padding: 2px 4px;
+      border-radius: 6px;
+    }
+    .contextual-toolbar > button,
+    .contextual-toolbar > select,
+    .contextual-toolbar > input,
+    .contextual-toolbar > .font-size-combobox,
+    .contextual-toolbar > .font-size-combobox > select,
+    .contextual-toolbar > .font-size-combobox > input,
+    .contextual-toolbar > .toolbar-popover > summary {
+      height: ${m.buttonSize};
+      min-height: ${m.buttonSize};
+      border-radius: ${m.buttonRadius};
+      font-size: 11px;
+    }
+    .contextual-toolbar .icon-tool,
+    .contextual-toolbar .hierarchy-popover summary {
+      width: ${m.buttonSize} !important;
+      min-width: ${m.buttonSize} !important;
+      height: ${m.buttonSize} !important;
+      min-height: ${m.buttonSize} !important;
+      border-radius: ${m.buttonRadius};
     }
   `;
 }
