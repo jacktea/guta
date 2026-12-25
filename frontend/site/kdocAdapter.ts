@@ -7,7 +7,10 @@ import {
 } from "@docfabric/kdoc-editor-bundle/renderer";
 import { buildDocRoute } from "./router.ts";
 import type { SiteTexts } from "./i18n.ts";
+import type { LightboxItem } from "./lightbox.ts";
 import type { DocAssetRef, DocDrawingRef, DocPayload } from "./types.ts";
+
+export type { LightboxItem } from "./lightbox.ts";
 
 function findAsset(doc: DocPayload, attrs: Record<string, unknown>): DocAssetRef | null {
   const assets = doc.assets;
@@ -217,28 +220,58 @@ export function attachCodeBlockDelegation(
   return () => container.removeEventListener("click", onClick);
 }
 
-export interface LightboxItem {
-  src: string;
-  alt: string;
+export const LIGHTBOX_IMAGE_SELECTOR = "img.kdoc-image-img, img.kdoc-drawing-img";
+
+function toLightboxItem(img: HTMLImageElement): LightboxItem | null {
+  const src = img.getAttribute("src") || img.src;
+  if (!src) return null;
+  const item: LightboxItem = {
+    src,
+    alt: img.getAttribute("alt") || "",
+  };
+  if (img.classList.contains("kdoc-drawing-img")) {
+    item.lightSurface = true;
+  }
+  return item;
+}
+
+export function collectLightboxImages(container: HTMLElement): {
+  items: LightboxItem[];
+  elements: HTMLImageElement[];
+} {
+  const candidates = Array.from(
+    container.querySelectorAll(LIGHTBOX_IMAGE_SELECTOR),
+  ) as HTMLImageElement[];
+  const items: LightboxItem[] = [];
+  const elements: HTMLImageElement[] = [];
+  for (const candidate of candidates) {
+    const item = toLightboxItem(candidate);
+    if (!item) continue;
+    items.push(item);
+    elements.push(candidate);
+  }
+  return { items, elements };
 }
 
 export function attachLightboxDelegation(
   container: HTMLElement,
-  onOpen: (item: LightboxItem) => void,
+  onOpen: (item: LightboxItem, items: LightboxItem[], index: number) => void,
 ): () => void {
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement | null;
     if (!target || typeof target.closest !== "function") return;
-    const img = target.closest(
-      "img.kdoc-image-img, img.kdoc-drawing-img",
-    ) as HTMLImageElement | null;
+    const img = target.closest(LIGHTBOX_IMAGE_SELECTOR) as HTMLImageElement | null;
     if (!img) return;
-    const src = img.getAttribute("src") || img.src;
-    if (!src) return;
-    onOpen({
-      src,
-      alt: img.getAttribute("alt") || "",
-    });
+    const current = toLightboxItem(img);
+    if (!current) return;
+
+    const { items, elements } = collectLightboxImages(container);
+    const clickedIndex = elements.indexOf(img);
+    if (clickedIndex >= 0 && items.length > 0) {
+      onOpen(items[clickedIndex], items, clickedIndex);
+      return;
+    }
+    onOpen(current, [current], 0);
   };
   container.addEventListener("click", onClick);
   return () => container.removeEventListener("click", onClick);

@@ -17,7 +17,7 @@ interface KdocViewProps {
   doc: DocPayload;
   texts: SiteTexts;
   activeBlockId?: string;
-  onOpenLightbox: (item: LightboxItem) => void;
+  onOpenLightbox: (item: LightboxItem, items: LightboxItem[], index: number) => void;
 }
 
 export function KdocView({ doc, texts, activeBlockId, onOpenLightbox }: KdocViewProps) {

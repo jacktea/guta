@@ -128,14 +128,14 @@ packages:
     resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
 
   '@docfabric/kdoc-editor-bundle@file:vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz':
-    resolution: {integrity: sha512-UOOhgYt206M2ObkrvPutcjiTxAmeo1uzzGI1RK3LJtAdrGzflDGtUdfrJjio8nNRTvroS90YZgYTQj3k2K4ToQ==, tarball: file:vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz}
+    resolution: {integrity: sha512-cP5ovV5FNnVUkB2aidn7DPlP5OiQLFswEwjfQQHkC8DioScvRqxzsqeLK/+qJs+iAqg8Me3heab7iVH0ho09Qw==, tarball: file:vendor/docfabric-kdoc-editor-bundle-0.1.0.tgz}
     version: 0.1.0
     peerDependencies:
       react: '>=18.2.0 <20'
       react-dom: '>=18.2.0 <20'
 
   '@drawing-board/designer@file:vendor/drawing-board-designer-0.2.0.tgz':
-    resolution: {integrity: sha512-C5EhibM2XJHujJsbBZ95fOvmAzLXMonfGSpHywRHF0CmNCgZ1YJNr4F6mToGd9H3xmle+HhNIw/xiu1eqQKzQg==, tarball: file:vendor/drawing-board-designer-0.2.0.tgz}
+    resolution: {integrity: sha512-JYeUuD+d3gteNhqv5bGvcg0+3smGU59EfAf+YihwEXYGnpEYNrdi2YVog15MT8sVWQ5lm+ruLDfXZiJ3jB03Aw==, tarball: file:vendor/drawing-board-designer-0.2.0.tgz}
     version: 0.2.0
 
   '@emnapi/core@2.0.0-beta.2':
@@ -163,11 +163,11 @@ packages:
     resolution: {integrity: sha512-+O6OVI44LJv3GEgH9SLfRiT0lII6WQtIaoUDj3/likUG8+Dc9DR6Q9UXs3d63wi7bYi+ogAlqZ/L2EhDeebHTA==}
 
   '@jacktea/pdf-viewer-component@file:vendor/jacktea-pdf-viewer-component-1.0.0.tgz':
-    resolution: {integrity: sha512-bX42nszEpoSidm0XFBWHED9JY6gI1GTwGJC6HMkmgdHe9m9p5D/0v2A8hwBkAH6OqZxQ6uzs3OyAFrCPlMDNkQ==, tarball: file:vendor/jacktea-pdf-viewer-component-1.0.0.tgz}
+    resolution: {integrity: sha512-YGzzwBRerlr6+RQE0W8GI30Hpx3qgsCD9osvjx95nEh9xLQ68DqJvHfK8LNDYTd0MloSF/rV3ZcrijhUk4BUbQ==, tarball: file:vendor/jacktea-pdf-viewer-component-1.0.0.tgz}
     version: 1.0.0
 
   '@jacktea/pdf-viewer-core@file:vendor/jacktea-pdf-viewer-core-1.0.0.tgz':
-    resolution: {integrity: sha512-hoxIq1uMhcK3N5dDSinw+HEflf5WPApcHz0emYDI4xHrpuvOd5IAsvYl6LTfSGVOuquqhPk/KwXCSXmsZv0ioQ==, tarball: file:vendor/jacktea-pdf-viewer-core-1.0.0.tgz}
+    resolution: {integrity: sha512-ZqWMmrkj1pM6tGWCGYjriYhz9W3ziqRmpEW3T1KAuVnvBH11ZdLS/b6GzAjCTbuRnKXUcetzoJq+/drOH5n59A==, tarball: file:vendor/jacktea-pdf-viewer-core-1.0.0.tgz}
     version: 1.0.0
 
   '@lezer/common@1.5.7':

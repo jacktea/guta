@@ -5,7 +5,7 @@ import type { DocPayload } from "../types.ts";
 interface FileViewProps {
   doc: DocPayload;
   texts: SiteTexts;
-  onOpenLightbox: (item: LightboxItem) => void;
+  onOpenLightbox: (item: LightboxItem, items?: LightboxItem[], index?: number) => void;
 }
 
 export function FileView({ doc, texts, onOpenLightbox }: FileViewProps) {

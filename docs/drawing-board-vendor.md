@@ -17,8 +17,8 @@ node scripts/sync-drawing-board-tarball.mjs --check    # 校验 vendor 产物、
   上游被 `.gitignore` 忽略的 `packages/designer/dist/`，不会修改或提交上游受版本控制的源码。
 - 当前 vendor 产物：
   - `frontend/vendor/drawing-board-designer-0.2.0.tgz`
-  - 大小 `1,265,325` bytes，`219` 个文件，SHA-256
-    `fd652ca9bddcc84f8d90fd7f3b8ee2092d148f3b4a60c874571a81b86560e1ce`
+  - 大小 `1,287,443` bytes，`220` 个文件，SHA-256
+    `557a919ef80dc631c678f5efdd06614ea42b8fbf6d6ef5272588ba630cb68bef`
   - 仅包含 `package.json`、`README.md` 与 `dist/`；无 raw `src/`，无非 `.d.ts` 的 `.ts`
   - 包含 `dist/designer.js`、`dist/svg.js`、`dist/v2-layout.js`、类型声明与全部 5 个布局
     DedicatedWorker 产物：

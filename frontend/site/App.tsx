@@ -27,7 +27,7 @@ import {
   loadSiteData,
 } from "./data.ts";
 import { formatBytes, formatDate, getSiteTexts } from "./i18n.ts";
-import type { LightboxItem } from "./kdocAdapter.ts";
+import type { LightboxItem, LightboxState } from "./lightbox.ts";
 import {
   buildDocRoute,
   buildFolderRoute,
@@ -130,7 +130,26 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
-  const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
+  const [lightboxState, setLightboxState] = useState<LightboxState | null>(null);
+
+  const handleOpenLightbox = useCallback(
+    (item: LightboxItem, items?: LightboxItem[], index?: number) => {
+      const list = items && items.length > 0 ? items : [item];
+      const safeIndex =
+        typeof index === "number" && index >= 0 && index < list.length ? index : 0;
+      setLightboxState({ items: list, index: safeIndex });
+    },
+    [],
+  );
+
+  const handleLightboxIndexChange = useCallback((index: number) => {
+    setLightboxState((prev) => {
+      if (!prev || prev.items.length === 0) return prev;
+      const safeIndex = Math.min(prev.items.length - 1, Math.max(0, index));
+      if (safeIndex === prev.index) return prev;
+      return { ...prev, index: safeIndex };
+    });
+  }, []);
 
   const [doc, setDoc] = useState<DocPayload | null>(null);
   const [docLoading, setDocLoading] = useState(false);
@@ -175,13 +194,13 @@ export function App() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setSearchOpen((prev) => !prev);
-      } else if (event.key === "Escape" && infoOpen) {
+      } else if (event.key === "Escape" && infoOpen && !lightboxState) {
         setInfoOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [infoOpen]);
+  }, [infoOpen, lightboxState]);
 
   const texts = useMemo(() => getSiteTexts(site?.locale), [site?.locale]);
   const effectiveTheme = useMemo(
@@ -223,6 +242,7 @@ export function App() {
 
   useEffect(() => {
     setInfoOpen(false);
+    setLightboxState(null);
     if (!activeDocId) {
       setDoc(null);
       setDocError("");
@@ -679,11 +699,11 @@ export function App() {
             doc={doc}
             texts={texts}
             activeBlockId={activeBlockId}
-            onOpenLightbox={setLightboxItem}
+            onOpenLightbox={handleOpenLightbox}
           />
         );
       }
-      return <FileView doc={doc} texts={texts} onOpenLightbox={setLightboxItem} />;
+      return <FileView doc={doc} texts={texts} onOpenLightbox={handleOpenLightbox} />;
     };
 
     return (
@@ -973,7 +993,12 @@ export function App() {
         onClose={() => setSearchOpen(false)}
         onSelect={navigate}
       />
-      <Lightbox item={lightboxItem} texts={texts} onClose={() => setLightboxItem(null)} />
+      <Lightbox
+        state={lightboxState}
+        texts={texts}
+        onIndexChange={handleLightboxIndexChange}
+        onClose={() => setLightboxState(null)}
+      />
     </div>
   );
 }

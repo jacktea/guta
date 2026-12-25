@@ -57,6 +57,19 @@ export interface SiteTexts {
   loading: string;
   retry: string;
   lightboxClose: string;
+  lightboxTitle: string;
+  lightboxCloseBtn: string;
+  lightboxToolbarLabel: string;
+  lightboxNoAlt: string;
+  lightboxPrev: string;
+  lightboxNext: string;
+  lightboxRotateCcw: string;
+  lightboxRotateCw: string;
+  lightboxReset: string;
+  lightboxResetTitle: string;
+  lightboxZoomResetLabel: string;
+  lightboxZoomResetTitle: string;
+  lightboxLoadError: string;
   copyCode: string;
   copiedCode: string;
   wrapCode: string;
@@ -124,6 +137,19 @@ const ZH_TEXTS: SiteTexts = {
   loading: "正在加载…",
   retry: "重试",
   lightboxClose: "关闭预览",
+  lightboxTitle: "图片预览",
+  lightboxCloseBtn: "关闭 (Esc)",
+  lightboxToolbarLabel: "预览缩放与旋转控制",
+  lightboxNoAlt: "(无 AltText)",
+  lightboxPrev: "上一张",
+  lightboxNext: "下一张",
+  lightboxRotateCcw: "向左旋转 90°",
+  lightboxRotateCw: "向右旋转 90°",
+  lightboxReset: "重置",
+  lightboxResetTitle: "重置大小、位置与旋转 (0)",
+  lightboxZoomResetLabel: "重置大小",
+  lightboxZoomResetTitle: "点击重置大小与位置 (0)",
+  lightboxLoadError: "图片加载失败",
   copyCode: "复制代码",
   copiedCode: "已复制",
   wrapCode: "自动折行",
@@ -191,6 +217,19 @@ const EN_TEXTS: SiteTexts = {
   loading: "Loading…",
   retry: "Retry",
   lightboxClose: "Close preview",
+  lightboxTitle: "Image preview",
+  lightboxCloseBtn: "Close (Esc)",
+  lightboxToolbarLabel: "Preview zoom and rotation controls",
+  lightboxNoAlt: "(No AltText)",
+  lightboxPrev: "Previous image",
+  lightboxNext: "Next image",
+  lightboxRotateCcw: "Rotate left 90°",
+  lightboxRotateCw: "Rotate right 90°",
+  lightboxReset: "Reset",
+  lightboxResetTitle: "Reset zoom, position and rotation (0)",
+  lightboxZoomResetLabel: "Reset zoom",
+  lightboxZoomResetTitle: "Click to reset zoom and position (0)",
+  lightboxLoadError: "Failed to load image",
   copyCode: "Copy code",
   copiedCode: "Copied",
   wrapCode: "Wrap lines",

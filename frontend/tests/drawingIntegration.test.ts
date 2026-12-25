@@ -163,6 +163,7 @@ test("drawing helpers parse SVG dimensions and prepare validated bundles", async
   assert.equal(parseDrawingSchemaJson("not json"), null);
   assert.equal(buildDesignerConfig("dark").theme.mode, "dark");
   assert.equal(buildDesignerConfig("dark", "en-US").locale, "en-US");
+  assert.equal(buildDesignerConfig("dark").commandBar.density, "compact");
 
   const mod = createFakeDesignerModule();
   const patched = normalizeDrawingSchema(

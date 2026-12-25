@@ -171,7 +171,8 @@ test("applyThemeToPdfViewer and applyThemeToDrawingDesigner set host Shadow DOM 
   const css = buildDrawingDesignerThemeCSS(nordTheme);
   assert.ok(css.includes(".shell[data-theme='dark']"));
   assert.ok(css.includes("--db-accent: #88c0d0 !important"));
-  assert.ok(css.includes(`height: ${GOTA_CHROME_METRICS.toolbarHeight}`));
+  assert.ok(css.includes("border-bottom: 1px solid #3b4252"));
+  assert.ok(!css.includes(`height: ${GOTA_CHROME_METRICS.toolbarHeight}`));
   assert.ok(css.includes(`height: ${GOTA_CHROME_METRICS.buttonSize}`));
   assert.ok(css.includes(`width: ${GOTA_CHROME_METRICS.iconSize}`));
   assert.ok(css.includes(".command-title"));

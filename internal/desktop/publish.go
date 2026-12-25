@@ -458,6 +458,38 @@ func (st *ShellState) StartSitePreview(ctx context.Context, openBrowser bool) (s
 	return st.startPreviewForDir(cacheDir, openBrowser)
 }
 
+// RebuildAndPreview always rebuilds the static site before starting (or
+// refreshing) the loopback preview server, regardless of whether output_dir
+// already contains a valid .gota-site-manifest.json.
+func (st *ShellState) RebuildAndPreview(ctx context.Context, openBrowser bool) (string, error) {
+	if st == nil || st.app == nil {
+		return "", app.ErrNoActiveVault
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	v := st.app.ActiveVault()
+	if v == nil {
+		st.publish(func() { st.PublishError.Set(app.ErrNoActiveVault.Error()) })
+		return "", app.ErrNoActiveVault
+	}
+
+	cfg := st.publishConfigFromSignals()
+	outDir := strings.TrimSpace(cfg.OutputDir)
+	if outDir != "" {
+		if _, err := st.buildSiteForDir(ctx, cfg, outDir, false, true, "preview"); err != nil {
+			return "", err
+		}
+		return st.startPreviewForDir(outDir, openBrowser)
+	}
+
+	cacheDir := PreviewCacheDir(v.Root())
+	if _, err := st.buildSiteForDir(ctx, cfg, cacheDir, true, false, ""); err != nil {
+		return "", err
+	}
+	return st.startPreviewForDir(cacheDir, openBrowser)
+}
+
 // OpenSitePreviewInBrowser opens the currently running preview URL in the OS browser.
 func (st *ShellState) OpenSitePreviewInBrowser() error {
 	if st == nil {
@@ -804,6 +836,9 @@ func publishDialogView(st *ShellState) {
 							ui.Button(t.PublishOpenBrowserBtn).Style(compactChipSt).OnClick(func() {
 								go func() { _ = st.OpenSitePreviewInBrowser() }()
 							})
+							ui.Button(t.PublishRebuildPreviewBtn).Style(compactChipSt).OnClick(func() {
+								go func() { _, _ = st.RebuildAndPreview(context.Background(), true) }()
+							})
 							ui.Button(t.PublishStopPreviewBtn).Style(s.Of(compactChipSt, s.TextColor(s.Palette.Danger))).OnClick(func() {
 								go func() { _ = st.StopSitePreview(context.Background()) }()
 							})
@@ -898,6 +933,9 @@ func publishDialogView(st *ShellState) {
 				} else {
 					ui.Button(t.PublishPreviewBtn).OnClick(func() {
 						go func() { _, _ = st.StartSitePreview(context.Background(), true) }()
+					})
+					ui.Button(t.PublishRebuildPreviewBtn).OnClick(func() {
+						go func() { _, _ = st.RebuildAndPreview(context.Background(), true) }()
 					})
 				}
 				ui.PrimaryButton(t.PublishBuildBtn).OnClick(func() {

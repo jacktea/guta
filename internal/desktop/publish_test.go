@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -389,6 +390,28 @@ func TestPublishZeroConfigPreviewAndExistingOutputDirPreviewAndVaultSwitchStops(
 	}
 	if string(beforeManifest) != string(afterManifest) {
 		t.Fatal("existing published output_dir manifest was rewritten; expected direct preview serve")
+	}
+
+	// 2b. RebuildAndPreview rebuilds an already-published output_dir so new docs appear.
+	if _, err := st.CreateDocument(ctx, "", "Fresh Preview Doc", nil); err != nil {
+		t.Fatalf("CreateDocument(Fresh Preview Doc): %v", err)
+	}
+	url2b, err := st.RebuildAndPreview(ctx, true)
+	if err != nil {
+		t.Fatalf("RebuildAndPreview (existing output_dir): %v", err)
+	}
+	if st.PublishPreviewDir.Peek() != outDir {
+		t.Fatalf("PublishPreviewDir after rebuild = %q, want %q", st.PublishPreviewDir.Peek(), outDir)
+	}
+	if len(openedURLs) != 3 || openedURLs[2] != url2b {
+		t.Fatalf("expected browser opener called for %q, got %v", url2b, openedURLs)
+	}
+	siteJSON, err := os.ReadFile(filepath.Join(outDir, "data", "site.json"))
+	if err != nil {
+		t.Fatalf("read rebuilt site.json: %v", err)
+	}
+	if !strings.Contains(string(siteJSON), "Fresh Preview Doc") {
+		t.Fatalf("rebuilt site.json missing new document: %s", string(siteJSON))
 	}
 
 	// 3. Switching vault stops the running preview server automatically.

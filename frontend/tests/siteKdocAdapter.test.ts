@@ -191,17 +191,69 @@ test("attachCodeBlockDelegation handles copy, wrap, and collapse and attachLight
   assert.equal(copiedText, "const answer = 42;");
 
   let opened: { src: string; alt: string } | null = null;
+  let openedItems: Array<{ src: string; alt: string; lightSurface?: boolean }> = [];
+  let openedIndex = -1;
   const detachLightbox = attachLightboxDelegation(
     container as unknown as HTMLElement,
-    (payload) => {
+    (payload, items, index) => {
       opened = payload;
+      openedItems = items;
+      openedIndex = index;
     },
   );
   const img = container.querySelector("img.kdoc-image-img") as unknown as HTMLImageElement;
   img.click();
   assert.deepEqual(opened, { src: "./assets/abc.png", alt: "OK Diagram" });
+  assert.equal(openedIndex, 0);
+  assert.deepEqual(openedItems, [
+    { src: "./assets/abc.png", alt: "OK Diagram" },
+    { src: "./assets/drw-1.svg", alt: "System Flow", lightSurface: true },
+    { src: "./assets/drw-png.png", alt: "Fallback PNG", lightSurface: true },
+  ]);
+
+  const drawingImgs = container.querySelectorAll("img.kdoc-drawing-img");
+  (drawingImgs[1] as unknown as HTMLImageElement).click();
+  assert.equal(openedIndex, 2);
+  assert.deepEqual(opened, {
+    src: "./assets/drw-png.png",
+    alt: "Fallback PNG",
+    lightSurface: true,
+  });
 
   detachCode();
   detachLightbox();
+  await win.happyDOM.close();
+});
+
+test("attachLightboxDelegation preserves DOM order and exact clicked index for duplicate image URLs", async () => {
+  const win = new Window();
+  const doc = win.document;
+  const container = doc.createElement("div");
+  container.innerHTML = [
+    '<figure class="kdoc-image"><img class="kdoc-image-img" src="./assets/same.png" alt="First"></figure>',
+    '<figure class="kdoc-image"><img class="kdoc-image-img" src="./assets/other.png" alt="Second"></figure>',
+    '<figure class="kdoc-image"><img class="kdoc-image-img" src="./assets/same.png" alt="Third"></figure>',
+  ].join("");
+  doc.body.appendChild(container);
+
+  let openedIndex = -1;
+  let openedCount = 0;
+  let openedAlt = "";
+  const detach = attachLightboxDelegation(
+    container as unknown as HTMLElement,
+    (item, items, index) => {
+      openedAlt = item.alt;
+      openedCount = items.length;
+      openedIndex = index;
+    },
+  );
+
+  const imgs = container.querySelectorAll("img.kdoc-image-img");
+  (imgs[2] as unknown as HTMLImageElement).click();
+  assert.equal(openedCount, 3);
+  assert.equal(openedIndex, 2);
+  assert.equal(openedAlt, "Third");
+
+  detach();
   await win.happyDOM.close();
 });

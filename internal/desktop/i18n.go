@@ -378,6 +378,7 @@ type UITexts struct {
 	PublishSaveConfigBtn        string
 	PublishBuildBtn             string
 	PublishPreviewBtn           string
+	PublishRebuildPreviewBtn    string
 	PublishOpenBrowserBtn       string
 	PublishStopPreviewBtn       string
 	PublishOpenDirBtn           string
@@ -750,6 +751,7 @@ var zhCNTexts = UITexts{
 	PublishSaveConfigBtn:        "保存配置",
 	PublishBuildBtn:             "发布静态站点",
 	PublishPreviewBtn:           "本机预览",
+	PublishRebuildPreviewBtn:    "重新构建并预览",
 	PublishOpenBrowserBtn:       "在浏览器中打开",
 	PublishStopPreviewBtn:       "停止预览",
 	PublishOpenDirBtn:           "打开输出目录",
@@ -1122,6 +1124,7 @@ var enUSTexts = UITexts{
 	PublishSaveConfigBtn:        "Save Config",
 	PublishBuildBtn:             "Publish Static Site",
 	PublishPreviewBtn:           "Local Preview",
+	PublishRebuildPreviewBtn:    "Rebuild & Preview",
 	PublishOpenBrowserBtn:       "Open in Browser",
 	PublishStopPreviewBtn:       "Stop Preview",
 	PublishOpenDirBtn:           "Open Output Folder",

@@ -122,6 +122,7 @@ export function buildDesignerConfig(
       mode: themeMode === "dark" ? "dark" : "light",
       ...(accentColor ? { accentColor } : {}),
     },
+    commandBar: { density: "compact" as const },
     features: {
       saveCommand: false,
       modeSwitch: false,
@@ -192,10 +193,6 @@ export function normalizeDrawingSchema(
  */
 export const EMBEDDED_DESIGNER_CHROME_CSS = `
   .command-bar {
-    gap: 6px;
-    padding: 0 10px;
-    height: 36px;
-    min-height: 36px;
     background: var(--drawing-board-designer-toolbar-background, var(--db-surface));
   }
   .command-bar [aria-label="History commands"],

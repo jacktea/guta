@@ -836,13 +836,10 @@ export function buildDrawingDesignerThemeCSS(theme: ThemeDefinition): string {
       background-color: ${tk.canvas};
     }
 
-    /* Compact toolbar & shell aligned with Gota native chrome and <pdf-viewer>. */
+    /* Native command-bar compact density (config.commandBar.density='compact')
+       owns height, padding, button and icon sizing; Gota only themes it. */
     .command-bar {
       box-sizing: border-box;
-      height: ${m.toolbarHeight};
-      min-height: ${m.toolbarHeight};
-      gap: ${m.groupGap};
-      padding: 0 ${m.toolbarPaddingX};
       border-bottom: 1px solid ${tk.border};
       background: var(--drawing-board-designer-toolbar-background, ${tk.surface});
     }
@@ -863,22 +860,14 @@ export function buildDrawingDesignerThemeCSS(theme: ThemeDefinition): string {
     .command-bar button,
     .command-bar .command-dropdown summary {
       box-sizing: border-box;
-      min-width: ${m.buttonSize};
-      height: ${m.buttonSize};
-      min-height: ${m.buttonSize};
-      gap: 4px;
-      padding: 0 6px;
       border: 1px solid transparent;
-      border-radius: ${m.buttonRadius};
       background: transparent;
       color: ${tk.text_muted};
-      font-size: 12px;
       line-height: 1;
       box-shadow: none;
     }
     .command-bar button b,
     .command-bar .command-dropdown summary b {
-      font-size: 11px;
       font-weight: 500;
     }
     .command-bar button svg,
