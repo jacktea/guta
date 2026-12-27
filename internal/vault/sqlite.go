@@ -45,8 +45,16 @@ func OpenIndexDB(ctx context.Context, dbPath string) (*IndexDB, error) {
 	return store, nil
 }
 
-// openSQLiteDB opens a pure-Go ncruces SQLite database in WAL mode with FTS5 registered.
+// openSQLiteDB opens a pure-Go ncruces SQLite database in WAL mode with the
+// current and legacy FTS5 tokenizer names registered.
 func openSQLiteDB(ctx context.Context, dbPath string) (*sql.DB, error) {
+	return openSQLiteDBWithTokenizers(ctx, dbPath, mixedTokenizerNames()...)
+}
+
+// openSQLiteDBWithTokenizers opens the database registering exactly the given
+// FTS5 tokenizer names. Tests use it to build index databases whose tables
+// reference tokenizer names this build does not register.
+func openSQLiteDBWithTokenizers(ctx context.Context, dbPath string, tokenizerNames ...string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, fmt.Errorf("vault: create sqlite db dir: %w", err)
 	}
@@ -57,7 +65,12 @@ func openSQLiteDB(ctx context.Context, dbPath string) (*sql.DB, error) {
 
 	db, err := driver.Open(dsn, func(c *sqlite3.Conn) error {
 		return fts5.RegisterCustom(c, func(a *fts5.API) error {
-			return a.CreateTokenizer(mixedTokenizerName, newMixedTokenizer)
+			for _, name := range tokenizerNames {
+				if err := a.CreateTokenizer(name, newMixedTokenizer); err != nil {
+					return fmt.Errorf("vault: register fts tokenizer %q: %w", name, err)
+				}
+			}
+			return nil
 		})
 	})
 	if err != nil {
@@ -70,7 +83,43 @@ func openSQLiteDB(ctx context.Context, dbPath string) (*sql.DB, error) {
 }
 
 func (s *IndexDB) migrate(ctx context.Context) error {
-	const schema = `
+	if _, err := s.db.ExecContext(ctx, indexSchemaWith(mixedTokenizerName)); err != nil {
+		return fmt.Errorf("vault: migrate index schema: %w", err)
+	}
+	return nil
+}
+
+// RepairUnavailableFTSTables drops the locally derived FTS5 tables and recreates
+// them with the tokenizer registered by this build.
+//
+// It recovers index databases whose FTS5 tables reference a tokenizer name that
+// no longer exists (for example an index database created before the product was
+// renamed). Only derived local state is touched: the synced node files stay
+// authoritative and the caller repopulates the index afterwards.
+func (s *IndexDB) RepairUnavailableFTSTables(ctx context.Context) error {
+	if s == nil || s.db == nil {
+		return errors.New("vault: index db is closed")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS fts_docs`,
+		`DROP TABLE IF EXISTS fts_blocks`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("vault: drop stale fts tables: %w", err)
+		}
+	}
+	return s.migrate(ctx)
+}
+
+// indexSchemaWith renders the local index schema for one FTS5 tokenizer name
+// (docs and blocks share the same tokenizer).
+func indexSchemaWith(tokenizer string) string {
+	return fmt.Sprintf(indexSchemaTemplate, tokenizer, tokenizer)
+}
+
+const indexSchemaTemplate = `
 CREATE TABLE IF NOT EXISTS vault_meta (
 	key TEXT PRIMARY KEY,
 	value TEXT NOT NULL
@@ -164,7 +213,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_docs USING fts5(
 	doc_id UNINDEXED,
 	title,
 	tags,
-	tokenize='guta_mixed'
+	tokenize='%s'
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_blocks USING fts5(
 	doc_id UNINDEXED,
@@ -174,14 +223,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_blocks USING fts5(
 	heading_level UNINDEXED,
 	ordinal UNINDEXED,
 	text,
-	tokenize='guta_mixed'
+	tokenize='%s'
 );
 `
-	if _, err := s.db.ExecContext(ctx, schema); err != nil {
-		return fmt.Errorf("vault: migrate index schema: %w", err)
-	}
-	return nil
-}
 
 // Close closes the underlying SQLite connection pool.
 func (s *IndexDB) Close() error {

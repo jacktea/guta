@@ -85,6 +85,7 @@
 - **纯 Go SQLite 与中文 FTS5 检索**：
   - 采用 **`github.com/ncruces/go-sqlite3`**（WASM-to-Go，纯 Go `CGO_ENABLED=0`，开启 WAL 模式以支持 `guta mcp` 无头模式并发读）。
   - 在 Go 侧通过 `RegisterFTS5Tokenizer` 注册**自定义中英混合 FTS5 Tokenizer**（中文采用词典/二元切片，英文按词与前缀），配合 `pkg/kdoc.ExtractIndex` 建块级 FTS5 索引，使 `vault_search` 稳定返回高精度命中文档、高亮片段与 `block_id` / `top_level_block_id`。
+  - **分词器名与产品名解耦**：FTS5 会把 tokenizer 名写进 `fts_docs` / `fts_blocks` 的建表 SQL，因此 tokenizer 名固定为 `mixed_cjk`，**不得随应用/项目改名而改**；同时保留旧名 `gota_mixed`、`guta_mixed` 作为别名注册，使旧版本建好的 `.vault/index.db` 无需删库即可打开。若索引库引用了当前构建未注册的分词器名，打开时会仅重建派生的 `fts_docs` / `fts_blocks`（保留 `objects`、`remote_objects` 等其余索引行）后再全量重建索引；`index.db` 文件级损坏才走整库重建。
 
 ### 2.2 单节点信封（Node Envelope v3）格式
 

@@ -314,36 +314,70 @@ func openVaultAt(ctx context.Context, absRoot string, meta Meta, opts Options) (
 	}
 	v.syncState = syncState
 	v.indexQueue = newIndexQueue(v)
-	v.mu.Lock()
-	err = v.reconcileIndexLocked(ctx)
-	v.mu.Unlock()
-	if err != nil && ctx.Err() == nil && isSQLiteCorruptError(err) {
-		// Rebuild a corrupt index database cleanly once.
-		if v.indexQueue != nil {
-			v.indexQueue.Close()
-		}
-		_ = index.Close()
-		removeSQLiteFiles(indexPath)
-		reopened, rerr := OpenIndexDB(ctx, indexPath)
-		if rerr != nil {
-			_ = syncState.Close()
-			return nil, rerr
-		}
-		v.index = reopened
-		v.indexQueue = newIndexQueue(v)
-		v.mu.Lock()
-		err = v.reconcileIndexLocked(ctx)
-		v.mu.Unlock()
-	}
-	if err != nil {
+	if err := v.reconcileIndexAtOpen(ctx, indexPath); err != nil {
 		if v.indexQueue != nil {
 			v.indexQueue.Close()
 		}
 		_ = syncState.Close()
-		_ = v.index.Close()
+		if v.index != nil {
+			_ = v.index.Close()
+		}
 		return nil, err
 	}
 	return v, nil
+}
+
+// reconcileIndexAtOpen rebuilds the derived index from the synced node files and
+// recovers once from a local index database that cannot be used in place:
+//
+//   - on-disk corruption rebuilds the whole index database;
+//   - an FTS5 table referencing a tokenizer this build no longer registers (for
+//     example an index database created before the product was renamed) only
+//     rebuilds the derived FTS tables, keeping the rest of the index intact.
+func (v *Vault) reconcileIndexAtOpen(ctx context.Context, indexPath string) error {
+	err := v.reconcileIndexOnce(ctx)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	switch {
+	case isSQLiteMissingTokenizerError(err):
+		v.mu.Lock()
+		repairErr := v.index.RepairUnavailableFTSTables(ctx)
+		v.mu.Unlock()
+		if repairErr != nil {
+			return fmt.Errorf("vault: repair derived fts tables: %w", repairErr)
+		}
+		return v.reconcileIndexOnce(ctx)
+	case isSQLiteCorruptError(err):
+		return v.recreateIndexDatabase(ctx, indexPath)
+	default:
+		return err
+	}
+}
+
+func (v *Vault) reconcileIndexOnce(ctx context.Context) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.reconcileIndexLocked(ctx)
+}
+
+// recreateIndexDatabase deletes the unusable local index database and rebuilds
+// it from the synced node files.
+func (v *Vault) recreateIndexDatabase(ctx context.Context, indexPath string) error {
+	if v.indexQueue != nil {
+		v.indexQueue.Close()
+	}
+	if v.index != nil {
+		_ = v.index.Close()
+	}
+	removeSQLiteFiles(indexPath)
+	reopened, err := OpenIndexDB(ctx, indexPath)
+	if err != nil {
+		return err
+	}
+	v.index = reopened
+	v.indexQueue = newIndexQueue(v)
+	return v.reconcileIndexOnce(ctx)
 }
 
 func openIndexDBWithRecovery(ctx context.Context, indexPath string) (*IndexDB, error) {
@@ -369,6 +403,17 @@ func isSQLiteCorruptError(err error) bool {
 		strings.Contains(msg, "corrupt") ||
 		strings.Contains(msg, "sqlite_notadb") ||
 		strings.Contains(msg, "sqlite_corrupt")
+}
+
+// isSQLiteMissingTokenizerError reports whether an FTS5 table in the local index
+// references a tokenizer name that this build does not register. It happens when
+// an index database outlives the tokenizer name that created it (for example
+// across a product rename); the repaired tables are derived state only.
+func isSQLiteMissingTokenizerError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "no such tokenizer")
 }
 
 func removeSQLiteFiles(dbPath string) {

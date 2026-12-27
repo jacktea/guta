@@ -8,9 +8,27 @@ import (
 	"github.com/ncruces/go-sqlite3/ext/fts5"
 )
 
-// mixedTokenizerName is the FTS5 tokenizer registered on every local SQLite
-// connection opened by Guta.
-const mixedTokenizerName = "guta_mixed"
+// mixedTokenizerName is the stable name of the FTS5 tokenizer registered on
+// every local SQLite connection opened by Guta.
+//
+// It is deliberately independent of the product name: FTS5 stores the tokenizer
+// name inside the table schema, so renaming the application must never rename
+// this tokenizer or existing index databases stop opening.
+const mixedTokenizerName = "mixed_cjk"
+
+// legacyMixedTokenizerNames lists tokenizer names that earlier releases
+// registered under the old product name (the project was renamed from gota to
+// guta). They stay registered on every connection so index databases created by
+// those releases keep working without a manual rebuild.
+var legacyMixedTokenizerNames = []string{"gota_mixed", "guta_mixed"}
+
+// mixedTokenizerNames returns every tokenizer name that must be registered on a
+// local SQLite connection, current name first.
+func mixedTokenizerNames() []string {
+	names := make([]string, 0, len(legacyMixedTokenizerNames)+1)
+	names = append(names, mixedTokenizerName)
+	return append(names, legacyMixedTokenizerNames...)
+}
 
 // mixedTokenizer implements a deterministic Chinese/English mixed tokenizer:
 //   - contiguous Han runs emit per-character tokens and overlapping bigrams
