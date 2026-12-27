@@ -38,6 +38,23 @@ CGO_ENABLED=0 go build -o ./bin/guta ./cmd/guta
 ./bin/guta --spike-verify
 ```
 
+## 一键编译打包
+
+`scripts/build.sh` 将「前端构建 → 纯 Go 无 CGO 编译 → 平台打包（macOS `.app`/`.dmg`，其他平台 `tar.gz`/`zip`）→ 校验和与构建信息」串成一条命令：
+
+```bash
+./scripts/build.sh                                 # 本机平台；macOS 产出 build/Guta.app 与 .dmg
+./scripts/build.sh -p darwin/universal             # Intel + Apple Silicon 通用包（需要 lipo）
+./scripts/build.sh -p linux/amd64,windows/arm64    # 交叉编译其他平台
+./scripts/build.sh --version 0.2.0 --test --clean  # 指定版本、构建前跑 go vet + go test、清空输出
+```
+
+- **默认流程**：`frontend/node_modules` 缺失时先 `pnpm install`（离线优先，失败自动联网），随后 `pnpm build`；Go 侧使用 `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"`，前端资源经 `go:embed` 嵌入单一二进制。
+- **版本号**：默认取 git tag/提交（无 tag 时为 `0.1.0-<commit>`，工作区脏追加 `-dirty`），并入 `Info.plist` 的 `CFBundleShortVersionString` / `CFBundleVersion` 与产物文件名。
+- **macOS 打包**：生成 `Guta.app`（`Contents/Info.plist` + `Contents/MacOS/guta` + 可选 `AppIcon.icns`，图标自动探测 `resources/icon.png`）→ ad-hoc 签名并 `codesign --verify` → `hdiutil` 生成 `.dmg`；`--no-sign` / `--no-dmg` 可跳过。正式分发请替换为 Developer ID 证书并公证。
+- **产物**：`build/<os>-<arch>/<二进制>`、`build/Guta.app`、`build/Guta-<version>-<arch>.dmg`、`build/SHA256SUMS`、`build/build-info.txt`；只交叉编译非 macOS 平台时不生成 `.app` / `.dmg`。
+- **常用开关**：`--skip-frontend`（复用已有 `frontend/dist`）、`--skip-install`、`--icon <png>`、`--bundle-id <id>`、`--out <dir>`；完整用法见 `./scripts/build.sh --help`。
+
 ## 测试与检查
 
 ```bash
