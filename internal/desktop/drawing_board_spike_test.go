@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/desktop"
+	"github.com/jacktea/guta/internal/desktop"
 )
 
 func validDrawingBoardSpikeReport() desktop.DrawingBoardSpikeReport {

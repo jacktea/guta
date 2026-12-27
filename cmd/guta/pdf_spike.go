@@ -12,8 +12,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/egoist/mygo"
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // minimalChinesePDF builds a self-contained one-page PDF using the predefined
@@ -134,7 +134,7 @@ func evalJSON(ctx context.Context, page *mygo.Page, js string, out any) error {
 }
 
 func verifyPDFPluginSpike(ctx context.Context, page *mygo.Page, st *desktop.ShellState) error {
-	pdfVaultRoot := filepath.Join(os.TempDir(), fmt.Sprintf("gota-pdf-spike-%d", time.Now().UnixNano()))
+	pdfVaultRoot := filepath.Join(os.TempDir(), fmt.Sprintf("guta-pdf-spike-%d", time.Now().UnixNano()))
 	defer func() { _ = os.RemoveAll(pdfVaultRoot) }()
 	if _, err := st.CreateVault(ctx, pdfVaultRoot); err != nil {
 		return fmt.Errorf("pdf spike create vault: %w", err)
@@ -192,7 +192,7 @@ if (!state || state.status !== "ready") {
 const canvases = Array.from(viewer.shadowRoot ? viewer.shadowRoot.querySelectorAll("canvas") : []);
 const first = canvases.find((c) => c.width > 0 && c.height > 0);
 const pluginEl = document.querySelector("[data-plugin-id='pdf']");
-const rootPlug = pluginEl && pluginEl.querySelector(".gota-pdf-plugin");
+const rootPlug = pluginEl && pluginEl.querySelector(".guta-pdf-plugin");
 return {
   ok: Boolean(rootPlug),
   phase: "ready",
@@ -236,7 +236,7 @@ return {
   hasPdfToolsWasmUrl: JSON.stringify(res).includes("pdf_tools_bg.wasm"),
   viewerTheme: viewer ? (viewer.getAttribute("theme") || "") : "",
   viewerLocale: viewer ? (viewer.getAttribute("locale") || "") : "",
-  pluginTitle: plugin && plugin.querySelector(".gota-pdf-title") ? plugin.querySelector(".gota-pdf-title").textContent : "",
+  pluginTitle: plugin && plugin.querySelector(".guta-pdf-title") ? plugin.querySelector(".guta-pdf-title").textContent : "",
   exportButtonPresent: Boolean(plugin && plugin.querySelector("[data-testid='pdf-export-annotated']")),
 };
 `, &resources); err != nil {
@@ -321,7 +321,7 @@ try {
     type: "highlight",
     geometry: { kind: "rect", rect: { x: 0.1, y: 0.1, width: 0.35, height: 0.1 } },
     style: { strokeColor: "#fb4236", strokeWidth: 2, fillColor: "#facc15", fillOpacity: 0.35 },
-    metadata: { authorId: "local", authorName: "Gota Spike", createdAt: Date.now(), updatedAt: Date.now(), content: "spike note 中文批注" },
+    metadata: { authorId: "local", authorName: "Guta Spike", createdAt: Date.now(), updatedAt: Date.now(), content: "spike note 中文批注" },
   });
   return { ok: true, count: viewer.getAnnotations().length };
 } catch (err) {
@@ -514,7 +514,7 @@ try {
 }
 
 func verifyPDFExtractionSpike(ctx context.Context, st *desktop.ShellState) error {
-	root := filepath.Join(os.TempDir(), fmt.Sprintf("gota-pdf-extract-spike-%d", time.Now().UnixNano()))
+	root := filepath.Join(os.TempDir(), fmt.Sprintf("guta-pdf-extract-spike-%d", time.Now().UnixNano()))
 	defer func() { _ = os.RemoveAll(root) }()
 	if _, err := st.CreateVault(ctx, root); err != nil {
 		return fmt.Errorf("pdf extraction spike create vault: %w", err)

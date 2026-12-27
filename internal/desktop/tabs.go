@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // DefaultAutosaveDelay is the editor idle debounce before persisting drafts.

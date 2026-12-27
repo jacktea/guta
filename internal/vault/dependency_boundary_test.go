@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/jacktea/gota/internal/vault/adapters/kdoc"
+	_ "github.com/jacktea/guta/internal/vault/adapters/kdoc"
 )
 
 func TestVaultCoreHasNoKDocDependency(t *testing.T) {

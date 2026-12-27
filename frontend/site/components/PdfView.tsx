@@ -102,8 +102,8 @@ export function PdfView({ doc, theme, texts }: PdfViewProps) {
 
   if (!pdfUrl) {
     return (
-      <div className="gota-site-full-empty">
-        <div className="gota-site-placeholder" role="status">
+      <div className="guta-site-full-empty">
+        <div className="guta-site-placeholder" role="status">
           {texts.pdfMissing}
         </div>
       </div>
@@ -111,18 +111,18 @@ export function PdfView({ doc, theme, texts }: PdfViewProps) {
   }
 
   return (
-    <div className="gota-site-pdf">
+    <div className="guta-site-pdf">
       {status && (
-        <div className="gota-site-status-banner" role="status">
+        <div className="guta-site-status-banner" role="status">
           {status}
         </div>
       )}
       {error && (
-        <div className="gota-site-status-banner is-error" role="alert">
+        <div className="guta-site-status-banner is-error" role="alert">
           {error}
         </div>
       )}
-      <div ref={hostRef} className="gota-site-pdf-host" />
+      <div ref={hostRef} className="guta-site-pdf-host" />
     </div>
   );
 }

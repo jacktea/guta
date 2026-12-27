@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 var validDrawingSchema = []byte(`{"schemaVersion":1,"elements":[{"id":"e1","text":"uniqueDrawingLabel Alpha"},{"id":"e2","label":"Second label"}],"edges":[]}`)

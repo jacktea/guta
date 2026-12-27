@@ -15,8 +15,8 @@ import (
 	"unicode"
 
 	"github.com/fsnotify/fsnotify"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 var (

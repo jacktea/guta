@@ -1,4 +1,4 @@
-# Gota 多格式知识库与插件化架构设计
+# Guta 多格式知识库与插件化架构设计
 
 > 本文档固化了 2026-12-22 架构评审（Q1–Q21）定稿的多格式文档、自研画板/PDF 插件集成与开放扩展位设计，并已对齐 [ADR-0006](./adr/0006-format-agnostic-nodes-and-objects.md) 的格式无关 **Node Envelope** v3 与统一 **Object** 存储模型。领域术语以 [GLOSSARY.md](../GLOSSARY.md) 为准，关键取舍见 [docs/adr/](./adr/)（`0002`–`0006`）。MVP 阶段既有底座设计见 [architecture-and-design.md](./architecture-and-design.md)。
 
@@ -6,7 +6,7 @@
 
 ### 1.1 目标
 
-将 Gota 从「单一 KDoc 结构化笔记桌面客户端」演进为「支持 KDoc、原生 Markdown、自研 **Drawing**、PDF、Office 等多类知识文档、且按 **Document Type** 路由至对应 **Document Plugin** 打开」的本地优先知识库，同时坚持：
+将 Guta 从「单一 KDoc 结构化笔记桌面客户端」演进为「支持 KDoc、原生 Markdown、自研 **Drawing**、PDF、Office 等多类知识文档、且按 **Document Type** 路由至对应 **Document Plugin** 打开」的本地优先知识库，同时坚持：
 
 - **纯 Go（`CGO_ENABLED=0`）单二进制**与跨平台抽象；
 - **复用现有高质量底座**（`mygo://` Range 流式协议、单主 `ui.WebView` 混合 UI、SQLite FTS5、`fsnotify` 与 WebDAV 三向同步状态机）；
@@ -263,7 +263,7 @@ export interface DocumentPluginInstance {
 - **高度契合点**：Apache-2.0 / MIT 双许可；纯 Rust 编译为 `wasm32-unknown-unknown` 静态 Web 包（`egui`/`eframe`，WebGPU + WebGL2 兜底）；静态托管**不强制依赖 `SharedArrayBuffer` / COOP-COEP**，可直接由 `mygo://plugin/` 托管；各项目正在推进 `?host=parent` `postMessage` 桥接（`:ready` / `:open` / `:save` / `:dirty` / `:failed`），与上述 `iframe` 适配器语义天然一致。
 - **暂缓接入的 4 个现实门槛（Beta 期）**：
   1. **中文 "Tofu" 豆腐块**：官方 WASM 包为压体积（`< 24 MiB`）默认仅带拉丁 + Emoji 字体，待其 font manifest / `addFont` 宿主注字接口成熟后方可对接 `mygo://font/`；
-  2. **包体积**：Word / Deck / Grid 三包合计约 50–70MB，不应打进 Gota 主二进制，只适合按需下载为本地可选插件包；
+  2. **包体积**：Word / Deck / Grid 三包合计约 50–70MB，不应打进 Guta 主二进制，只适合按需下载为本地可选插件包；
   3. **WKWebView 细节**：`egui` Canvas 在 macOS WKWebView 下的中文 IME 候选框、剪贴板与快捷键透传需真机验证；
   4. **排版覆盖度**：复杂 PPTX 母版/动画与 Word 嵌入字体（`.odttf`）仍在迭代中。
 
@@ -275,7 +275,7 @@ export interface DocumentPluginInstance {
 
 - 继续复用 `@docfabric/kdoc-editor-bundle`（含现有内联 AI 写作与全文 AI 操作、`kdoc-diff`、`[[` 双链选择器）。
 - **激活内嵌画板 `drawingBlock`**：
-  - 解除 `frontend/src/editorConfig.ts` 中 `GOTA_EXCLUDED_INSERT_KINDS = ["drawingBlock"]` 的屏蔽；
+  - 解除 `frontend/src/editorConfig.ts` 中 `GUTA_EXCLUDED_INSERT_KINDS = ["drawingBlock"]` 的屏蔽；
   - 参考 DocFabric 的 `DrawingBoardModal.tsx`，接通 `KdocPreviewHost.drawings.openDrawingEditor`；
   - 保存画板时产出 `ViewSchema v1` JSON、SVG 与 PNG 快照，全部内容寻址写入 `objects/` 并更新宿主 KDoc 节点信封上的 `sidecars["embedded_drawing/<drawingId>#<version>/schema|svg|png"]`（`title`/`width_px`/`height_px` 存于 `/schema` 条目的 `meta`；AST 本身维持标准 KDoc V1 节点结构，兼容 `.dfpkg` 往返）；
   - `mygo://drawing/<drawingId>/<version>` 优先从活跃 **Node Envelope** 的 `sidecars` 解析同步对象，向后回退读取 `.vault/cache/drawings/` 中的历史只读缓存；
@@ -292,7 +292,7 @@ export interface DocumentPluginInstance {
 
 - 遵循 [ADR-0004](./adr/0004-dual-track-kdoc-and-native-markdown.md)，采用 **CodeMirror 6** 构建「**源码优先 + 分屏实时预览 + 纯阅读态**」三态切换编辑器。
 - 字节级保留用户原始 `.md` 内容（不擅自重排缩进、Frontmatter 或空行）。
-- 接入 Gota 的 `[[` 双链补全（写入 `kdoc://doc/<node_id>` 标准链接或可解析双链语法）与图片粘贴/拖入自动上传存 `objects/`（插入 `kdoc://asset/<sha256>`，预览态通过 `mygo://asset/<sha256>` 渲染）。
+- 接入 Guta 的 `[[` 双链补全（写入 `kdoc://doc/<node_id>` 标准链接或可解析双链语法）与图片粘贴/拖入自动上传存 `objects/`（插入 `kdoc://asset/<sha256>`，预览态通过 `mygo://asset/<sha256>` 渲染）。
 - 冲突时呈现文本 Diff 合并视图。
 
 ### 5.4 自研 PDF 阅读与批注插件（`doc_type: "file"`, `mime_type: "application/pdf"`）
@@ -300,11 +300,11 @@ export interface DocumentPluginInstance {
 - 遵循 [ADR-0003](./adr/0003-sidecar-pdf-annotations-and-offscreen-extraction.md)，集成 `/Users/xiaogang/github/jacktea/pdf-viewer` 的 `@jacktea/pdf-viewer-component`（`<pdf-viewer>`，MIT 协议）与 `@jacktea/pdf-viewer-core`。
 - **首期功能开关**：
   - 开启：阅读、高亮/下划线/删除线/绘制/图形/文字批注、评论线程、大纲、缩略图、文档信息、缩放/旋转、暗色/亮色主题、中文本地化（`zh-CN`）；
-  - 关闭：`pageEditing: false`（删页/重排）、`watermarks: false`（水印）、`dragAndDrop: false`（交由 Gota 统一接管文件拖放）、禁用内置 `localStorage` 自动读写；**首期不加载 `pdf_tools_bg.wasm`**。
+  - 关闭：`pageEditing: false`（删页/重排）、`watermarks: false`（水印）、`dragAndDrop: false`（交由 Guta 统一接管文件拖放）、禁用内置 `localStorage` 自动读写；**首期不加载 `pdf_tools_bg.wasm`**。
 - **离线资源加载**：通过 `setPdfJsResources(...)` 将 `workerSrc`（`pdf.worker.min.mjs`）、`cMapUrl`（含中文 `Adobe-GB1-UCS2.bcmap`）与 `standardFontDataUrl` 指向 `mygo://localhost/...` 本地静态资源，PDF 本体通过 `mygo://asset/<sha256>` 流式加载（支持 Range）。
 - **批注 Sidecar 同步**：监听批注/评论变更事件，防抖调用 `viewer.exportData()` 产出 `PdfData` JSON 存入 `objects/` 并更新节点信封 `sidecars["annotations"]`（不改写原 PDF 二进制）；打开 PDF 时若存在 `sidecars["annotations"]` 则下载后调用 `viewer.importData(data)` 恢复。
 - **跳转定位**：支持通过 `viewer.setPage(n)` 响应全文检索命中与双链锚点 `#page_N`。
-- **离屏中文全文抽取**：复用 `cmd/gota/main.go` 既有的隐藏离屏 WebView 基础设施，调用 `createHeadlessViewer()` + `getDocumentModel()`（配合相同 `setPdfJsResources` 配置）按页抽取确定性中文文本回传 Go 侧写入 `fts_blocks`（`page_1`..`page_N`）；纯扫描图片型 PDF 首期不做 OCR，仅索引标题/标签并提示无文本层。
+- **离屏中文全文抽取**：复用 `cmd/guta/main.go` 既有的隐藏离屏 WebView 基础设施，调用 `createHeadlessViewer()` + `getDocumentModel()`（配合相同 `setPdfJsResources` 配置）按页抽取确定性中文文本回传 Go 侧写入 `fts_blocks`（`page_1`..`page_N`）；纯扫描图片型 PDF 首期不做 OCR，仅索引标题/标签并提示无文本层。
 
 ### 5.5 通用文件收纳与外部编辑回写（`doc_type: "file"`，含 DOCX / PPTX）
 
@@ -361,13 +361,13 @@ export interface DocumentPluginInstance {
 ### 7.1 `drawing-board`（`/Users/xiaogang/github/jacktea/drawing-board`）
 
 - 现状 `@drawing-board/designer` 已支持编译产物打包并带有 `dist/designer.js`、`dist/svg.js`、`dist/v2-layout.js` 及 5 个布局 DedicatedWorker（参考 DocFabric 的 `scripts/sync-drawing-board-tarball.mjs`）。
-- 在 Gota 新增 `scripts/sync-drawing-board-tarball.mjs`（构建、打包、检查无 raw `src/` 与 Worker 完整、同步至 `frontend/vendor/`），**无需大改上游源码**。
+- 在 Guta 新增 `scripts/sync-drawing-board-tarball.mjs`（构建、打包、检查无 raw `src/` 与 Worker 完整、同步至 `frontend/vendor/`），**无需大改上游源码**。
 
 ### 7.2 `pdf-viewer`（`/Users/xiaogang/github/jacktea/pdf-viewer`）
 
 需在上游仓库补齐以下 3 项最小改动（第 4 项为后续启用页面编辑时的备忘）：
 
-1. **禁用 `localStorage` 自动持久化开关**：在配置中新增持久化策略选项（如 `persistence?: "localStorage" | "none"`，默认 `"localStorage"` 保持向后兼容），为 `"none"` 时跳过 `annotation-coordinator.ts` 的 `persistAnnotations` / `persistComments` / `restorePersistedData` 与 `comment-thread-service.ts` 的 `localStorage` 读写，交由 Gota 宿主统一接管 Sidecar 保存与恢复；
+1. **禁用 `localStorage` 自动持久化开关**：在配置中新增持久化策略选项（如 `persistence?: "localStorage" | "none"`，默认 `"localStorage"` 保持向后兼容），为 `"none"` 时跳过 `annotation-coordinator.ts` 的 `persistAnnotations` / `persistComments` / `restorePersistedData` 与 `comment-thread-service.ts` 的 `localStorage` 读写，交由 Guta 宿主统一接管 Sidecar 保存与恢复；
 2. **宿主快捷键透传**：新增类似 `KdocEditor` 的 `ignoredShortcuts?: readonly string[]` 与 `onHostShortcut?: (shortcut: string, event: KeyboardEvent) => void`，确保焦点位于 `<pdf-viewer>` Shadow DOM 内时 `Mod-p`、`Mod-s`、`Mod-w`、`Mod-t`、`Mod-Shift-f` 稳定回传 Go 宿主；
 3. **离线 `.tgz` 打包脚本**：处理 `@jacktea/pdf-viewer-component` 对 `"@jacktea/pdf-viewer-core": "workspace:*"` 的引用替换（打包时改写为精确版本或产出可独立离线安装的 `.tgz` / 组合包），并验证 `dist/pdf.worker.min.mjs`、中文 `cmaps` 与 `standard_fonts` 完整可用；
 4. **备忘（首期不触发）**：若未来开启 `pageEditing` / `watermarks`，需对齐 `packages/core/src/pdf-tools/wasm-url.ts`（引用 `./pkg/pdf_tools_bg.wasm`）与 `packages/core/package.json`（拷贝至 `dist/pdf_tools_bg.wasm`）的路径差异。

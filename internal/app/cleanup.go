@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 // ObjectGCOptions overrides the vault's default safety window for one GC run.

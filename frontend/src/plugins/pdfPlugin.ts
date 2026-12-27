@@ -314,7 +314,7 @@ async function mountPdfPlugin(
   };
 
   const root = doc.createElement("div");
-  root.className = "gota-pdf-plugin";
+  root.className = "guta-pdf-plugin";
   root.setAttribute("data-plugin-id", PDF_PLUGIN_ID);
   root.style.display = "flex";
   root.style.flexDirection = "column";
@@ -324,24 +324,24 @@ async function mountPdfPlugin(
   root.style.overflow = "hidden";
 
   const statusEl = doc.createElement("div");
-  statusEl.className = "gota-pdf-status-banner";
+  statusEl.className = "guta-pdf-status-banner";
   statusEl.setAttribute("data-testid", "pdf-status");
   statusEl.setAttribute("role", "status");
   statusEl.hidden = true;
 
   const conflictPanel = doc.createElement("div");
-  conflictPanel.className = "gota-pdf-conflict";
+  conflictPanel.className = "guta-pdf-conflict";
   conflictPanel.setAttribute("data-testid", "pdf-conflict-panel");
   conflictPanel.hidden = true;
 
   const noticeEl = doc.createElement("div");
-  noticeEl.className = "gota-pdf-notice";
+  noticeEl.className = "guta-pdf-notice";
   noticeEl.setAttribute("data-testid", "pdf-no-text-layer-notice");
   noticeEl.setAttribute("role", "status");
   noticeEl.hidden = true;
 
   const viewerHost = doc.createElement("div");
-  viewerHost.className = "gota-pdf-viewer-host";
+  viewerHost.className = "guta-pdf-viewer-host";
   viewerHost.style.flex = "1 1 0%";
   viewerHost.style.minHeight = "0";
   viewerHost.style.overflow = "hidden";
@@ -575,17 +575,17 @@ async function mountPdfPlugin(
     token: number,
   ): Promise<boolean> => {
     const box = doc.createElement("div");
-    box.className = "gota-pdf-lazy";
+    box.className = "guta-pdf-lazy";
     box.setAttribute("data-testid", "pdf-lazy-fetch");
     const label = doc.createElement("p");
-    label.className = "gota-pdf-lazy-status";
+    label.className = "guta-pdf-lazy-status";
     label.textContent = "正在按需下载大 PDF 资产…";
     const progress = doc.createElement("progress");
     progress.max = 100;
     progress.value = 0;
     const cancelBtn = doc.createElement("button");
     cancelBtn.type = "button";
-    cancelBtn.className = "gota-pdf-lazy-cancel";
+    cancelBtn.className = "guta-pdf-lazy-cancel";
     cancelBtn.setAttribute("data-testid", "pdf-lazy-cancel");
     cancelBtn.textContent = "取消";
     box.append(label, progress, cancelBtn);
@@ -705,12 +705,12 @@ async function mountPdfPlugin(
     }
     conflictPanel.hidden = false;
     const heading = doc.createElement("div");
-    heading.className = "gota-pdf-conflict-heading";
+    heading.className = "guta-pdf-conflict-heading";
     heading.textContent = `PDF 批注冲突 ${conflictState.conflictId}`;
     conflictPanel.appendChild(heading);
     if (conflictState.conflicts.length === 0) {
       const auto = doc.createElement("p");
-      auto.className = "gota-pdf-conflict-auto";
+      auto.className = "guta-pdf-conflict-auto";
       auto.textContent = "已按批注/评论 ID 与更新时间自动合并";
       conflictPanel.appendChild(auto);
     }
@@ -720,10 +720,10 @@ async function mountPdfPlugin(
       if (!id) continue;
       const key = `${kind}:${id}`;
       const row = doc.createElement("div");
-      row.className = "gota-pdf-conflict-row";
+      row.className = "guta-pdf-conflict-row";
       row.setAttribute("data-conflict-key", key);
       const label = doc.createElement("span");
-      label.className = "gota-pdf-conflict-label";
+      label.className = "guta-pdf-conflict-label";
       const selected = conflictState.choices[key] ?? rawItem.default_choice ?? "local";
       label.textContent = `${kind} ${id} (${selected})`;
       const localBtn = doc.createElement("button");
@@ -751,7 +751,7 @@ async function mountPdfPlugin(
     }
     if (conflictState.error) {
       const errEl = doc.createElement("p");
-      errEl.className = "gota-pdf-conflict-error";
+      errEl.className = "guta-pdf-conflict-error";
       errEl.textContent = conflictState.error;
       conflictPanel.appendChild(errEl);
     }
@@ -876,7 +876,7 @@ async function mountPdfPlugin(
       noticeEl.textContent = "";
     }
     updateStatus("正在加载 PDF…");
-    for (const stale of Array.from(viewerHost.querySelectorAll(".gota-pdf-lazy"))) {
+    for (const stale of Array.from(viewerHost.querySelectorAll(".guta-pdf-lazy"))) {
       stale.remove();
     }
     try {

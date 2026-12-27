@@ -14,7 +14,7 @@ import (
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/typst"
-	"github.com/jacktea/gota/internal/platform"
+	"github.com/jacktea/guta/internal/platform"
 )
 
 //go:embed all:mitex_cache
@@ -37,7 +37,7 @@ const TypstDownloadURL = "https://github.com/typst/typst/releases/latest"
 // TypstInstallCommand is the macOS Homebrew install command suggested in guidance.
 const TypstInstallCommand = "brew install typst"
 
-// TypstManualPathHint explains how to point Gota at a custom Typst binary.
+// TypstManualPathHint explains how to point Guta at a custom Typst binary.
 const TypstManualPathHint = "Set an explicit Typst binary path in Settings (for example /opt/homebrew/bin/typst) or leave it empty to auto-detect PATH and standard install locations."
 
 // TypstStatus describes the resolved local Typst toolchain and offline mitex cache.
@@ -89,7 +89,7 @@ func ProbeTypstEnvironment(opts ProbeOptions) (TypstStatus, error) {
 	if cacheDir == "" {
 		base, err := platform.AppCacheDir()
 		if err != nil {
-			cacheDir = filepath.Join(os.TempDir(), "gota-typst-cache")
+			cacheDir = filepath.Join(os.TempDir(), "guta-typst-cache")
 		} else {
 			cacheDir = filepath.Join(base, "typst-packages")
 		}
@@ -147,7 +147,7 @@ func CompileFormulaPDF(ctx context.Context, status TypstStatus, latex string) ([
 					"level": float64(1),
 				},
 				"content": []any{
-					map[string]any{"type": "text", "text": "Gota Typst + Mitex Spike"},
+					map[string]any{"type": "text", "text": "Guta Typst + Mitex Spike"},
 				},
 			},
 			map[string]any{
@@ -168,7 +168,7 @@ func CompileFormulaPDF(ctx context.Context, status TypstStatus, latex string) ([
 	bundle, err := transfer.BuildSingleDocumentBundle(ctx, &transfer.DocumentContent{
 		DocumentID: "spike-formula-doc",
 		Locale:     "zh-CN",
-		Title:      "Gota Formula Spike",
+		Title:      "Guta Formula Spike",
 		Body:       doc,
 	}, transfer.FuncResolver{})
 	if err != nil {

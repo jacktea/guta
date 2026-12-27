@@ -9,9 +9,9 @@ import type {
   KdocResolvedImage,
 } from "@docfabric/kdoc-editor-bundle/renderer";
 
-export const GOTA_IMAGE_SOURCE_MODE: KdocImageSourceMode = "asset-only";
-export const GOTA_ALLOWED_IMAGE_SCHEMES = ["mygo"] as const;
-export const GOTA_HOST_SHORTCUTS = [
+export const GUTA_IMAGE_SOURCE_MODE: KdocImageSourceMode = "asset-only";
+export const GUTA_ALLOWED_IMAGE_SCHEMES = ["mygo"] as const;
+export const GUTA_HOST_SHORTCUTS = [
   "Mod-p",
   "Mod-s",
   "Mod-w",
@@ -20,12 +20,12 @@ export const GOTA_HOST_SHORTCUTS = [
 ] as const;
 
 // Ticket 07 enables KDoc embedded drawing creation/editing; no insert kind is
-// excluded from the Gota editor insert menu.
-export const GOTA_EXCLUDED_INSERT_KINDS = [] as const;
-export const GOTA_INSERT_KINDS: readonly KdocInsertKind[] =
+// excluded from the Guta editor insert menu.
+export const GUTA_EXCLUDED_INSERT_KINDS = [] as const;
+export const GUTA_INSERT_KINDS: readonly KdocInsertKind[] =
   defaultInsertKinds.filter(
     ([kind]) =>
-      !(GOTA_EXCLUDED_INSERT_KINDS as readonly string[]).includes(kind),
+      !(GUTA_EXCLUDED_INSERT_KINDS as readonly string[]).includes(kind),
   ) as readonly KdocInsertKind[];
 
 const SHA256_RE = /^[a-f0-9]{64}$/i;
@@ -39,7 +39,7 @@ export function isValidDrawingId(drawingId: string | undefined): drawingId is st
   return typeof drawingId === "string" && DRAWING_ID_RE.test(drawingId);
 }
 
-export function isSafeGotaDrawingSrc(src: string | undefined): src is string {
+export function isSafeGutaDrawingSrc(src: string | undefined): src is string {
   if (typeof src !== "string") return false;
   if (!src.startsWith("mygo://drawing/") && !src.startsWith("mygo://asset/")) {
     return false;
@@ -48,7 +48,7 @@ export function isSafeGotaDrawingSrc(src: string | undefined): src is string {
   return true;
 }
 
-export interface GotaDrawingPreview {
+export interface GutaDrawingPreview {
   src: string;
   title?: string;
   widthPx?: number;
@@ -56,7 +56,7 @@ export interface GotaDrawingPreview {
   release?: () => void;
 }
 
-export interface GotaResourceAdapterOptions {
+export interface GutaResourceAdapterOptions {
   uploadAsset?: (file: File) => Promise<{
     assetId: string;
     mediaType?: string;
@@ -71,16 +71,16 @@ export interface GotaResourceAdapterOptions {
     drawingId: string,
     version: number,
     signal?: AbortSignal,
-  ) => Promise<GotaDrawingPreview | null>;
+  ) => Promise<GutaDrawingPreview | null>;
 }
 
-export function createGotaResourceAdapter(
-  options: GotaResourceAdapterOptions = {},
+export function createGutaResourceAdapter(
+  options: GutaResourceAdapterOptions = {},
 ): KdocResourceAdapter {
   return {
-    imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
+    imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
     allowLoopbackHttp: false,
-    allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+    allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
     resolveImage(ref: KdocImageRef): KdocResolvedImage {
       if (!isValidSha256AssetId(ref.assetId)) {
         return {
@@ -152,7 +152,7 @@ export function createGotaResourceAdapter(
       if (!loader) return null;
       try {
         const resolved = await loader(drawingId, version, signal);
-        if (!resolved || !isSafeGotaDrawingSrc(resolved.src)) return null;
+        if (!resolved || !isSafeGutaDrawingSrc(resolved.src)) return null;
         return {
           src: resolved.src,
           title: resolved.title,
@@ -175,7 +175,7 @@ export function createSpikeSampleDocument(sampleAssetSha256: string) {
         type: "heading" as const,
         id: "spike-h1",
         attrs: { level: 1 },
-        content: [{ type: "text" as const, text: "Gota Desktop Bootstrap Spike" }],
+        content: [{ type: "text" as const, text: "Guta Desktop Bootstrap Spike" }],
       },
       {
         type: "paragraph" as const,
@@ -192,7 +192,7 @@ export function createSpikeSampleDocument(sampleAssetSha256: string) {
         id: "spike-img-1",
         attrs: {
           assetId: sampleAssetSha256,
-          altText: "Gota MyGo Protocol Asset",
+          altText: "Guta MyGo Protocol Asset",
         },
       },
     ],

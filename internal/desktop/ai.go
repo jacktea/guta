@@ -12,10 +12,10 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/agent"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/llm"
-	"github.com/jacktea/gota/internal/mcp"
+	"github.com/jacktea/guta/internal/agent"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/llm"
+	"github.com/jacktea/guta/internal/mcp"
 )
 
 var (

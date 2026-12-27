@@ -56,5 +56,5 @@ export function KdocView({ doc, texts, activeBlockId, onOpenLightbox }: KdocView
     }
   }, [doc, activeBlockId, html]);
 
-  return <div ref={bodyRef} className="kdoc-body gota-site-kdoc" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div ref={bodyRef} className="kdoc-body guta-site-kdoc" dangerouslySetInnerHTML={{ __html: html }} />;
 }

@@ -17,8 +17,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func testPNGBytes(t *testing.T) []byte {
@@ -45,7 +45,7 @@ func TestProtocolHandlerServesAssetsBySHA256AndRejectsInvalidPaths(t *testing.T)
 
 	frontendFS := fstest.MapFS{
 		"index.html": {Data: []byte("<!doctype html><div id=app></div>")},
-		"app.js":     {Data: []byte("console.log('gota');")},
+		"app.js":     {Data: []byte("console.log('guta');")},
 	}
 
 	resolver := func(_ context.Context, assetID string) (*desktop.AssetStream, error) {

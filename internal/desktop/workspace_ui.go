@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // --- Native UI input helpers (used by ShellView dialogs/buttons) ---

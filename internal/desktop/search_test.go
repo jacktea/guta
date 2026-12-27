@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 type searchFakeRuntime struct {

@@ -254,11 +254,11 @@ function appendInline(parent: Node, text: string, ctx: BlockRenderContext): void
             const img = doc.createElement("img");
             img.setAttribute("src", safeSrc);
             img.setAttribute("alt", alt);
-            img.className = "gota-md-image";
+            img.className = "guta-md-image";
             parent.appendChild(img);
           } else {
             const blocked = doc.createElement("span");
-            blocked.className = "gota-md-blocked-image";
+            blocked.className = "guta-md-blocked-image";
             blocked.setAttribute("data-blocked-src", dest);
             blocked.textContent = `[blocked image: ${alt || dest}]`;
             parent.appendChild(blocked);
@@ -283,7 +283,7 @@ function appendInline(parent: Node, text: string, ctx: BlockRenderContext): void
             a.setAttribute("href", "#");
             a.setAttribute("data-kdoc-doc-id", docLink.docId);
             if (docLink.anchor) a.setAttribute("data-kdoc-anchor", docLink.anchor);
-            a.className = "gota-md-doc-link";
+            a.className = "guta-md-doc-link";
             appendInline(a, label || docLink.docId, ctx);
             a.addEventListener("click", (ev) => {
               ev.preventDefault();
@@ -299,7 +299,7 @@ function appendInline(parent: Node, text: string, ctx: BlockRenderContext): void
             parent.appendChild(a);
           } else {
             const blocked = doc.createElement("span");
-            blocked.className = "gota-md-blocked-link";
+            blocked.className = "guta-md-blocked-link";
             blocked.setAttribute("data-blocked-href", dest);
             appendInline(blocked, label || dest, ctx);
             parent.appendChild(blocked);
@@ -384,7 +384,7 @@ export function renderMarkdownPreview(
   options: MarkdownPreviewOptions = {},
 ): HTMLElement {
   const root = doc.createElement("div");
-  root.className = "gota-markdown-preview-content";
+  root.className = "guta-markdown-preview-content";
   const sections = parseMarkdownSections(content);
   const ctx: BlockRenderContext = {
     doc,
@@ -396,7 +396,7 @@ export function renderMarkdownPreview(
   const normalized = normalizeNewlines(content);
   if (normalized === "") {
     const empty = doc.createElement("p");
-    empty.className = "gota-md-empty";
+    empty.className = "guta-md-empty";
     empty.textContent = "";
     root.appendChild(empty);
     return root;
@@ -415,7 +415,7 @@ export function renderMarkdownPreview(
     }
     if (end > 0) {
       const pre = doc.createElement("pre");
-      pre.className = "gota-md-frontmatter";
+      pre.className = "guta-md-frontmatter";
       pre.textContent = lines.slice(0, end + 1).join("\n");
       assignSectionAnchor(pre, 1, ctx);
       root.appendChild(pre);
@@ -445,7 +445,7 @@ export function renderMarkdownPreview(
         i++;
       }
       const pre = doc.createElement("pre");
-      pre.className = "gota-md-code-block";
+      pre.className = "guta-md-code-block";
       const code = doc.createElement("code");
       code.textContent = codeLines.join("\n");
       pre.appendChild(code);

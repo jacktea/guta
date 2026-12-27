@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/sitepublish"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/sitepublish"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func createPublishTestVault(t *testing.T) (string, string, string, string) {
@@ -193,7 +193,7 @@ func TestPublishCLI_NonEmptyDirRequiresForce(t *testing.T) {
 
 func TestPublishCLI_EnvVaultServeOpenAndGracefulExit(t *testing.T) {
 	vaultRoot, _, _, _ := createPublishTestVault(t)
-	t.Setenv("GOTA_VAULT_PATH", vaultRoot)
+	t.Setenv("GUTA_VAULT_PATH", vaultRoot)
 
 	outDir := filepath.Join(t.TempDir(), "serve-out")
 	ctx, cancel := context.WithCancel(context.Background())

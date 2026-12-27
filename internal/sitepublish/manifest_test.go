@@ -167,7 +167,7 @@ func TestSiteWriterRejectsPathTraversalAndCorruptManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSiteWriter failed: %v", err)
 	}
-	for _, bad := range []string{"", "../escape.txt", "/abs/path.txt", "a/../../b.txt", ".gota-site-manifest.json"} {
+	for _, bad := range []string{"", "../escape.txt", "/abs/path.txt", "a/../../b.txt", ".guta-site-manifest.json"} {
 		if err := w.WriteFile(bad, []byte("x")); err == nil {
 			t.Fatalf("expected error for invalid relative path %q", bad)
 		}

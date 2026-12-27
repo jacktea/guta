@@ -317,7 +317,7 @@ test("drawing plugin lazy-loads designer, probes dirty canvas and flushes bundle
     assert.equal(instance.probeDirty().dirty, false);
     assert.ok(calls.some((c) => c.method === "HostBridge.GetDrawingSchema"));
     assert.equal(container.querySelector("[data-testid='drawing-save-button']"), null);
-    assert.equal(container.querySelector(".gota-drawing-toolbar"), null);
+    assert.equal(container.querySelector(".guta-drawing-toolbar"), null);
     instance.unmount();
   } finally {
     container.remove();
@@ -368,8 +368,8 @@ test("drawing plugin removes shell border radius, saves latest schema-change pay
 
     // Upstream @drawing-board/designer ships without outer border/radius by default;
     // standalone host no longer injects redundant border-reset CSS overrides.
-    assert.equal(fakeEl.shadowRoot?.querySelector('style[data-gota-drawing-standalone="1"]'), null);
-    assert.ok(fakeEl.shadowRoot?.querySelector('style[data-gota-theme="1"]'));
+    assert.equal(fakeEl.shadowRoot?.querySelector('style[data-guta-drawing-standalone="1"]'), null);
+    assert.ok(fakeEl.shadowRoot?.querySelector('style[data-guta-theme="1"]'));
 
     // Simulate real @drawing-board/designer behavior: getter `viewSchema` stays
     // at initial input while edits arrive via `schema-change` event detail.
@@ -398,7 +398,7 @@ test("drawing plugin removes shell border radius, saves latest schema-change pay
 
     // In-plugin title toolbar is removed; title is edited in the native breadcrumb bar.
     assert.equal(container.querySelector("[data-testid='drawing-title-input']"), null);
-    assert.equal(container.querySelector(".gota-drawing-toolbar"), null);
+    assert.equal(container.querySelector(".guta-drawing-toolbar"), null);
     (instance as { updateTitle?: (title: string) => void }).updateTitle?.("树重命名画板");
     const flushedAfterRename = await instance.flush();
     assert.equal(flushedAfterRename, null);
@@ -569,9 +569,9 @@ test("embedded drawing modal uses minimal Shadow DOM chrome and close-to-save se
     },
   );
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.ok(win.document.querySelector("[data-testid='gota-embedded-drawing-modal']"));
-  assert.equal(win.document.querySelector(".gota-embedded-drawing-toolbar"), null);
-  assert.ok(unchangedEl.shadowRoot?.querySelector("style[data-gota-chrome='true']"));
+  assert.ok(win.document.querySelector("[data-testid='guta-embedded-drawing-modal']"));
+  assert.equal(win.document.querySelector(".guta-embedded-drawing-toolbar"), null);
+  assert.ok(unchangedEl.shadowRoot?.querySelector("style[data-guta-chrome='true']"));
   const closeBtn1 = unchangedEl.shadowRoot?.querySelector(
     "[data-testid='drawing-close-btn']",
   ) as unknown as HTMLButtonElement | null;
@@ -642,5 +642,5 @@ test("embedded drawing modal uses minimal Shadow DOM chrome and close-to-save se
   assert.ok(typeof payload.preview_png_base64 === "string");
   assert.equal(payload.width_px, 320);
   assert.equal(payload.height_px, 200);
-  assert.equal(win.document.querySelector("[data-testid='gota-embedded-drawing-modal']"), null);
+  assert.equal(win.document.querySelector("[data-testid='guta-embedded-drawing-modal']"), null);
 });

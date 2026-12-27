@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func sampleAssetPNG(t *testing.T, c color.RGBA) []byte {

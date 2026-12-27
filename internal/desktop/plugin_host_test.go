@@ -17,8 +17,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func createMarkdownNode(t *testing.T, ctx context.Context, state *desktop.ShellState, v *vault.Vault, body string) (vault.Node, vault.ObjectRecord) {
@@ -297,7 +297,7 @@ func TestPluginRuntimeFlushPDFAnnotationsPayload(t *testing.T) {
 
 func TestProtocolServesPluginsAndFontsWithSecurityBoundaries(t *testing.T) {
 	support := t.TempDir()
-	t.Setenv("GOTA_APP_SUPPORT_DIR", support)
+	t.Setenv("GUTA_APP_SUPPORT_DIR", support)
 
 	pluginsRoot := filepath.Join(support, "plugins")
 	demoDir := filepath.Join(pluginsRoot, "demo")

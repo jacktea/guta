@@ -1,4 +1,4 @@
-# Gota — Agent Guidelines
+# Guta — Agent Guidelines
 
 ## Agent skills
 

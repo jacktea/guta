@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_DARK_THEME,
   DEFAULT_LIGHT_THEME,
-  GOTA_CHROME_METRICS,
+  GUTA_CHROME_METRICS,
   applyThemeToDocument,
   applyThemeToDrawingDesigner,
   applyThemeToPdfViewer,
@@ -72,15 +72,15 @@ test("resolveEffectiveTheme respects explicit mode and system preference", () =>
   assert.equal(forcedDark.id, "nord-dark");
 });
 
-test("applyThemeToDocument propagates tokens to gota, console, and kdoc vars", () => {
+test("applyThemeToDocument propagates tokens to guta, console, and kdoc vars", () => {
   const el = makeFakeElement();
   applyThemeToDocument(nordTheme, el as unknown as HTMLElement);
 
-  assert.equal(el.attrs.get("data-gota-theme-id"), "nord-dark");
-  assert.equal(el.attrs.get("data-gota-theme-mode"), "dark");
+  assert.equal(el.attrs.get("data-guta-theme-id"), "nord-dark");
+  assert.equal(el.attrs.get("data-guta-theme-mode"), "dark");
   assert.equal(el.style.colorScheme, "dark");
-  assert.equal(el.props.get("--gota-bg"), "#2e3440");
-  assert.equal(el.props.get("--gota-accent"), "#88c0d0");
+  assert.equal(el.props.get("--guta-bg"), "#2e3440");
+  assert.equal(el.props.get("--guta-accent"), "#88c0d0");
   assert.equal(el.props.get("--console-surface"), "#2e3440");
   assert.equal(el.props.get("--console-accent-channels"), "136 192 208");
   assert.equal(el.props.get("--kdoc-page"), "#2e3440");
@@ -98,8 +98,8 @@ test("applyThemeToDocument propagates tokens to gota, console, and kdoc vars", (
   assert.equal(el.props.get("--popover"), "#2e3440");
   assert.equal(el.props.get("--muted-foreground"), "#a5b1c2");
   assert.equal(el.props.get("--kdoc-tok-kw"), "#81a1c1");
-  assert.equal(el.props.get("--gota-code-bg"), DEFAULT_DARK_THEME.tokens.code_bg);
-  assert.equal(el.props.get("--gota-link"), "#88c0d0");
+  assert.equal(el.props.get("--guta-code-bg"), DEFAULT_DARK_THEME.tokens.code_bg);
+  assert.equal(el.props.get("--guta-link"), "#88c0d0");
   // Omitted token falls back to dark base theme.
   assert.equal(el.props.get("--kdoc-tok-str"), DEFAULT_DARK_THEME.tokens.tok_str);
 });
@@ -110,14 +110,14 @@ test("applyThemeToPdfViewer and applyThemeToDrawingDesigner set host Shadow DOM 
   assert.equal(pdfEl.props.get("--pv-surface"), "#2e3440");
   assert.equal(pdfEl.props.get("--pv-primary"), "#88c0d0");
   assert.equal(pdfEl.props.get("--pv-text"), "#eceff4");
-  assert.equal(pdfEl.props.get("--pv-toolbar-height"), GOTA_CHROME_METRICS.toolbarHeight);
-  assert.equal(pdfEl.props.get("--pv-button-size-md"), GOTA_CHROME_METRICS.buttonSize);
-  assert.equal(pdfEl.props.get("--pv-button-icon-size-md"), GOTA_CHROME_METRICS.iconSize);
+  assert.equal(pdfEl.props.get("--pv-toolbar-height"), GUTA_CHROME_METRICS.toolbarHeight);
+  assert.equal(pdfEl.props.get("--pv-button-size-md"), GUTA_CHROME_METRICS.buttonSize);
+  assert.equal(pdfEl.props.get("--pv-button-icon-size-md"), GUTA_CHROME_METRICS.iconSize);
   assert.equal(pdfEl.props.get("--pv-segment-padding"), "0px");
-  assert.equal(pdfEl.props.get("--pv-radius-md"), GOTA_CHROME_METRICS.buttonRadius);
+  assert.equal(pdfEl.props.get("--pv-radius-md"), GUTA_CHROME_METRICS.buttonRadius);
 
   const pdfChrome = buildPdfViewerChromeCSS(nordTheme);
-  assert.ok(pdfChrome.includes(`height: ${GOTA_CHROME_METRICS.toolbarHeight}`));
+  assert.ok(pdfChrome.includes(`height: ${GUTA_CHROME_METRICS.toolbarHeight}`));
   assert.ok(pdfChrome.includes("border: 0;"));
 
   // syncPdfViewerShadowChrome must not populate a detached <pdf-viewer>'s
@@ -159,7 +159,7 @@ test("applyThemeToPdfViewer and applyThemeToDrawingDesigner set host Shadow DOM 
   );
   assert.equal(appended, 1);
   assert.ok(pdfChrome.includes("background: transparent;"));
-  assert.ok(pdfChrome.includes(`width: ${GOTA_CHROME_METRICS.iconSize}`));
+  assert.ok(pdfChrome.includes(`width: ${GUTA_CHROME_METRICS.iconSize}`));
 
   const dbEl = makeFakeElement();
   applyThemeToDrawingDesigner(dbEl, nordTheme);
@@ -172,11 +172,11 @@ test("applyThemeToPdfViewer and applyThemeToDrawingDesigner set host Shadow DOM 
   assert.ok(css.includes(".shell[data-theme='dark']"));
   assert.ok(css.includes("--db-accent: #88c0d0 !important"));
   assert.ok(css.includes("border-bottom: 1px solid #3b4252"));
-  assert.ok(!css.includes(`height: ${GOTA_CHROME_METRICS.toolbarHeight}`));
-  assert.ok(css.includes(`height: ${GOTA_CHROME_METRICS.buttonSize}`));
-  assert.ok(css.includes(`width: ${GOTA_CHROME_METRICS.iconSize}`));
+  assert.ok(!css.includes(`height: ${GUTA_CHROME_METRICS.toolbarHeight}`));
+  assert.ok(css.includes(`height: ${GUTA_CHROME_METRICS.buttonSize}`));
+  assert.ok(css.includes(`width: ${GUTA_CHROME_METRICS.iconSize}`));
   assert.ok(css.includes(".command-title"));
-  assert.ok(css.includes(`width: ${GOTA_CHROME_METRICS.paletteWidth}`));
-  assert.ok(css.includes(`height: ${GOTA_CHROME_METRICS.floatingHeight}`));
+  assert.ok(css.includes(`width: ${GUTA_CHROME_METRICS.paletteWidth}`));
+  assert.ok(css.includes(`height: ${GUTA_CHROME_METRICS.floatingHeight}`));
   assert.ok(css.includes(".contextual-toolbar"));
 });

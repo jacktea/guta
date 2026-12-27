@@ -189,7 +189,7 @@ func RunDrawingBoardSpike(ctx context.Context, page *mygo.Page) (*DrawingBoardSp
 	}
 	readyDeadline := time.Now().Add(20 * time.Second)
 	for {
-		ready, err := mygo.EvalAs[bool](page, `return typeof window.__gotaRunDrawingBoardSpike === "function";`)
+		ready, err := mygo.EvalAs[bool](page, `return typeof window.__gutaRunDrawingBoardSpike === "function";`)
 		if err == nil && ready {
 			break
 		}
@@ -203,19 +203,19 @@ func RunDrawingBoardSpike(ctx context.Context, page *mygo.Page) (*DrawingBoardSp
 		}
 	}
 
-	if _, err := page.EvalContext(ctx, `window.__gotaRunDrawingBoardSpike(); return true;`); err != nil {
+	if _, err := page.EvalContext(ctx, `window.__gutaRunDrawingBoardSpike(); return true;`); err != nil {
 		return nil, fmt.Errorf("desktop: start drawing-board spike: %w", err)
 	}
 
 	var raw any
 	var stage string
 	for {
-		result, err := page.EvalContext(ctx, `return window.__gotaDrawingBoardSpikeResult || null;`)
+		result, err := page.EvalContext(ctx, `return window.__gutaDrawingBoardSpikeResult || null;`)
 		if err == nil && result != nil {
 			raw = result
 			break
 		}
-		if stageValue, stageErr := mygo.EvalAs[string](page, `return window.__gotaDrawingBoardSpikeStage || "";`); stageErr == nil {
+		if stageValue, stageErr := mygo.EvalAs[string](page, `return window.__gutaDrawingBoardSpikeStage || "";`); stageErr == nil {
 			stage = stageValue
 		}
 		if err != nil {

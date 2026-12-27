@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 // --- sync_status / sync_trigger ---
@@ -79,7 +79,7 @@ func (ct *coreTools) syncTrigger(ctx context.Context, args map[string]any) (any,
 // --- ui_open_doc / ui_open_diff ---
 
 func uiUnavailable(tool string) error {
-	return NewToolErrorWithDetails("ui_unavailable", fmt.Sprintf("%s requires a running Gota GUI; headless MCP mode cannot open UI views", tool), map[string]any{"tool": tool}, nil)
+	return NewToolErrorWithDetails("ui_unavailable", fmt.Sprintf("%s requires a running Guta GUI; headless MCP mode cannot open UI views", tool), map[string]any{"tool": tool}, nil)
 }
 
 func (ct *coreTools) uiOpenDoc(ctx context.Context, args map[string]any) (any, error) {

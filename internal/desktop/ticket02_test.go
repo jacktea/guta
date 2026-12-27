@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
-	"github.com/jacktea/gota/internal/websync/webtest"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
+	"github.com/jacktea/guta/internal/websync/webtest"
 )
 
 func TestDesktopSyncAllOfflineToggleAndLazyFetchHooks(t *testing.T) {

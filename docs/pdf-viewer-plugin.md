@@ -83,12 +83,12 @@ CGO_ENABLED=0 go build ./...
 ## macOS WKWebView 实机烟测
 
 环境：macOS 26/27 arm64（`XG-MAC.local`），真实隐藏 WKWebView，`typst` 可用；
-使用既有 `-spike-verify` 基础设施并扩展 `cmd/gota/pdf_spike.go`：
+使用既有 `-spike-verify` 基础设施并扩展 `cmd/guta/pdf_spike.go`：
 
 ```bash
 export GOWORK=/tmp/gowork-ticket10.work
-CGO_ENABLED=0 go build -o /tmp/gota-ticket10 ./cmd/gota
-/tmp/gota-ticket10 -spike-verify
+CGO_ENABLED=0 go build -o /tmp/guta-ticket10 ./cmd/guta
+/tmp/guta-ticket10 -spike-verify
 ```
 
 2026-12-22 实测输出（exit 0）：
@@ -147,6 +147,6 @@ PDF 的 OCR 不在本 ticket 范围。
   批注评论时 `anchor` 指向 `page_<n>`，`OpenSearchResult` / `OpenDocumentAt`
   通过既有插件锚点路由调用 `viewer.setPage(n)`；MCP `doc_read` 支持
   `page_range` / `block_ids` 同时返回正文页与批注评论。
-- **验证**：`cmd/gota/pdf_spike.go` 新增 Spike 6，使用真实隐藏 WKWebView 抽取
+- **验证**：`cmd/guta/pdf_spike.go` 新增 Spike 6，使用真实隐藏 WKWebView 抽取
   多页中文 PDF（`中文第一页 cjkpage1` / `中文第二页 cjkpage2`）、索引批注评论并
   验证扫描件降级；`-spike-verify` 输出 `ALL 6 DESKTOP TECHNICAL SPIKES PASSED`。

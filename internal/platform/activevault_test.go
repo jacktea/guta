@@ -9,8 +9,8 @@ import (
 
 func TestActiveVaultConfigPersistsInLocalAppSupportDir(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("GOTA_APP_SUPPORT_DIR", dir)
-	t.Setenv("GOTA_RUNTIME_DIR", "")
+	t.Setenv("GUTA_APP_SUPPORT_DIR", dir)
+	t.Setenv("GUTA_RUNTIME_DIR", "")
 
 	// Nothing configured yet.
 	if _, err := LoadActiveVaultPath(); !errors.Is(err, ErrNoActiveVault) {
@@ -55,8 +55,8 @@ func TestRuntimeDirHonorsEnvOverridesForIsolatedTests(t *testing.T) {
 	base := t.TempDir()
 	appDir := filepath.Join(base, "app")
 	runtimeDir := filepath.Join(base, "runtime")
-	t.Setenv("GOTA_APP_SUPPORT_DIR", appDir)
-	t.Setenv("GOTA_RUNTIME_DIR", runtimeDir)
+	t.Setenv("GUTA_APP_SUPPORT_DIR", appDir)
+	t.Setenv("GUTA_RUNTIME_DIR", runtimeDir)
 
 	gotApp, err := AppSupportDir()
 	if err != nil || gotApp != appDir {

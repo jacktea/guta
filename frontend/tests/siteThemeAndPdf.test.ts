@@ -38,10 +38,10 @@ test("resolveSiteTheme and applySiteTheme apply light/dark theme pairs from site
   const docEl = makeFakeElement();
   const resolved = resolveSiteTheme(pair, "dark", false);
   applySiteTheme(resolved, docEl as unknown as HTMLElement);
-  assert.equal(docEl.attrs.get("data-gota-theme-id"), "nord-dark");
-  assert.equal(docEl.attrs.get("data-gota-theme-mode"), "dark");
+  assert.equal(docEl.attrs.get("data-guta-theme-id"), "nord-dark");
+  assert.equal(docEl.attrs.get("data-guta-theme-mode"), "dark");
   assert.equal(docEl.attrs.get("data-mode"), "dark");
-  assert.equal(docEl.props.get("--gota-bg"), DEFAULT_DARK_THEME.tokens.background);
+  assert.equal(docEl.props.get("--guta-bg"), DEFAULT_DARK_THEME.tokens.background);
 });
 
 test("buildReadOnlyPdfViewerConfig enforces strict read-only preview mode and local ./pdfjs/ resources", () => {

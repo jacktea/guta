@@ -85,7 +85,7 @@ func TestKeychainStoreUsesSecurityCLIAndSupportsDeleteMissing(t *testing.T) {
 		t.Fatalf("unexpected security subcommand %v", args)
 		return nil, 1, errors.New("unreachable")
 	}
-	store := NewKeychainStoreWithRunner("GotaTest", "darwin", runner)
+	store := NewKeychainStoreWithRunner("GutaTest", "darwin", runner)
 	if err := store.Set(ctx, "webdav:v1:alice", "hunter2"); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestKeychainStoreUsesSecurityCLIAndSupportsDeleteMissing(t *testing.T) {
 	if err != nil || !found || val != "hunter2" {
 		t.Fatalf("Get = %q found=%v err=%v", val, found, err)
 	}
-	if got := strings.Join(calls[0], " "); !strings.Contains(got, "add-generic-password") || !strings.Contains(got, "-s GotaTest") || !strings.Contains(got, "-a webdav:v1:alice") {
+	if got := strings.Join(calls[0], " "); !strings.Contains(got, "add-generic-password") || !strings.Contains(got, "-s GutaTest") || !strings.Contains(got, "-a webdav:v1:alice") {
 		t.Fatalf("Set command = %s", got)
 	}
 	if err := store.Delete(ctx, "webdav:v1:alice"); err != nil {
@@ -106,7 +106,7 @@ func TestKeychainStoreUsesSecurityCLIAndSupportsDeleteMissing(t *testing.T) {
 		t.Fatalf("Get after delete found=%v err=%v", found, err)
 	}
 
-	other := NewKeychainStoreWithRunner("GotaTest", "linux", runner)
+	other := NewKeychainStoreWithRunner("GutaTest", "linux", runner)
 	if err := other.Set(ctx, "k", "v"); !errors.Is(err, ErrUnsupportedPlatform) {
 		t.Fatalf("non-darwin Set error = %v, want ErrUnsupportedPlatform", err)
 	}

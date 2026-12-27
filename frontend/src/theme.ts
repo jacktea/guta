@@ -291,50 +291,50 @@ export function applyThemeToDocument(
     theme.mode === "dark" ? "139 92 246" : "124 58 237",
   );
 
-  target.setAttribute?.("data-gota-theme-id", theme.id);
-  target.setAttribute?.("data-gota-theme-mode", theme.mode);
+  target.setAttribute?.("data-guta-theme-id", theme.id);
+  target.setAttribute?.("data-guta-theme-mode", theme.mode);
   if (target.style) {
     target.style.colorScheme = theme.mode;
   }
 
   setVars(target, {
-    "--gota-bg": tk.background,
-    "--gota-bg-secondary": tk.surface,
-    "--gota-surface-channels": surfaceChannels,
-    "--gota-surface-hover": tk.surface_hover,
-    "--gota-surface-pressed": tk.surface_pressed,
-    "--gota-border": tk.border,
-    "--gota-border-strong": tk.border_strong,
-    "--gota-canvas": tk.canvas,
-    "--gota-fg": tk.text,
-    "--gota-muted": tk.text_muted,
-    "--gota-accent": tk.accent,
-    "--gota-accent-hover": tk.accent_hover,
-    "--gota-accent-pressed": tk.accent_pressed,
-    "--gota-accent-channels": accentChannels,
-    "--gota-accent-soft": tk.selection,
-    "--gota-accent-fg": tk.accent_text,
-    "--gota-focus": tk.focus,
-    "--gota-danger": tk.danger,
-    "--gota-warning": tk.warning,
-    "--gota-success": tk.success,
-    "--gota-scrollbar-thumb": tk.scrollbar,
-    "--gota-scrollbar-thumb-hover": tk.text_muted,
-    "--gota-link": tk.link,
-    "--gota-quote-bg": tk.quote_bg,
-    "--gota-quote-border": tk.quote_border,
-    "--gota-code-bg": tk.code_bg,
-    "--gota-code-bar": tk.code_bar,
-    "--gota-code-border": tk.code_border,
-    "--gota-code-text": tk.code_text,
-    "--gota-code-muted": tk.code_muted,
-    "--gota-tok-kw": tk.tok_kw,
-    "--gota-tok-str": tk.tok_str,
-    "--gota-tok-num": tk.tok_num,
-    "--gota-tok-com": tk.tok_com,
-    "--gota-tok-fn": tk.tok_fn,
-    "--gota-tok-key": tk.tok_key,
-    "--gota-tok-pun": tk.tok_pun,
+    "--guta-bg": tk.background,
+    "--guta-bg-secondary": tk.surface,
+    "--guta-surface-channels": surfaceChannels,
+    "--guta-surface-hover": tk.surface_hover,
+    "--guta-surface-pressed": tk.surface_pressed,
+    "--guta-border": tk.border,
+    "--guta-border-strong": tk.border_strong,
+    "--guta-canvas": tk.canvas,
+    "--guta-fg": tk.text,
+    "--guta-muted": tk.text_muted,
+    "--guta-accent": tk.accent,
+    "--guta-accent-hover": tk.accent_hover,
+    "--guta-accent-pressed": tk.accent_pressed,
+    "--guta-accent-channels": accentChannels,
+    "--guta-accent-soft": tk.selection,
+    "--guta-accent-fg": tk.accent_text,
+    "--guta-focus": tk.focus,
+    "--guta-danger": tk.danger,
+    "--guta-warning": tk.warning,
+    "--guta-success": tk.success,
+    "--guta-scrollbar-thumb": tk.scrollbar,
+    "--guta-scrollbar-thumb-hover": tk.text_muted,
+    "--guta-link": tk.link,
+    "--guta-quote-bg": tk.quote_bg,
+    "--guta-quote-border": tk.quote_border,
+    "--guta-code-bg": tk.code_bg,
+    "--guta-code-bar": tk.code_bar,
+    "--guta-code-border": tk.code_border,
+    "--guta-code-text": tk.code_text,
+    "--guta-code-muted": tk.code_muted,
+    "--guta-tok-kw": tk.tok_kw,
+    "--guta-tok-str": tk.tok_str,
+    "--guta-tok-num": tk.tok_num,
+    "--guta-tok-com": tk.tok_com,
+    "--guta-tok-fn": tk.tok_fn,
+    "--guta-tok-key": tk.tok_key,
+    "--guta-tok-pun": tk.tok_pun,
 
     // DocFabric / KDocEditor shared tokens (consumed natively by theme.css)
     "--console-surface": tk.background,
@@ -493,7 +493,7 @@ export function applyThemeToDocument(
  * (internal/desktop/theme.go: tabBarChromeSt 36px, navBarChromeSt 32px/px10,
  * iconBtnBase 28x28 r5, iconButton 15px).
  */
-export const GOTA_CHROME_METRICS = {
+export const GUTA_CHROME_METRICS = {
   toolbarHeight: "36px",
   toolbarPaddingX: "10px",
   groupGap: "6px",
@@ -524,7 +524,7 @@ export function applyThemeToPdfViewer(
 ): void {
   if (!el) return;
   const tk = completeThemeTokens(theme);
-  const m = GOTA_CHROME_METRICS;
+  const m = GUTA_CHROME_METRICS;
   setVars(el, {
     "--pv-bg": tk.canvas,
     "--pv-surface": tk.background,
@@ -558,7 +558,7 @@ export function applyThemeToPdfViewer(
     "--pv-annotation-selected": tk.selection,
     "--pv-annotation-hover": tk.selection,
 
-    // Compact toolbar metrics aligned with Gota native chrome & drawing board.
+    // Compact toolbar metrics aligned with Guta native chrome & drawing board.
     "--pv-toolbar-height": m.toolbarHeight,
     "--pv-group-gap": m.groupGap,
     "--pv-panel-gap": "8px",
@@ -583,12 +583,12 @@ export function applyThemeToPdfViewer(
 
 /**
  * Shadow DOM stylesheet injected inside <pdf-viewer> so its toolbar shell,
- * button density, icon scale, and flat dividers match Gota's native bar and
+ * button density, icon scale, and flat dividers match Guta's native bar and
  * the drawing board designer.
  */
 export function buildPdfViewerChromeCSS(theme: ThemeDefinition): string {
   const tk = completeThemeTokens(theme);
-  const m = GOTA_CHROME_METRICS;
+  const m = GUTA_CHROME_METRICS;
   return `
     :host {
       --pv-toolbar-height: ${m.toolbarHeight};
@@ -735,10 +735,10 @@ export function syncPdfViewerShadowChrome(
   // Never inject into a detached <pdf-viewer>'s shadowRoot: its ensureUi()
   // returns early if shadowRoot.hasChildNodes() is already true on connect.
   if (el?.isConnected === false) return;
-  let styleEl = shadow.querySelector('style[data-gota-chrome="1"]') as HTMLStyleElement | null;
+  let styleEl = shadow.querySelector('style[data-guta-chrome="1"]') as HTMLStyleElement | null;
   if (!styleEl) {
     styleEl = doc.createElement("style");
-    styleEl.setAttribute("data-gota-chrome", "1");
+    styleEl.setAttribute("data-guta-chrome", "1");
     shadow.appendChild(styleEl);
   }
   const css = buildPdfViewerChromeCSS(theme);
@@ -792,12 +792,12 @@ export function applyThemeToDrawingDesigner(
 
 /**
  * Shadow DOM stylesheet injected inside <drawing-board-designer> so `.shell`
- * and `.shell[data-theme='light'|'dark']` use Gota's active theme tokens and
+ * and `.shell[data-theme='light'|'dark']` use Guta's active theme tokens and
  * compact chrome metrics matching the native bar and <pdf-viewer>.
  */
 export function buildDrawingDesignerThemeCSS(theme: ThemeDefinition): string {
   const tk = completeThemeTokens(theme);
-  const m = GOTA_CHROME_METRICS;
+  const m = GUTA_CHROME_METRICS;
   return `
     :host, .shell, .shell[data-theme='light'], .shell[data-theme='dark'] {
       --db-surface: ${tk.background} !important;
@@ -837,7 +837,7 @@ export function buildDrawingDesignerThemeCSS(theme: ThemeDefinition): string {
     }
 
     /* Native command-bar compact density (config.commandBar.density='compact')
-       owns height, padding, button and icon sizing; Gota only themes it. */
+       owns height, padding, button and icon sizing; Guta only themes it. */
     .command-bar {
       box-sizing: border-box;
       border-bottom: 1px solid ${tk.border};
@@ -1009,10 +1009,10 @@ export function syncDrawingDesignerShadowTheme(
 ): void {
   const shadow = el?.shadowRoot;
   if (!shadow || typeof shadow.querySelector !== "function") return;
-  let styleEl = shadow.querySelector('style[data-gota-theme="1"]') as HTMLStyleElement | null;
+  let styleEl = shadow.querySelector('style[data-guta-theme="1"]') as HTMLStyleElement | null;
   if (!styleEl) {
     styleEl = doc.createElement("style");
-    styleEl.setAttribute("data-gota-theme", "1");
+    styleEl.setAttribute("data-guta-theme", "1");
     shadow.appendChild(styleEl);
   }
   const css = buildDrawingDesignerThemeCSS(theme);

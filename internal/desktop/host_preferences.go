@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jacktea/gota/internal/platform"
+	"github.com/jacktea/guta/internal/platform"
 )
 
 // HostPreferences is the native appearance/locale configuration pushed to the
@@ -606,10 +606,10 @@ func (r *PageEditorRuntime) ApplyHostPreferences(ctx context.Context, prefs Host
 	}
 	_, err = r.eval(ctx, fmt.Sprintf(`
 const prefs = %s;
-if (window.__gotaHost && typeof window.__gotaHost.applyHostPreferences === "function") {
-  window.__gotaHost.applyHostPreferences(prefs);
+if (window.__gutaHost && typeof window.__gutaHost.applyHostPreferences === "function") {
+  window.__gutaHost.applyHostPreferences(prefs);
 }
-window.dispatchEvent(new CustomEvent("gota:host-preferences", { detail: prefs }));
+window.dispatchEvent(new CustomEvent("guta:host-preferences", { detail: prefs }));
 return true;
 `, payload))
 	if err != nil {

@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/sitepublish"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/sitepublish"
 )
 
 func newTestVaultState(t *testing.T) (*desktop.ShellState, string) {

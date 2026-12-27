@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 // ConflictFieldChoice selects whether a metadata field keeps local or adopts remote.

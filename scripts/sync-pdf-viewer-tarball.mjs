@@ -371,7 +371,7 @@ function runSync(sourceRepoPath, options) {
     fail(`Upstream offline pack script not found at ${packScript}`);
   }
 
-  const workDir = mkdtempSync(join(tmpdir(), "gota-sync-pdf-viewer-"));
+  const workDir = mkdtempSync(join(tmpdir(), "guta-sync-pdf-viewer-"));
   try {
     console.log(`[sync-pdf-viewer-tarball] packing offline tarballs in ${sourceRepo}...`);
     const packArgs = [packScript, "--out-dir", workDir];

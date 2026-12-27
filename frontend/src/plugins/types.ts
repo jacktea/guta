@@ -9,7 +9,7 @@ import type { LinkSearchResult } from "../documentLinkPicker.ts";
 import type { ThemeDefinition } from "../theme.ts";
 import type {
   AckSavedPayload,
-  GotaViewMode,
+  GutaViewMode,
   HostDocumentPayload,
   MygoCall,
 } from "../editorHost.ts";
@@ -57,7 +57,7 @@ export interface ActiveNodePayload extends HostDocumentPayload {
   sidecars?: Record<string, ObjectRef>;
   meta?: Record<string, unknown>;
   anchor?: string;
-  view_mode: GotaViewMode;
+  view_mode: GutaViewMode;
   scroll_top: number;
   page?: number;
   zoom?: number;

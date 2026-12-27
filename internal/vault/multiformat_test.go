@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func newMultiVault(t *testing.T) (*vault.Vault, string) {

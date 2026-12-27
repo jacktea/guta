@@ -54,12 +54,12 @@ export interface LinkSearchResponsePayload {
 declare global {
   interface Window {
     mygo?: MygoBridge;
-    __gotaRenderMermaidPng?: (code: string) => Promise<MermaidPngResult>;
-    __gotaExtractPdfPages?: (source: string) => Promise<PdfExtractionResult>;
-    __gotaLastHostShortcut?: string;
-    __gotaEditorReady?: boolean;
-    __gotaHost?: ReturnType<typeof createEditorHostController>;
-    __gotaPendingDocumentLinkRequest?: DocumentLinkRequestLike | null;
+    __gutaRenderMermaidPng?: (code: string) => Promise<MermaidPngResult>;
+    __gutaExtractPdfPages?: (source: string) => Promise<PdfExtractionResult>;
+    __gutaLastHostShortcut?: string;
+    __gutaEditorReady?: boolean;
+    __gutaHost?: ReturnType<typeof createEditorHostController>;
+    __gutaPendingDocumentLinkRequest?: DocumentLinkRequestLike | null;
   }
 }
 
@@ -93,14 +93,14 @@ export const INITIAL_LINK_PICKER: LinkPickerState = {
 
 export function MermaidOffscreenWorker() {
   useEffect(() => {
-    window.__gotaRenderMermaidPng = async (code: string) => {
+    window.__gutaRenderMermaidPng = async (code: string) => {
       return renderMermaidToPng(code, {
         scale: 2,
         maxWidthPx: 1400,
       });
     };
     return () => {
-      delete window.__gotaRenderMermaidPng;
+      delete window.__gutaRenderMermaidPng;
     };
   }, []);
 
@@ -109,7 +109,7 @@ export function MermaidOffscreenWorker() {
 
 export function PdfExtractionWorker() {
   useEffect(() => {
-    window.__gotaExtractPdfPages = async (source: string) => {
+    window.__gutaExtractPdfPages = async (source: string) => {
       const container = document.createElement("div");
       container.style.display = "none";
       document.body?.appendChild(container);
@@ -126,7 +126,7 @@ export function PdfExtractionWorker() {
       }
     };
     return () => {
-      delete window.__gotaExtractPdfPages;
+      delete window.__gutaExtractPdfPages;
     };
   }, []);
 

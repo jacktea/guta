@@ -162,20 +162,20 @@ export function LazyAssetFetchView(props: LazyAssetFetchViewProps) {
   return createElement(
     "div",
     {
-      className: "gota-lazy-asset-fetch",
+      className: "guta-lazy-asset-fetch",
       "data-testid": "lazy-asset-fetch",
       "data-state": state,
       "data-node-id": nodeId,
     },
-    createElement("h2", { className: "gota-lazy-asset-title" }, "Lazy Asset Fetch"),
+    createElement("h2", { className: "guta-lazy-asset-title" }, "Lazy Asset Fetch"),
     createElement(
       "p",
-      { className: "gota-lazy-asset-subtitle" },
+      { className: "guta-lazy-asset-subtitle" },
       title || filename || "大型文档资产",
     ),
     createElement(
       "p",
-      { className: "gota-lazy-asset-meta" },
+      { className: "guta-lazy-asset-meta" },
       [
         filename ? `文件: ${filename}` : null,
         mimeType ? `类型: ${mimeType}` : null,
@@ -187,36 +187,36 @@ export function LazyAssetFetchView(props: LazyAssetFetchViewProps) {
     state === "fetching"
       ? createElement(
           "p",
-          { className: "gota-lazy-asset-status" },
+          { className: "guta-lazy-asset-status" },
           total > 0
             ? `正在按需下载大资产… ${formatBytes(downloaded)} / ${formatBytes(total)}`
             : "正在按需下载大资产…",
         )
       : null,
     state === "ready"
-      ? createElement("p", { className: "gota-lazy-asset-status" }, "资产已就绪")
+      ? createElement("p", { className: "guta-lazy-asset-status" }, "资产已就绪")
       : null,
     state === "cancelled"
-      ? createElement("p", { className: "gota-lazy-asset-status" }, "已取消下载")
+      ? createElement("p", { className: "guta-lazy-asset-status" }, "已取消下载")
       : null,
     state === "error" || state === "unavailable"
       ? createElement(
           "p",
-          { className: "gota-lazy-asset-error", role: "alert" },
+          { className: "guta-lazy-asset-error", role: "alert" },
           error || "无法按需获取资产",
         )
       : null,
     createElement(
       "div",
       {
-        className: "gota-lazy-asset-progress",
+        className: "guta-lazy-asset-progress",
         role: "progressbar",
         "aria-valuemin": 0,
         "aria-valuemax": 100,
         "aria-valuenow": progressPercent,
       },
       createElement("div", {
-        className: "gota-lazy-asset-progress-bar",
+        className: "guta-lazy-asset-progress-bar",
         style: {
           width: `${progressPercent}%`,
           transition: "width 160ms ease",
@@ -225,13 +225,13 @@ export function LazyAssetFetchView(props: LazyAssetFetchViewProps) {
     ),
     createElement(
       "div",
-      { className: "gota-lazy-asset-actions" },
+      { className: "guta-lazy-asset-actions" },
       state !== "ready" && state !== "cancelled"
         ? createElement(
             "button",
             {
               type: "button",
-              className: "gota-lazy-asset-cancel",
+              className: "guta-lazy-asset-cancel",
               "data-testid": "lazy-asset-cancel",
               onClick: cancel,
             },
@@ -243,7 +243,7 @@ export function LazyAssetFetchView(props: LazyAssetFetchViewProps) {
             "button",
             {
               type: "button",
-              className: "gota-lazy-asset-retry",
+              className: "guta-lazy-asset-retry",
               "data-testid": "lazy-asset-retry",
               onClick: () => setAttempt((n) => n + 1),
             },

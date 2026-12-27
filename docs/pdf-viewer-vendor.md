@@ -1,6 +1,6 @@
 # PDF Viewer 离线 Vendor 备忘
 
-Gota 通过离线 `.tgz` 消费自研 `/Users/xiaogang/github/jacktea/pdf-viewer` 的
+Guta 通过离线 `.tgz` 消费自研 `/Users/xiaogang/github/jacktea/pdf-viewer` 的
 `@jacktea/pdf-viewer-core` 与 `@jacktea/pdf-viewer-component`（见 [ADR-0005](./adr/0005-vendor-tarballs-for-inhouse-frontend-components.md)）。
 
 ## 同步与校验
@@ -16,7 +16,7 @@ node scripts/sync-pdf-viewer-tarball.mjs --check    # 校验 vendor 产物、前
   - 仅打包 `package.json`、`README.md` 与 `dist/`，不含 raw `src/`。
   - `@jacktea/pdf-viewer-component` 的 `dist/` 包含 `pdf.worker.min.mjs`、
     `cmaps/`（含中文 `Adobe-GB1-UCS2.bcmap`）与 `standard_fonts/`。
-- Gota 侧在 `frontend/pnpm-workspace.yaml` 中将 `@jacktea/pdf-viewer-core` override 到
+- Guta 侧在 `frontend/pnpm-workspace.yaml` 中将 `@jacktea/pdf-viewer-core` override 到
   `frontend/vendor/` 的本地 tarball，避免 pnpm 从 registry 解析组件传递依赖。
 
 ## 上游最小适配（ticket 09）

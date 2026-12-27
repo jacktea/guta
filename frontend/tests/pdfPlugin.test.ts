@@ -734,8 +734,8 @@ test("pdf plugin routes host shortcuts via onHostShortcut and renders per-item c
   const panel = container.querySelector("[data-testid='pdf-conflict-panel']") as unknown as HTMLElement;
   assert.ok(panel);
   assert.equal(panel.hidden, false);
-  assert.equal(panel.querySelectorAll(".gota-pdf-conflict-row").length, 2);
-  const rows = Array.from(panel.querySelectorAll(".gota-pdf-conflict-row"));
+  assert.equal(panel.querySelectorAll(".guta-pdf-conflict-row").length, 2);
+  const rows = Array.from(panel.querySelectorAll(".guta-pdf-conflict-row"));
   (rows[0].querySelector("button[data-choice='remote']") as HTMLElement).click();
   (rows[1].querySelector("button[data-choice='remote']") as HTMLElement).click();
   const result = instance.getConflictResult!() as {
@@ -813,8 +813,8 @@ test("pdf plugin constrains viewer host height so virtual scrolling stays active
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const instance = await plugin.mount(container as unknown as HTMLElement, host);
-  const root = container.querySelector(".gota-pdf-plugin") as unknown as HTMLElement;
-  const viewerHost = container.querySelector(".gota-pdf-viewer-host") as unknown as HTMLElement;
+  const root = container.querySelector(".guta-pdf-plugin") as unknown as HTMLElement;
+  const viewerHost = container.querySelector(".guta-pdf-viewer-host") as unknown as HTMLElement;
   assert.ok(root);
   assert.ok(viewerHost);
   assert.equal(root.style.height, "100%");
@@ -843,7 +843,7 @@ test("pdf plugin injects flat compact chrome stylesheet into shadowRoot", async 
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const instance = await plugin.mount(container as unknown as HTMLElement, host);
-  const styleEl = shadow.querySelector('style[data-gota-chrome="1"]');
+  const styleEl = shadow.querySelector('style[data-guta-chrome="1"]');
   assert.ok(styleEl);
   assert.ok((styleEl.textContent ?? "").includes("height: 36px;"));
   assert.ok((styleEl.textContent ?? "").includes(".toolbar-segment"));

@@ -13,10 +13,10 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/sitepublish"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/sitepublish"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 type publishState struct {
@@ -300,7 +300,7 @@ func (st *ShellState) buildSiteForDir(ctx context.Context, cfg sitepublish.Publi
 
 // PublishStaticSite publishes the active vault to the configured output directory
 // and persists the dialog config only after the build succeeds. When the target
-// directory is non-empty without a Gota manifest and force is false, it opens
+// directory is non-empty without a Guta manifest and force is false, it opens
 // the secondary confirmation dialog without modifying publish_config.json and
 // returns ErrNonEmptyTargetDir.
 func (st *ShellState) PublishStaticSite(ctx context.Context, force bool) (*sitepublish.PublishReport, error) {
@@ -416,7 +416,7 @@ func PreviewCacheDir(vaultRoot string) string {
 }
 
 // StartSitePreview starts the loopback preview server according to spec §7.3:
-//   - If output_dir is set and already contains a valid .gota-site-manifest.json,
+//   - If output_dir is set and already contains a valid .guta-site-manifest.json,
 //     it serves that directory directly without rebuilding.
 //   - If output_dir is empty, it builds into <VaultRoot>/.vault/cache/site-preview/
 //     and serves that cache directory.
@@ -460,7 +460,7 @@ func (st *ShellState) StartSitePreview(ctx context.Context, openBrowser bool) (s
 
 // RebuildAndPreview always rebuilds the static site before starting (or
 // refreshing) the loopback preview server, regardless of whether output_dir
-// already contains a valid .gota-site-manifest.json.
+// already contains a valid .guta-site-manifest.json.
 func (st *ShellState) RebuildAndPreview(ctx context.Context, openBrowser bool) (string, error) {
 	if st == nil || st.app == nil {
 		return "", app.ErrNoActiveVault

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // ProposalMergePayload is pushed into the reused WebView KdocDiffView in

@@ -97,7 +97,7 @@ function LinksSection({
 }) {
   if (!links || links.length === 0) return null;
   return (
-    <div className="gota-links-group">
+    <div className="guta-links-group">
       <h3>{title}</h3>
       <ul>
         {links.map((link, idx) => (
@@ -164,7 +164,7 @@ export function App() {
       .then((data) => {
         setSite(data);
         setThemeMode(loadStoredThemeMode(data.themes?.mode));
-        document.title = data.title || "Gota Site";
+        document.title = data.title || "Guta Site";
       })
       .catch((err) => {
         setSiteError(err instanceof Error ? err.message : String(err));
@@ -334,12 +334,12 @@ export function App() {
 
   if (siteError) {
     return (
-      <div className="gota-site-center">
+      <div className="guta-site-center">
         <h1>{texts.siteLoadError}</h1>
         <p>{siteError}</p>
         <button
           type="button"
-          className="gota-site-btn gota-site-btn-primary"
+          className="guta-site-btn guta-site-btn-primary"
           onClick={() => loadSite(true)}
         >
           {texts.retry}
@@ -349,7 +349,7 @@ export function App() {
   }
 
   if (!site) {
-    return <div className="gota-site-center">{texts.loading}</div>;
+    return <div className="guta-site-center">{texts.loading}</div>;
   }
 
   const themeLabel =
@@ -371,11 +371,11 @@ export function App() {
     if (route.kind === "folder") {
       const folder = findSiteNode(site.tree, route.nodeId);
       return (
-        <div className="gota-doc-navbar">
-          <nav className="gota-breadcrumbs" aria-label="Breadcrumb">
+        <div className="guta-doc-navbar">
+          <nav className="guta-breadcrumbs" aria-label="Breadcrumb">
             <a href={buildHomeRoute()}>{site.title}</a>
-            <span className="gota-crumb-sep">/</span>
-            <span className="gota-crumb-current">{folder?.title || route.nodeId}</span>
+            <span className="guta-crumb-sep">/</span>
+            <span className="guta-crumb-current">{folder?.title || route.nodeId}</span>
           </nav>
         </div>
       );
@@ -384,11 +384,11 @@ export function App() {
     if (route.kind === "tag") {
       const tagEntry = site.tags.find((t) => t.tag === route.tag || t.display === route.tag);
       return (
-        <div className="gota-doc-navbar">
-          <nav className="gota-breadcrumbs" aria-label="Breadcrumb">
+        <div className="guta-doc-navbar">
+          <nav className="guta-breadcrumbs" aria-label="Breadcrumb">
             <a href={buildHomeRoute()}>{site.title}</a>
-            <span className="gota-crumb-sep">/</span>
-            <span className="gota-crumb-current">#{tagEntry?.display || route.tag}</span>
+            <span className="guta-crumb-sep">/</span>
+            <span className="guta-crumb-current">#{tagEntry?.display || route.tag}</span>
           </nav>
         </div>
       );
@@ -418,16 +418,16 @@ export function App() {
     const crumbs = doc.breadcrumbs ?? [];
 
     return (
-      <div className="gota-doc-navbar">
-        <nav className="gota-breadcrumbs" aria-label="Breadcrumb">
+      <div className="guta-doc-navbar">
+        <nav className="guta-breadcrumbs" aria-label="Breadcrumb">
           {crumbs.length > 0 ? (
             crumbs.map((crumb, idx) => {
               const isLast = idx === crumbs.length - 1;
               return (
-                <span key={crumb.id} className="gota-crumb-wrap">
-                  {idx > 0 && <span className="gota-crumb-sep">/</span>}
+                <span key={crumb.id} className="guta-crumb-wrap">
+                  {idx > 0 && <span className="guta-crumb-sep">/</span>}
                   {isLast ? (
-                    <span className="gota-crumb-current" title={crumb.title || crumb.id}>
+                    <span className="guta-crumb-current" title={crumb.title || crumb.id}>
                       {crumb.title || crumb.id}
                     </span>
                   ) : (
@@ -446,16 +446,16 @@ export function App() {
               );
             })
           ) : (
-            <span className="gota-crumb-current" title={doc.title || doc.id}>
+            <span className="guta-crumb-current" title={doc.title || doc.id}>
               {doc.title || doc.id}
             </span>
           )}
         </nav>
 
-        <div className="gota-doc-navbar-actions">
+        <div className="guta-doc-navbar-actions">
           {pdfDownloadUrl && (
             <a
-              className="gota-icon-btn"
+              className="guta-icon-btn"
               href={pdfDownloadUrl}
               download={pdf?.filename || true}
               title={
@@ -470,7 +470,7 @@ export function App() {
           )}
           {drawingDownloadUrl && (
             <a
-              className="gota-icon-btn"
+              className="guta-icon-btn"
               href={drawingDownloadUrl}
               download
               title={texts.download}
@@ -481,7 +481,7 @@ export function App() {
           )}
           {fileDownloadUrl && (
             <a
-              className="gota-icon-btn"
+              className="guta-icon-btn"
               href={fileDownloadUrl}
               download={doc.file?.filename || true}
               title={texts.download}
@@ -493,7 +493,7 @@ export function App() {
           {(isFullBleed ? hasInfo : hasLinks) && (
             <button
               type="button"
-              className={`gota-icon-btn${infoOpen ? " is-active" : ""}`}
+              className={`guta-icon-btn${infoOpen ? " is-active" : ""}`}
               onClick={() => setInfoOpen((prev) => !prev)}
               title={isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}
               aria-label={isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}
@@ -512,26 +512,26 @@ export function App() {
       const folder = findSiteNode(site.tree, route.nodeId);
       const children = folder?.children ?? [];
       return (
-        <article className="gota-article">
-          <h1 className="gota-article-title">{folder?.title || route.nodeId}</h1>
+        <article className="guta-article">
+          <h1 className="guta-article-title">{folder?.title || route.nodeId}</h1>
           {children.length === 0 ? (
-            <div className="gota-site-placeholder">{texts.folderEmpty}</div>
+            <div className="guta-site-placeholder">{texts.folderEmpty}</div>
           ) : (
-            <div className="gota-card-grid">
+            <div className="guta-card-grid">
               {children.map((child) => {
                 const href =
                   child.is_folder && !child.is_page_as_folder
                     ? buildFolderRoute(child.id)
                     : buildDocRoute(child.id);
                 return (
-                  <a key={child.id} href={href} className="gota-child-card">
-                    <div className="gota-child-card-title">
-                      <span className="gota-child-card-icon" aria-hidden="true">
+                  <a key={child.id} href={href} className="guta-child-card">
+                    <div className="guta-child-card-title">
+                      <span className="guta-child-card-icon" aria-hidden="true">
                         <NodeTypeIcon node={child} size={14} />
                       </span>
                       <span>{child.title || child.id}</span>
                     </div>
-                    <div className="gota-child-card-meta">
+                    <div className="guta-child-card-meta">
                       {child.is_folder && !child.is_page_as_folder
                         ? texts.overviewFolders
                         : child.doc_type || "document"}
@@ -551,28 +551,28 @@ export function App() {
         .map((id) => nodeMap.get(id))
         .filter((n): n is NonNullable<typeof n> => Boolean(n));
       return (
-        <article className="gota-article">
-          <h1 className="gota-article-title">
+        <article className="guta-article">
+          <h1 className="guta-article-title">
             {texts.tagPrefix}: #{tagEntry?.display || route.tag}
           </h1>
           {matchedNodes.length === 0 ? (
-            <div className="gota-site-placeholder">{texts.tagEmpty}</div>
+            <div className="guta-site-placeholder">{texts.tagEmpty}</div>
           ) : (
-            <div className="gota-card-grid">
+            <div className="guta-card-grid">
               {matchedNodes.map((node) => {
                 const href =
                   node.is_folder && !node.is_page_as_folder
                     ? buildFolderRoute(node.id)
                     : buildDocRoute(node.id);
                 return (
-                  <a key={node.id} href={href} className="gota-child-card">
-                    <div className="gota-child-card-title">
-                      <span className="gota-child-card-icon" aria-hidden="true">
+                  <a key={node.id} href={href} className="guta-child-card">
+                    <div className="guta-child-card-title">
+                      <span className="guta-child-card-icon" aria-hidden="true">
                         <NodeTypeIcon node={node} size={14} />
                       </span>
                       <span>{node.title || node.id}</span>
                     </div>
-                    <div className="gota-child-card-meta">
+                    <div className="guta-child-card-meta">
                       {formatDate(node.updated_at, texts.locale)}
                     </div>
                   </a>
@@ -587,52 +587,52 @@ export function App() {
     if (route.kind === "home" && (site.home_is_overview || !site.home_node_id)) {
       const isEmpty = site.stats.doc_count === 0 && site.tree.length === 0;
       return (
-        <article className="gota-article gota-overview">
-          <h1 className="gota-article-title">{site.title}</h1>
-          {site.subtitle && <p className="gota-overview-sub">{site.subtitle}</p>}
+        <article className="guta-article guta-overview">
+          <h1 className="guta-article-title">{site.title}</h1>
+          {site.subtitle && <p className="guta-overview-sub">{site.subtitle}</p>}
           {isEmpty ? (
-            <div className="gota-site-placeholder">
+            <div className="guta-site-placeholder">
               <strong>{texts.emptySiteTitle}</strong>
               <p>{texts.emptySiteBody}</p>
             </div>
           ) : (
             <>
-              <div className="gota-stats-grid">
-                <div className="gota-stat-card">
-                  <span className="gota-stat-val">{site.stats.doc_count}</span>
-                  <span className="gota-stat-label">{texts.overviewDocs}</span>
+              <div className="guta-stats-grid">
+                <div className="guta-stat-card">
+                  <span className="guta-stat-val">{site.stats.doc_count}</span>
+                  <span className="guta-stat-label">{texts.overviewDocs}</span>
                 </div>
-                <div className="gota-stat-card">
-                  <span className="gota-stat-val">{site.stats.folder_count}</span>
-                  <span className="gota-stat-label">{texts.overviewFolders}</span>
+                <div className="guta-stat-card">
+                  <span className="guta-stat-val">{site.stats.folder_count}</span>
+                  <span className="guta-stat-label">{texts.overviewFolders}</span>
                 </div>
-                <div className="gota-stat-card">
-                  <span className="gota-stat-val">{site.stats.tag_count}</span>
-                  <span className="gota-stat-label">{texts.overviewTags}</span>
+                <div className="guta-stat-card">
+                  <span className="guta-stat-val">{site.stats.tag_count}</span>
+                  <span className="guta-stat-label">{texts.overviewTags}</span>
                 </div>
-                <div className="gota-stat-card">
-                  <span className="gota-stat-val">{site.stats.object_count}</span>
-                  <span className="gota-stat-label">{texts.overviewObjects}</span>
+                <div className="guta-stat-card">
+                  <span className="guta-stat-val">{site.stats.object_count}</span>
+                  <span className="guta-stat-label">{texts.overviewObjects}</span>
                 </div>
               </div>
               {site.tree.length > 0 && (
-                <section className="gota-children-section">
+                <section className="guta-children-section">
                   <h2>{texts.childrenTitle}</h2>
-                  <div className="gota-card-grid">
+                  <div className="guta-card-grid">
                     {site.tree.map((node) => {
                       const href =
                         node.is_folder && !node.is_page_as_folder
                           ? buildFolderRoute(node.id)
                           : buildDocRoute(node.id);
                       return (
-                        <a key={node.id} href={href} className="gota-child-card">
-                          <div className="gota-child-card-title">
-                            <span className="gota-child-card-icon" aria-hidden="true">
+                        <a key={node.id} href={href} className="guta-child-card">
+                          <div className="guta-child-card-title">
+                            <span className="guta-child-card-icon" aria-hidden="true">
                               <NodeTypeIcon node={node} size={14} />
                             </span>
                             <span>{node.title || node.id}</span>
                           </div>
-                          <div className="gota-child-card-meta">
+                          <div className="guta-child-card-meta">
                             {formatDate(node.updated_at, texts.locale)}
                           </div>
                         </a>
@@ -649,16 +649,16 @@ export function App() {
 
     if (docLoading) {
       return (
-        <div className="gota-site-center-inline">
-          <div className="gota-site-placeholder">{texts.loading}</div>
+        <div className="guta-site-center-inline">
+          <div className="guta-site-placeholder">{texts.loading}</div>
         </div>
       );
     }
 
     if (docError || !doc) {
       return (
-        <div className="gota-site-center-inline">
-          <div className="gota-site-placeholder gota-site-error" role="alert">
+        <div className="guta-site-center-inline">
+          <div className="guta-site-placeholder guta-site-error" role="alert">
             {texts.docLoadError}: {docError || activeDocId}
           </div>
         </div>
@@ -667,15 +667,15 @@ export function App() {
 
     if (isFullBleed) {
       return (
-        <div className="gota-full-bleed-view">
+        <div className="guta-full-bleed-view">
           {doc.degraded && doc.degraded_reason && (
-            <div className="gota-site-status-banner" role="status">
+            <div className="guta-site-status-banner" role="status">
               {texts.degradedPrefix}
               {doc.degraded_reason}
             </div>
           )}
           {doc.missing_objects && doc.missing_objects.length > 0 && (
-            <div className="gota-site-status-banner" role="status">
+            <div className="guta-site-status-banner" role="status">
               <strong>{texts.missingObjectTitle}</strong>: {texts.missingObjectBody}
             </div>
           )}
@@ -707,23 +707,23 @@ export function App() {
     };
 
     return (
-      <article className="gota-article">
+      <article className="guta-article">
         {(!hideDuplicateTitle || hasMetaRow) && (
-          <header className={`gota-article-head${hideDuplicateTitle ? " is-compact" : ""}`}>
+          <header className={`guta-article-head${hideDuplicateTitle ? " is-compact" : ""}`}>
             {!hideDuplicateTitle && (
-              <h1 className="gota-article-title">{doc.title || doc.id}</h1>
+              <h1 className="guta-article-title">{doc.title || doc.id}</h1>
             )}
             {hasMetaRow && (
-              <div className="gota-article-meta">
+              <div className="guta-article-meta">
                 {doc.updated_at && (
                   <span>
                     {texts.updatedAt} {formatDate(doc.updated_at, texts.locale)}
                   </span>
                 )}
                 {doc.tags && doc.tags.length > 0 && (
-                  <div className="gota-article-tags">
+                  <div className="guta-article-tags">
                     {doc.tags.map((tag) => (
-                      <a key={tag} href={buildTagRoute(tag)} className="gota-tag-pill">
+                      <a key={tag} href={buildTagRoute(tag)} className="guta-tag-pill">
                         #{tag}
                       </a>
                     ))}
@@ -735,24 +735,24 @@ export function App() {
         )}
 
         {doc.degraded && doc.degraded_reason && (
-          <div className="gota-site-notice" role="status">
+          <div className="guta-site-notice" role="status">
             {texts.degradedPrefix}
             {doc.degraded_reason}
           </div>
         )}
 
         {doc.missing_objects && doc.missing_objects.length > 0 && (
-          <div className="gota-site-notice" role="status">
+          <div className="guta-site-notice" role="status">
             <strong>{texts.missingObjectTitle}</strong>: {texts.missingObjectBody}
           </div>
         )}
 
-        <div className="gota-article-body">{renderBody()}</div>
+        <div className="guta-article-body">{renderBody()}</div>
 
         {doc.children && doc.children.length > 0 && (
-          <section className="gota-children-section">
+          <section className="guta-children-section">
             <h2>{texts.childrenTitle}</h2>
-            <div className="gota-card-grid">
+            <div className="guta-card-grid">
               {doc.children.map((child) => (
                 <a
                   key={child.id}
@@ -761,10 +761,10 @@ export function App() {
                       ? buildFolderRoute(child.id)
                       : buildDocRoute(child.id)
                   }
-                  className="gota-child-card"
+                  className="guta-child-card"
                 >
-                  <div className="gota-child-card-title">
-                    <span className="gota-child-card-icon" aria-hidden="true">
+                  <div className="guta-child-card-title">
+                    <span className="guta-child-card-icon" aria-hidden="true">
                       <NodeTypeIcon
                         node={{
                           kind: child.kind,
@@ -777,7 +777,7 @@ export function App() {
                     </span>
                     <span>{child.title || child.id}</span>
                   </div>
-                  <div className="gota-child-card-meta">
+                  <div className="guta-child-card-meta">
                     {formatDate(child.updated_at, texts.locale)}
                   </div>
                 </a>
@@ -787,7 +787,7 @@ export function App() {
         )}
 
         {(doc.outlinks?.length || doc.backlinks?.length) ? (
-          <footer className="gota-links-panel-inline">
+          <footer className="guta-links-panel-inline">
             <LinksSection title={texts.outlinksTitle} links={doc.outlinks} />
             <LinksSection title={texts.backlinksTitle} links={doc.backlinks} />
           </footer>
@@ -797,22 +797,22 @@ export function App() {
   };
 
   return (
-    <div className={`gota-site-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
-      <aside className={`gota-site-sidebar${drawerOpen ? " is-open" : ""}`}>
-        <div className="gota-sidebar-header">
+    <div className={`guta-site-shell${sidebarCollapsed ? " is-sidebar-collapsed" : ""}`}>
+      <aside className={`guta-site-sidebar${drawerOpen ? " is-open" : ""}`}>
+        <div className="guta-sidebar-header">
           <a
             href={buildHomeRoute()}
-            className="gota-sidebar-brand"
+            className="guta-sidebar-brand"
             title={site.title}
             onClick={() => setDrawerOpen(false)}
           >
-            <span className="gota-sidebar-brand-icon" aria-hidden="true">
+            <span className="guta-sidebar-brand-icon" aria-hidden="true">
               <IconVault size={14} />
             </span>
-            <span className="gota-sidebar-brand-text">{site.title}</span>
+            <span className="guta-sidebar-brand-text">{site.title}</span>
           </a>
         </div>
-        <div className="gota-sidebar-scroll">
+        <div className="guta-sidebar-scroll">
           <NavTree
             tree={site.tree}
             tags={site.tags}
@@ -824,38 +824,38 @@ export function App() {
         </div>
       </aside>
       {drawerOpen && (
-        <div className="gota-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
+        <div className="guta-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
       )}
 
-      <div className="gota-site-workspace">
-        <header className="gota-site-header">
-          <div className="gota-header-left">
+      <div className="guta-site-workspace">
+        <header className="guta-site-header">
+          <div className="guta-header-left">
             <button
               type="button"
-              className={`gota-icon-btn${!sidebarCollapsed ? " is-active-subtle" : ""}`}
+              className={`guta-icon-btn${!sidebarCollapsed ? " is-active-subtle" : ""}`}
               onClick={handleToggleSidebar}
               title={texts.toggleSidebar}
               aria-label={texts.toggleSidebar}
             >
               <IconPanelLeft size={15} />
             </button>
-            <a href={buildHomeRoute()} className="gota-header-brand">
+            <a href={buildHomeRoute()} className="guta-header-brand">
               {site.title}
             </a>
           </div>
-          <div className="gota-header-right">
+          <div className="guta-header-right">
             <button
               type="button"
-              className="gota-search-trigger"
+              className="guta-search-trigger"
               onClick={() => setSearchOpen(true)}
             >
               <IconSearch size={13} />
-              <span className="gota-search-trigger-label">{texts.searchButton}</span>
+              <span className="guta-search-trigger-label">{texts.searchButton}</span>
               <kbd>⌘K</kbd>
             </button>
             <button
               type="button"
-              className="gota-icon-btn"
+              className="guta-icon-btn"
               onClick={handleToggleTheme}
               title={themeLabel}
               aria-label={themeLabel}
@@ -867,18 +867,18 @@ export function App() {
 
         {renderDocNavBar()}
 
-        <div className="gota-site-workspace-body">
+        <div className="guta-site-workspace-body">
           <main
             ref={mainRef}
-            className={`gota-site-main${isFullBleed ? " is-full-bleed" : ""}`}
+            className={`guta-site-main${isFullBleed ? " is-full-bleed" : ""}`}
           >
             {renderMain()}
           </main>
 
           {hasToc && (
-            <aside className="gota-site-toc" aria-label={texts.tocTitle}>
-              <div className="gota-toc-inner">
-                <div className="gota-nav-heading">{texts.tocTitle}</div>
+            <aside className="guta-site-toc" aria-label={texts.tocTitle}>
+              <div className="guta-toc-inner">
+                <div className="guta-nav-heading">{texts.tocTitle}</div>
                 <ul>
                   {tocItems.map((item) => (
                     <li key={item.id} style={{ paddingLeft: item.depth * 12 }}>
@@ -888,7 +888,7 @@ export function App() {
                             ? buildDocRoute(activeDocId, item.blockId)
                             : buildHomeRoute()
                         }
-                        className={`gota-toc-link${activeTocId === item.id ? " is-active" : ""}`}
+                        className={`guta-toc-link${activeTocId === item.id ? " is-active" : ""}`}
                       >
                         {item.number ? `${item.number} ` : ""}
                         {item.text}
@@ -902,44 +902,44 @@ export function App() {
 
           {infoOpen && doc && (
             <aside
-              className="gota-info-drawer"
+              className="guta-info-drawer"
               aria-label={isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}
             >
-              <div className="gota-info-drawer-head">
+              <div className="guta-info-drawer-head">
                 <span>{isFullBleed ? texts.docInfoTitle : texts.backlinksTitle}</span>
                 <button
                   type="button"
-                  className="gota-icon-btn"
+                  className="guta-icon-btn"
                   onClick={() => setInfoOpen(false)}
                   aria-label={texts.lightboxClose}
                 >
                   <IconClose size={14} />
                 </button>
               </div>
-              <div className="gota-info-drawer-body">
+              <div className="guta-info-drawer-body">
                 {isFullBleed && (
-                  <div className="gota-info-meta">
-                    <div className="gota-info-title">{doc.title || doc.id}</div>
+                  <div className="guta-info-meta">
+                    <div className="guta-info-title">{doc.title || doc.id}</div>
                     {doc.pdf?.filename && (
-                      <div className="gota-info-row">
+                      <div className="guta-info-row">
                         <span>{doc.pdf.filename}</span>
                         {doc.pdf.byte_size ? <span>{formatBytes(doc.pdf.byte_size)}</span> : null}
                       </div>
                     )}
                     {doc.updated_at && (
-                      <div className="gota-info-row">
+                      <div className="guta-info-row">
                         <span>
                           {texts.updatedAt} {formatDate(doc.updated_at, texts.locale)}
                         </span>
                       </div>
                     )}
                     {doc.tags && doc.tags.length > 0 && (
-                      <div className="gota-article-tags">
+                      <div className="guta-article-tags">
                         {doc.tags.map((tag) => (
                           <a
                             key={tag}
                             href={buildTagRoute(tag)}
-                            className="gota-tag-pill"
+                            className="guta-tag-pill"
                             onClick={() => setInfoOpen(false)}
                           >
                             #{tag}
@@ -950,7 +950,7 @@ export function App() {
                   </div>
                 )}
                 {doc.children && doc.children.length > 0 && (
-                  <div className="gota-links-group">
+                  <div className="guta-links-group">
                     <h3>{texts.childrenTitle}</h3>
                     <ul>
                       {doc.children.map((child) => (

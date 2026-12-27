@@ -1,6 +1,6 @@
 package desktop
 
-// Locale identifiers supported by Gota's native desktop shell.
+// Locale identifiers supported by Guta's native desktop shell.
 const (
 	LocaleZH = "zh-CN"
 	LocaleEN = "en-US"
@@ -484,10 +484,10 @@ var zhCNTexts = UITexts{
 	DocAiStructurize:   "全文结构化排版",
 	DocAiDraft:         "全文按指令重写",
 
-	WelcomeTitle:      "欢迎使用 Gota",
+	WelcomeTitle:      "欢迎使用 Guta",
 	WelcomeSubtitle:   "本地优先的知识库与富文本写作空间",
 	OpenFolderTitle:   "打开本地文件夹",
-	OpenFolderDesc:    "选择已有目录作为 Gota 仓库。",
+	OpenFolderDesc:    "选择已有目录作为 Guta 仓库。",
 	OpenBtn:           "打开...",
 	CreateVaultTitle:  "新建仓库",
 	CreateVaultDesc:   "选择一个空目录初始化新的知识库。",
@@ -767,8 +767,8 @@ var zhCNTexts = UITexts{
 	PublishStatsPDFJSNo:         "PDF.js：已跳过（无 PDF）",
 	PublishWarningsFmt:          "查看告警（%d 条）",
 	PublishForceTitle:           "目标目录非空",
-	PublishForceDescFmt:         "目录「%s」非空且不包含 Gota 站点清单（.gota-site-manifest.json）。",
-	PublishForcePreserveNote:    "确认继续后，Gota 仅覆写同名发布产物并写入清单，不会删除您原有的其他文件；您也可以取消并另选空目录。",
+	PublishForceDescFmt:         "目录「%s」非空且不包含 Guta 站点清单（.guta-site-manifest.json）。",
+	PublishForcePreserveNote:    "确认继续后，Guta 仅覆写同名发布产物并写入清单，不会删除您原有的其他文件；您也可以取消并另选空目录。",
 	PublishForceConfirmBtn:      "继续发布并保留既有文件",
 	PublishForceChooseOtherBtn:  "另选空目录",
 }
@@ -857,10 +857,10 @@ var enUSTexts = UITexts{
 	DocAiStructurize:   "Structurize Layout",
 	DocAiDraft:         "Rewrite by Instruction",
 
-	WelcomeTitle:      "Welcome to Gota",
+	WelcomeTitle:      "Welcome to Guta",
 	WelcomeSubtitle:   "Local-first knowledge base with rich-text editing",
 	OpenFolderTitle:   "Open folder as vault",
-	OpenFolderDesc:    "Choose an existing local folder as your Gota vault.",
+	OpenFolderDesc:    "Choose an existing local folder as your Guta vault.",
 	OpenBtn:           "Open...",
 	CreateVaultTitle:  "Create new vault",
 	CreateVaultDesc:   "Pick an empty folder to initialize a fresh vault.",
@@ -1140,8 +1140,8 @@ var enUSTexts = UITexts{
 	PublishStatsPDFJSNo:         "PDF.js: skipped (no PDF)",
 	PublishWarningsFmt:          "Warnings (%d)",
 	PublishForceTitle:           "Target Directory Is Not Empty",
-	PublishForceDescFmt:         "Directory \"%s\" is not empty and does not contain a Gota site manifest (.gota-site-manifest.json).",
-	PublishForcePreserveNote:    "If you continue, Gota will only overwrite matching published artifacts and update the manifest without deleting your existing files. You can also choose an empty folder instead.",
+	PublishForceDescFmt:         "Directory \"%s\" is not empty and does not contain a Guta site manifest (.guta-site-manifest.json).",
+	PublishForcePreserveNote:    "If you continue, Guta will only overwrite matching published artifacts and update the manifest without deleting your existing files. You can also choose an empty folder instead.",
 	PublishForceConfirmBtn:      "Continue and Keep Existing Files",
 	PublishForceChooseOtherBtn:  "Choose Another Folder",
 }

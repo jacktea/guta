@@ -24,8 +24,8 @@ export function DrawingView({ doc, texts }: DrawingViewProps) {
 
   if (!src) {
     return (
-      <div className="gota-site-full-empty">
-        <div className="gota-site-placeholder" role="status">
+      <div className="guta-site-full-empty">
+        <div className="guta-site-placeholder" role="status">
           {texts.drawingMissing}
         </div>
       </div>
@@ -70,9 +70,9 @@ export function DrawingView({ doc, texts }: DrawingViewProps) {
   };
 
   return (
-    <div className="gota-site-drawing">
+    <div className="guta-site-drawing">
       <div
-        className="gota-site-drawing-stage"
+        className="guta-site-drawing-stage"
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -83,36 +83,36 @@ export function DrawingView({ doc, texts }: DrawingViewProps) {
           src={src}
           alt={drawing?.title || doc.title}
           draggable={false}
-          className="gota-site-drawing-img"
+          className="guta-site-drawing-img"
           style={{
             transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
           }}
         />
       </div>
-      <div className="gota-drawing-zoom-pill" role="toolbar" aria-label={texts.zoomReset}>
+      <div className="guta-drawing-zoom-pill" role="toolbar" aria-label={texts.zoomReset}>
         <button
           type="button"
-          className="gota-icon-btn"
+          className="guta-icon-btn"
           onClick={() => setScale((prev) => clampScale(prev / 1.2))}
           title={texts.zoomOut}
           aria-label={texts.zoomOut}
         >
           <IconMinus size={14} />
         </button>
-        <span className="gota-site-drawing-zoom">{Math.round(scale * 100)}%</span>
+        <span className="guta-site-drawing-zoom">{Math.round(scale * 100)}%</span>
         <button
           type="button"
-          className="gota-icon-btn"
+          className="guta-icon-btn"
           onClick={() => setScale((prev) => clampScale(prev * 1.2))}
           title={texts.zoomIn}
           aria-label={texts.zoomIn}
         >
           <IconPlus size={14} />
         </button>
-        <span className="gota-pill-divider" aria-hidden="true" />
+        <span className="guta-pill-divider" aria-hidden="true" />
         <button
           type="button"
-          className="gota-icon-btn"
+          className="guta-icon-btn"
           onClick={reset}
           title={texts.zoomReset}
           aria-label={texts.zoomReset}

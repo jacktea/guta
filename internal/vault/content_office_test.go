@@ -10,7 +10,7 @@ import (
 
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func storeFileNodeForExtraction(t *testing.T, v *vault.Vault, filename, mediaType string, data []byte) *vault.Node {

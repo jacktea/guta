@@ -133,7 +133,7 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.authorized(r) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="gota-mcp"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="guta-mcp"`)
 		writePlainError(w, http.StatusUnauthorized, "unauthorized: valid Bearer token required")
 		return
 	}
@@ -273,7 +273,7 @@ func dispatchRPCRequest(ctx context.Context, registry *Registry, req rpcRequest)
 				"name":    ServerName,
 				"version": ServerVersion,
 			},
-			"instructions": "Gota local-first knowledge vault MCP tools. Patch writes default to propose mode for user review.",
+			"instructions": "Guta local-first knowledge vault MCP tools. Patch writes default to propose mode for user review.",
 		}), true
 
 	case "notifications/initialized", "notifications/cancelled", "logging/setLevel":

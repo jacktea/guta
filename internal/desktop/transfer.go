@@ -11,10 +11,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // DrawingPreview is the IPC-facing description of a cached drawing snapshot.
@@ -363,7 +363,7 @@ func (st *ShellState) defaultExportSavePath(ctx context.Context, nodeID string, 
 			isSubtree = true
 		}
 	}
-	base, _ := transfer.SanitizeFilename(title, "gota-export")
+	base, _ := transfer.SanitizeFilename(title, "guta-export")
 	filterName, ext = exportFormatFilter(t, format, isSubtree)
 	filename := base + "." + ext
 	return filepath.Join(st.defaultExportDir(), filename), filterName, ext

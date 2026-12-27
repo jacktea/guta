@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func copyReaderWithHash(ctx context.Context, dst io.Writer, src io.Reader) (string, int64, error) {
@@ -45,7 +45,7 @@ func copyReaderWithHash(ctx context.Context, dst io.Writer, src io.Reader) (stri
 // Failed copies never leave a partial target or temp file behind.
 func copyAssetToFileAtomic(ctx context.Context, src io.Reader, target string) (string, int64, error) {
 	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".gota-copy-*.tmp")
+	tmp, err := os.CreateTemp(dir, ".guta-copy-*.tmp")
 	if err != nil {
 		return "", 0, fmt.Errorf("app: create temp file: %w", err)
 	}

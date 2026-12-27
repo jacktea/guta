@@ -5,13 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/platform"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/platform"
 )
 
 func TestActiveVaultPersistenceHookTracksCreateOpenClose(t *testing.T) {
-	t.Setenv("GOTA_APP_SUPPORT_DIR", t.TempDir())
-	t.Setenv("GOTA_RUNTIME_DIR", "")
+	t.Setenv("GUTA_APP_SUPPORT_DIR", t.TempDir())
+	t.Setenv("GUTA_RUNTIME_DIR", "")
 	ctx := context.Background()
 	a := app.New()
 	a.SetActiveVaultPersistence(func(root string) error {

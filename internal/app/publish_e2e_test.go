@@ -17,9 +17,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/sitepublish"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/sitepublish"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 var e2eTinyPNG = []byte{

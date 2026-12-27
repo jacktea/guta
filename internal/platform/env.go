@@ -88,13 +88,13 @@ func DefaultTypstBinaryCandidates() []string {
 	}
 }
 
-// AppCacheDir returns the OS-standard cache directory for Gota.
+// AppCacheDir returns the OS-standard cache directory for Guta.
 func AppCacheDir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "gota"), nil
+	return filepath.Join(base, "guta"), nil
 }
 
 func dirExists(path string) bool {

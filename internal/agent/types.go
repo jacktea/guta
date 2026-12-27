@@ -1,4 +1,4 @@
-// Package agent implements Gota's built-in AI sidebar workflow: provider
+// Package agent implements Guta's built-in AI sidebar workflow: provider
 // settings (secrets via secretstore only), current-document context injection,
 // a streaming tool-calling loop over the shared MCP registry, and the default
 // propose/auto-apply write boundary.
@@ -8,8 +8,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/llm"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/llm"
 )
 
 const (

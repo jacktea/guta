@@ -1,4 +1,4 @@
-module github.com/jacktea/gota
+module github.com/jacktea/guta
 
 go 1.27.3
 

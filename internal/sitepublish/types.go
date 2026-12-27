@@ -3,12 +3,12 @@ package sitepublish
 import "time"
 
 const (
-	// ManifestFilename tracks every relative file path written by Gota inside
+	// ManifestFilename tracks every relative file path written by Guta inside
 	// a static site output directory for safe incremental cleanup.
-	ManifestFilename = ".gota-site-manifest.json"
+	ManifestFilename = ".guta-site-manifest.json"
 	// NoJekyllFilename disables Jekyll processing on GitHub Pages.
 	NoJekyllFilename = ".nojekyll"
-	// ManifestSchemaVersion is the current schema version of .gota-site-manifest.json.
+	// ManifestSchemaVersion is the current schema version of .guta-site-manifest.json.
 	ManifestSchemaVersion = 1
 	// SiteDataSchemaVersion is the current schema version of data/site.json.
 	SiteDataSchemaVersion = 1
@@ -268,7 +268,7 @@ type PublishReport struct {
 	Warnings       []PublishWarning `json:"warnings,omitempty"`
 }
 
-// Manifest is stored at .gota-site-manifest.json to record Gota-managed output files.
+// Manifest is stored at .guta-site-manifest.json to record Guta-managed output files.
 type Manifest struct {
 	SchemaVersion int       `json:"schema_version"`
 	GeneratedAt   time.Time `json:"generated_at"`

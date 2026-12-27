@@ -12,8 +12,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 const fileCardSummaryMaxRunes = 1200

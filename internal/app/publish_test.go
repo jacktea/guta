@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/sitepublish"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
-	"github.com/jacktea/gota/internal/websync/webtest"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/sitepublish"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
+	"github.com/jacktea/guta/internal/websync/webtest"
 )
 
 func TestAppPublishConfig_NoActiveVaultAndRoundTrip(t *testing.T) {
@@ -97,7 +97,7 @@ func TestAppPublishStaticSite_FullBundleAndThemeResolver(t *testing.T) {
 
 	outDir := filepath.Join(t.TempDir(), "site-out")
 	cfg := sitepublish.DefaultPublishConfig()
-	cfg.Title = "Gota Demo"
+	cfg.Title = "Guta Demo"
 	cfg.LightThemeID = "custom-light"
 	cfg.DarkThemeID = "nord-dark"
 	cfg.ThemeMode = "system"
@@ -120,7 +120,7 @@ func TestAppPublishStaticSite_FullBundleAndThemeResolver(t *testing.T) {
 	}
 
 	// Verify embedded SPA runtime + data output; no pdfjs/ since vault has no PDF.
-	for _, rel := range []string{"index.html", ".nojekyll", ".gota-site-manifest.json", "data/site.json", "data/search.json"} {
+	for _, rel := range []string{"index.html", ".nojekyll", ".guta-site-manifest.json", "data/site.json", "data/search.json"} {
 		if _, err := os.Stat(filepath.Join(outDir, rel)); err != nil {
 			t.Errorf("missing expected output %q: %v", rel, err)
 		}

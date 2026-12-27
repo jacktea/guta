@@ -9,8 +9,8 @@ import (
 )
 
 // mixedTokenizerName is the FTS5 tokenizer registered on every local SQLite
-// connection opened by Gota.
-const mixedTokenizerName = "gota_mixed"
+// connection opened by Guta.
+const mixedTokenizerName = "guta_mixed"
 
 // mixedTokenizer implements a deterministic Chinese/English mixed tokenizer:
 //   - contiguous Han runs emit per-character tokens and overlapping bigrams

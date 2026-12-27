@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/agent"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/llm"
-	"github.com/jacktea/gota/internal/mcp"
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/agent"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/llm"
+	"github.com/jacktea/guta/internal/mcp"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 type fakeUI struct {
@@ -107,7 +107,7 @@ func newAgentFixture(t *testing.T, ctxProvider agent.ContextProvider) *agentFixt
 	if err != nil {
 		t.Fatalf("CreateDocument doc: %v", err)
 	}
-	other, err := a.CreateDocument(ctx, nil, "Beta Doc", agentTestDoc("b1", "Gota knowledge"))
+	other, err := a.CreateDocument(ctx, nil, "Beta Doc", agentTestDoc("b1", "Guta knowledge"))
 	if err != nil {
 		t.Fatalf("CreateDocument other: %v", err)
 	}
@@ -690,7 +690,7 @@ func TestServiceAnthropicMultiRoundToolUseToolResultRoundTrip(t *testing.T) {
 			})
 			sseAnthropic(w, flusher, "content_block_delta", map[string]any{
 				"type": "content_block_delta", "index": 1,
-				"delta": map[string]any{"type": "input_json_delta", "partial_json": `"Gota"}`},
+				"delta": map[string]any{"type": "input_json_delta", "partial_json": `"Guta"}`},
 			})
 			sseAnthropic(w, flusher, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 1})
 			sseAnthropic(w, flusher, "message_delta", map[string]any{
@@ -713,7 +713,7 @@ func TestServiceAnthropicMultiRoundToolUseToolResultRoundTrip(t *testing.T) {
 		})
 		sseAnthropic(w, flusher, "content_block_delta", map[string]any{
 			"type": "content_block_delta", "index": 0,
-			"delta": map[string]any{"type": "text_delta", "text": "Found the Gota note."},
+			"delta": map[string]any{"type": "text_delta", "text": "Found the Guta note."},
 		})
 		sseAnthropic(w, flusher, "content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
 		sseAnthropic(w, flusher, "message_delta", map[string]any{
@@ -734,7 +734,7 @@ func TestServiceAnthropicMultiRoundToolUseToolResultRoundTrip(t *testing.T) {
 		t.Fatalf("UpsertProvider: %v", err)
 	}
 	res, err := f.service.Send(f.ctx, agent.SendRequest{
-		Text:           "Find notes about Gota",
+		Text:           "Find notes about Guta",
 		AttachDocument: boolPtr(false),
 	})
 	if err != nil {
@@ -743,14 +743,14 @@ func TestServiceAnthropicMultiRoundToolUseToolResultRoundTrip(t *testing.T) {
 	if res.Assistant.Status != agent.MessageStatusComplete {
 		t.Fatalf("assistant status = %q error=%q", res.Assistant.Status, res.Assistant.Error)
 	}
-	if res.Assistant.Content != "Searching vault. Found the Gota note." {
+	if res.Assistant.Content != "Searching vault. Found the Guta note." {
 		t.Fatalf("assistant content = %q", res.Assistant.Content)
 	}
 	if len(res.Assistant.ToolCalls) != 1 || res.Assistant.ToolCalls[0].Name != mcp.ToolVaultSearch ||
 		res.Assistant.ToolCalls[0].Status != agent.ToolStatusSucceeded {
 		t.Fatalf("tool cards = %+v", res.Assistant.ToolCalls)
 	}
-	if !strings.Contains(res.Assistant.ToolCalls[0].ResultSummary, "Gota") {
+	if !strings.Contains(res.Assistant.ToolCalls[0].ResultSummary, "Guta") {
 		t.Fatalf("tool result summary = %q", res.Assistant.ToolCalls[0].ResultSummary)
 	}
 
@@ -777,7 +777,7 @@ func TestServiceAnthropicMultiRoundToolUseToolResultRoundTrip(t *testing.T) {
 		if bm["type"] == "tool_use" && bm["id"] == "toolu_search_1" && bm["name"] == "vault_search" {
 			foundToolUse = true
 			input, _ := bm["input"].(map[string]any)
-			if input["query"] != "Gota" {
+			if input["query"] != "Guta" {
 				t.Fatalf("tool_use input = %v", bm["input"])
 			}
 		}
@@ -798,7 +798,7 @@ func TestServiceAnthropicMultiRoundToolUseToolResultRoundTrip(t *testing.T) {
 		t.Fatalf("tool_result block = %v", tr)
 	}
 	content, _ := tr["content"].(string)
-	if !strings.Contains(content, f.otherDoc.ID) && !strings.Contains(content, "Gota knowledge") {
+	if !strings.Contains(content, f.otherDoc.ID) && !strings.Contains(content, "Guta knowledge") {
 		t.Fatalf("tool_result content missing search results: %s", content)
 	}
 }

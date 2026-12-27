@@ -1,4 +1,4 @@
-# Gota 本地优先个人知识库 — 架构与协议设计
+# Guta 本地优先个人知识库 — 架构与协议设计
 
 > 本文档已于 2026-12-21 完成架构评审并定稿核心设计决策。
 >
@@ -80,10 +80,10 @@
   - 磁盘路径为 `objects/<sha256前2位>/<sha256>.<ext>`，而 KDoc `image.attrs.assetId` 与 `attachment.attrs.assetId` **仅存储纯 `<sha256>`（不含 `.` 扩展名）**，以符合 KDoc `id` 正则（`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`）；实际扩展名由本地 `.vault/index.db` 的 `objects` 表映射解析。
   - WebView 中强制传入 `imageSourceMode="asset-only"` 与 `allowedImageSchemes: ["mygo"]`，通过 **`mygo.Protocol` 自定义协议（`mygo://asset/<sha256>`）** 由 Go 流式响应本地资产（零 TCP 端口暴露，回环 HTTP 仅作测试兜底）；禁止粘贴图片时静默降级为 Base64。
 - **`drawingBlock` 跨库兼容策略**：
-  - Gota 作为本地知识库不连接 DocFabric 画板后端，编辑器 `insertKinds` 屏蔽新建 `drawingBlock` 入口。
+  - Guta 作为本地知识库不连接 DocFabric 画板后端，编辑器 `insertKinds` 屏蔽新建 `drawingBlock` 入口。
   - 导入 `.dfpkg` 遇到 `drawingBlock` 时，提取随包导出的 SVG/PNG 快照作为只读静态预览（无快照时展示占位摘要），并**完整保留原始 `drawingBlock` AST 节点不被改写**，保障跨库导出往返零数据丢失。
 - **纯 Go SQLite 与中文 FTS5 检索**：
-  - 采用 **`github.com/ncruces/go-sqlite3`**（WASM-to-Go，纯 Go `CGO_ENABLED=0`，开启 WAL 模式以支持 `gota mcp` 无头模式并发读）。
+  - 采用 **`github.com/ncruces/go-sqlite3`**（WASM-to-Go，纯 Go `CGO_ENABLED=0`，开启 WAL 模式以支持 `guta mcp` 无头模式并发读）。
   - 在 Go 侧通过 `RegisterFTS5Tokenizer` 注册**自定义中英混合 FTS5 Tokenizer**（中文采用词典/二元切片，英文按词与前缀），配合 `pkg/kdoc.ExtractIndex` 建块级 FTS5 索引，使 `vault_search` 稳定返回高精度命中文档、高亮片段与 `block_id` / `top_level_block_id`。
 
 ### 2.2 单节点信封（Node Envelope v3）格式
@@ -160,7 +160,7 @@
 
 - **MCP 双模协同**：所有业务能力在 Go 层统一实现，同时支持两种接入方式：
   - **Streamable HTTP（GUI 主进程常驻）**：监听 `127.0.0.1:<port>/mcp` + 持久化随机 Bearer Token，并将当前端口与 Token 写入本机运行态描述文件（供外部工具发现）；
-  - **`gota mcp` CLI 子命令（stdio 传输）**：启动时先探测运行态文件——若 Gota GUI 存活则自动作为轻量代理透传至 GUI 的 HTTP MCP 端点（完整支持 `ui_open_*` 与 Mermaid 导出）；若 GUI 未启动则以纯 Go 无头模式直连当前 Vault（借助 SQLite WAL 并发安全读写，仅 `ui_open_*` 返回需启动 GUI 的提示）。
+  - **`guta mcp` CLI 子命令（stdio 传输）**：启动时先探测运行态文件——若 Guta GUI 存活则自动作为轻量代理透传至 GUI 的 HTTP MCP 端点（完整支持 `ui_open_*` 与 Mermaid 导出）；若 GUI 未启动则以纯 Go 无头模式直连当前 Vault（借助 SQLite WAL 并发安全读写，仅 `ui_open_*` 返回需启动 GUI 的提示）。
 - **内置 AI 对话侧栏**：
   - Go 内置统一 LLM Client，支持 **OpenAI-Compatible（含自定义 Base URL / 本地 Ollama）与 Anthropic Messages API（BYOK）**；
   - API Key 与 WebDAV 密码通过跨平台 `SecretStore` 抽象存储于系统凭据库（macOS 首期对接 Keychain）；

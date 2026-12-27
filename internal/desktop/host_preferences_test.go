@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/desktop"
+	"github.com/jacktea/guta/internal/desktop"
 )
 
 type prefsFakeRuntime struct {

@@ -9,15 +9,15 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/agent"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/llm"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/sitepublish"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/agent"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/llm"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/sitepublish"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 // HostShortcutSpec maps a canonical shortcut ID (matching KdocEditor.ignoredShortcuts)
@@ -46,7 +46,7 @@ func HostShortcutIDs() []string {
 	return ids
 }
 
-// ShellState holds the reactive UI state for the Gota desktop shell.
+// ShellState holds the reactive UI state for the Guta desktop shell.
 type ShellState struct {
 	mu      sync.Mutex
 	postFn  func(func())
@@ -185,7 +185,7 @@ type ShellState struct {
 	DropTargetID      *ui.Signal[string]
 	DropZone          *ui.Signal[string]
 
-	// Optional native file/folder pickers (wired in cmd/gota/main.go).
+	// Optional native file/folder pickers (wired in cmd/guta/main.go).
 	FolderPicker         func(title, defaultPath string) (string, error)
 	FilePicker           func(title, defaultPath string, extensions []string) (string, error)
 	SavePicker           func(title, defaultPath string) (string, error)

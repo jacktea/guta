@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // AssetStream describes a readable local asset resolved by SHA-256 hash.

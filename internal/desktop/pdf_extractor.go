@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // DefaultPDFExtractionTimeout bounds one hidden-WebView PDF extraction call.
@@ -44,8 +44,8 @@ func NewOffscreenPDFTextExtractor() *OffscreenPDFTextExtractor {
 		sem: make(chan struct{}, 1),
 		offscreen: offscreenWebView{
 			route:       "/?mode=pdf-extract",
-			readyGlobal: "__gotaExtractPdfPages",
-			title:       "Gota Offscreen PDF Text Extractor",
+			readyGlobal: "__gutaExtractPdfPages",
+			title:       "Guta Offscreen PDF Text Extractor",
 		},
 		timeout: DefaultPDFExtractionTimeout,
 	}
@@ -118,10 +118,10 @@ func (e *OffscreenPDFTextExtractor) ExtractPDFPages(ctx context.Context, req vau
 		return vault.PDFPageExtraction{}, err
 	}
 	script := fmt.Sprintf(`
-if (typeof window.__gotaExtractPdfPages !== "function") {
+if (typeof window.__gutaExtractPdfPages !== "function") {
   throw new Error("PDF offscreen worker not initialized");
 }
-return await window.__gotaExtractPdfPages(%s);
+return await window.__gutaExtractPdfPages(%s);
 `, string(urlJSON))
 	if e.eval != nil {
 		raw, err := e.eval(runCtx, script)

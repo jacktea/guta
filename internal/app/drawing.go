@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // CreateDrawingDocument creates a standalone Drawing node with an empty valid

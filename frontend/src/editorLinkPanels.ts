@@ -23,7 +23,7 @@ export function renderLinkPickerDialog(
   return createElement(
     "div",
     {
-      className: "gota-link-picker",
+      className: "guta-link-picker",
       "data-testid": "document-link-picker",
       role: "dialog",
       "aria-label": "Insert document link",
@@ -37,7 +37,7 @@ export function renderLinkPickerDialog(
     createElement("input", {
       ref: inputRef,
       type: "text",
-      className: "gota-link-picker-input",
+      className: "guta-link-picker-input",
       "data-testid": "document-link-picker-input",
       placeholder: "搜索文档或块…",
       value: state.query,
@@ -72,14 +72,14 @@ export function renderLinkPickerDialog(
       },
     }),
     state.loading
-      ? createElement("div", { className: "gota-link-picker-status" }, "搜索中…")
+      ? createElement("div", { className: "guta-link-picker-status" }, "搜索中…")
       : null,
     state.error
-      ? createElement("div", { className: "gota-link-picker-error" }, state.error)
+      ? createElement("div", { className: "guta-link-picker-error" }, state.error)
       : null,
     createElement(
       "div",
-      { className: "gota-link-picker-results" },
+      { className: "guta-link-picker-results" },
       ...state.results.map((result, index) =>
         createElement(
           "button",
@@ -88,8 +88,8 @@ export function renderLinkPickerDialog(
             key: `${result.match_type ?? "hit"}:${result.doc_id}:${result.block_id ?? ""}`,
             className:
               index === state.selectedIndex
-                ? "gota-link-picker-option is-selected"
-                : "gota-link-picker-option",
+                ? "guta-link-picker-option is-selected"
+                : "guta-link-picker-option",
             "data-testid": "document-link-option",
             "data-doc-id": result.doc_id,
             ...(result.block_id ? { "data-block-id": result.block_id } : {}),
@@ -97,9 +97,9 @@ export function renderLinkPickerDialog(
               ev.preventDefault?.(),
             onClick: () => onSelect(result),
           },
-          createElement("span", { className: "gota-link-picker-title" }, result.title || result.doc_id),
+          createElement("span", { className: "guta-link-picker-title" }, result.title || result.doc_id),
           result.plain_snippet && result.plain_snippet !== result.title
-            ? createElement("span", { className: "gota-link-picker-snippet" }, result.plain_snippet)
+            ? createElement("span", { className: "guta-link-picker-snippet" }, result.plain_snippet)
             : null,
         ),
       ),
@@ -123,47 +123,47 @@ export function renderDocumentLinksPanel(
       "button",
       {
         type: "button",
-        className: "gota-links-entry",
+        className: "guta-links-entry",
         "data-testid": "document-link-entry",
         "data-doc-id": entry.doc_id,
         ...(entry.block_id ? { "data-block-id": entry.block_id } : {}),
         key: `${entry.doc_id}:${entry.block_id ?? ""}:${entry.occurrence_id ?? ""}`,
         onClick: () => onEntryClick(entry),
       },
-      createElement("span", { className: "gota-links-entry-title" }, entry.title || entry.doc_id),
+      createElement("span", { className: "guta-links-entry-title" }, entry.title || entry.doc_id),
       entry.snippet
-        ? createElement("span", { className: "gota-links-entry-snippet" }, entry.snippet)
+        ? createElement("span", { className: "guta-links-entry-snippet" }, entry.snippet)
         : null,
     );
   return createElement(
     "aside",
     {
-      className: "gota-links-panel",
+      className: "guta-links-panel",
       "data-testid": "document-links-panel",
     },
     createElement(
       "div",
-      { className: "gota-links-panel-title" },
+      { className: "guta-links-panel-title" },
       `双链 · ${linksData.title || fallbackTitle || "文档"}`,
     ),
     linksError
-      ? createElement("div", { className: "gota-links-error" }, linksError)
+      ? createElement("div", { className: "guta-links-error" }, linksError)
       : null,
     createElement(
       "section",
-      { className: "gota-links-section", "data-testid": "outlinks-section" },
+      { className: "guta-links-section", "data-testid": "outlinks-section" },
       createElement("h4", null, `出链 (${linksData.outlinks.length})`),
       ...(linksData.outlinks.length > 0
         ? linksData.outlinks.map(renderLinkEntry)
-        : [createElement("div", { className: "gota-links-empty" }, "没有出链")]),
+        : [createElement("div", { className: "guta-links-empty" }, "没有出链")]),
     ),
     createElement(
       "section",
-      { className: "gota-links-section", "data-testid": "backlinks-section" },
+      { className: "guta-links-section", "data-testid": "backlinks-section" },
       createElement("h4", null, `反向链接 (${linksData.backlinks.length})`),
       ...(linksData.backlinks.length > 0
         ? linksData.backlinks.map(renderLinkEntry)
-        : [createElement("div", { className: "gota-links-empty" }, "没有反向链接")]),
+        : [createElement("div", { className: "guta-links-empty" }, "没有反向链接")]),
     ),
   );
 }

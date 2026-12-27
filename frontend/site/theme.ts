@@ -12,7 +12,7 @@ import type { ThemePair } from "./types.ts";
 
 export type SiteThemeMode = "system" | "light" | "dark";
 
-const STORAGE_KEY = "gota-site-theme-mode";
+const STORAGE_KEY = "guta-site-theme-mode";
 
 export function normalizeThemeMode(raw: string | undefined | null): SiteThemeMode {
   const value = String(raw ?? "system").trim().toLowerCase();

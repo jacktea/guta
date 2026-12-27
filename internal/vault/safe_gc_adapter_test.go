@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func findObjectPath(t *testing.T, v *vault.Vault, sha string) string {
@@ -205,7 +205,7 @@ func TestUnknownDocTypeIndexesMetadataAndProtectsPayloadAndSidecars(t *testing.T
 	clock := &testClock{now: time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)}
 	v := newTestVault(t, vault.WithClock(clock.Now))
 
-	payloadRec, err := v.StoreBlobObject(ctx, "scene.custom", "application/x-gota-unknown", []byte(`{"opaque":true}`))
+	payloadRec, err := v.StoreBlobObject(ctx, "scene.custom", "application/x-guta-unknown", []byte(`{"opaque":true}`))
 	if err != nil {
 		t.Fatalf("StoreBlobObject(payload): %v", err)
 	}
@@ -226,7 +226,7 @@ func TestUnknownDocTypeIndexesMetadataAndProtectsPayloadAndSidecars(t *testing.T
 		Payload: &vault.ObjectRef{
 			ObjectID: payloadRec.SHA256,
 			Filename: "scene.custom",
-			MimeType: "application/x-gota-unknown",
+			MimeType: "application/x-guta-unknown",
 			ByteSize: payloadRec.ByteSize,
 		},
 		Sidecars: map[string]vault.ObjectRef{

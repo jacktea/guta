@@ -162,7 +162,7 @@ test("iframe adapter builds host=parent URLs and validates message envelopes", (
     null,
   );
   assert.equal(
-    parseIframeEnvelope({ channel: "gota-plugin", type: "bogus" }),
+    parseIframeEnvelope({ channel: "guta-plugin", type: "bogus" }),
     null,
   );
   assert.equal(parseIframeEnvelope("nope"), null);
@@ -241,21 +241,21 @@ test("App routes kdoc and non-kdoc nodes to matching plugins", async () => {
       "[data-plugin-id='markdown']",
     ) as unknown as HTMLElement | null;
     assert.ok(placeholder, `expected markdown plugin, html=${container.innerHTML}`);
-    assert.equal(container.querySelector(".gota-markdown-toolbar"), null);
-    assert.ok(container.querySelector(".gota-markdown-plugin .cm-editor"));
+    assert.equal(container.querySelector(".guta-markdown-toolbar"), null);
+    assert.ok(container.querySelector(".guta-markdown-plugin .cm-editor"));
     assert.ok(container.querySelector("[data-testid='markdown-preview-pane']"));
     assert.equal(container.querySelector(".ProseMirror"), null);
 
     await act(async () => {
       (
         win as unknown as {
-          __gotaHost: { applyHostDocument: (p: unknown) => boolean };
+          __gutaHost: { applyHostDocument: (p: unknown) => boolean };
         }
-      ).__gotaHost.applyHostDocument(kdocPayload);
+      ).__gutaHost.applyHostDocument(kdocPayload);
     });
     await wait(140);
     assert.equal(
-      (container.querySelector(".gota-editor-host") as unknown as HTMLElement).dataset
+      (container.querySelector(".guta-editor-host") as unknown as HTMLElement).dataset
         .docType,
       "kdoc",
     );
@@ -332,7 +332,7 @@ test("Lazy Asset Fetch progress view supports cancel and ready fallback", async 
     assert.ok((container.textContent ?? "").includes("Lazy Asset Fetch"));
     assert.ok((container.textContent ?? "").includes("big.pdf"));
     assert.equal(
-      container.querySelector(".gota-plugin-placeholder"),
+      container.querySelector(".guta-plugin-placeholder"),
       null,
       "file plugin must not mount before asset is ready",
     );
@@ -390,8 +390,8 @@ test("Lazy Asset Fetch progress view supports cancel and ready fallback", async 
       container2.querySelector("[data-plugin-id='pdf']"),
       `expected pdf plugin after ready, html=${container2.innerHTML}`,
     );
-    const pdfHostEl = container2.querySelector(".gota-editor-host") as unknown as HTMLElement;
-    const pdfContainerEl = container2.querySelector(".gota-plugin-container") as unknown as HTMLElement;
+    const pdfHostEl = container2.querySelector(".guta-editor-host") as unknown as HTMLElement;
+    const pdfContainerEl = container2.querySelector(".guta-plugin-container") as unknown as HTMLElement;
     assert.equal(pdfHostEl.dataset.pluginId, "pdf");
     assert.equal(pdfContainerEl.dataset.pluginId, "pdf");
     assert.equal(pdfContainerEl.style.minHeight, "");
@@ -451,7 +451,7 @@ test("global file drop is routed by the host to Go import bridge", async () => {
       root.render(React.createElement(App));
     });
     await wait(120);
-    const hostEl = container.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    const hostEl = container.querySelector(".guta-editor-host") as unknown as HTMLElement;
     assert.ok(hostEl);
     const file = new win.File(["# Dropped"], "drop.md", {
       type: "text/markdown",
@@ -551,7 +551,7 @@ test("App wires host preferences into plugin host context and live updates", asy
 
     await act(async () => {
       win.dispatchEvent(
-        new win.CustomEvent("gota:host-preferences", {
+        new win.CustomEvent("guta:host-preferences", {
           detail: { locale: "zh-CN", theme_mode: "light" },
         }) as never,
       );

@@ -5,10 +5,10 @@ import (
 	"errors"
 
 	"github.com/jacktea/DocFabric/pkg/kdoc"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 // --- result helpers ---

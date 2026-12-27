@@ -17,9 +17,9 @@ import (
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
 	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/mcp"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/mcp"
 )
 
 func mcpTestPNG(t *testing.T, c color.RGBA) []byte {

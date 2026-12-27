@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/vault"
-	kdocadapter "github.com/jacktea/gota/internal/vault/adapters/kdoc"
+	"github.com/jacktea/guta/internal/vault"
+	kdocadapter "github.com/jacktea/guta/internal/vault/adapters/kdoc"
 )
 
 func TestCanonicalizeAndValidate(t *testing.T) {

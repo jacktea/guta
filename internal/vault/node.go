@@ -415,7 +415,7 @@ func (v *Vault) StoreKDocPayload(ctx context.Context, body map[string]any) (*Obj
 	}
 	adapter, ok := v.DocTypeAdapter(DocTypeKDoc)
 	if !ok || adapter.CanonicalizeAndValidate == nil {
-		return nil, fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/gota/internal/vault/adapters/kdoc)", ErrInvalidDocument)
+		return nil, fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/guta/internal/vault/adapters/kdoc)", ErrInvalidDocument)
 	}
 	canonical, err := canonicalizeAndValidateWithAdapter(adapter, body)
 	if err != nil {
@@ -586,7 +586,7 @@ func ValidateKDoc(doc map[string]any) error {
 	}
 	adapter, ok := RegisteredDocTypeAdapter(DocTypeKDoc)
 	if !ok || adapter.CanonicalizeAndValidate == nil {
-		return fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/gota/internal/vault/adapters/kdoc)", ErrInvalidDocument)
+		return fmt.Errorf("%w: kdoc adapter not registered (import github.com/jacktea/guta/internal/vault/adapters/kdoc)", ErrInvalidDocument)
 	}
 	_, err = canonicalizeAndValidateWithAdapter(adapter, normalized)
 	return err

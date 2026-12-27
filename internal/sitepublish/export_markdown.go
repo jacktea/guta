@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	mdtransfer "github.com/jacktea/DocFabric/pkg/transfer/markdown"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 var mygoAssetURIPattern = regexp.MustCompile(`(?i)mygo://asset/([0-9a-f]{64})`)

@@ -387,7 +387,7 @@ export function App() {
       "data-doc-type",
       payload?.doc_type ?? plugin.id,
     );
-    // Commit data-plugin-id on .gota-editor-host before instance.load() so
+    // Commit data-plugin-id on .guta-editor-host before instance.load() so
     // viewport-constrained plugins (e.g. pdf-viewer) measure a bounded height.
     forceRender();
     const latest = activePayloadRef.current;
@@ -720,7 +720,7 @@ export function App() {
     if (isWorkerMode) return;
     const api = hostApiRef.current;
     if (api) {
-      (window as unknown as { __gotaHost?: EditorHostController }).__gotaHost = api;
+      (window as unknown as { __gutaHost?: EditorHostController }).__gutaHost = api;
     }
     let cancelled = false;
     const loadInitialState = async () => {
@@ -777,7 +777,7 @@ export function App() {
       if (!detail || typeof detail !== "object") return;
       applyHostPreferences(detail);
     };
-    window.addEventListener("gota:host-preferences", onHostPreferences);
+    window.addEventListener("guta:host-preferences", onHostPreferences);
 
     let schemeMedia: MediaQueryList | null = null;
     const onSchemeChange = () => {
@@ -806,11 +806,11 @@ export function App() {
     return () => {
       cancelled = true;
       mountGenRef.current += 1;
-      window.removeEventListener("gota:host-preferences", onHostPreferences);
+      window.removeEventListener("guta:host-preferences", onHostPreferences);
       schemeMedia?.removeEventListener?.("change", onSchemeChange);
       window.removeEventListener("blur", onWindowBlur);
-      if ((window as unknown as { __gotaHost?: unknown }).__gotaHost === api) {
-        delete (window as unknown as { __gotaHost?: unknown }).__gotaHost;
+      if ((window as unknown as { __gutaHost?: unknown }).__gutaHost === api) {
+        delete (window as unknown as { __gutaHost?: unknown }).__gutaHost;
       }
       unmountActivePlugin();
     };
@@ -905,7 +905,7 @@ export function App() {
   return createElement(
     "div",
     {
-      className: "gota-editor-host",
+      className: "guta-editor-host",
       ref: hostRef,
       "data-doc-id": payload?.doc_id ?? "",
       "data-view-mode": payload?.view_mode ?? "view",
@@ -925,7 +925,7 @@ export function App() {
         })
       : null,
     createElement("div", {
-      className: "gota-plugin-container",
+      className: "guta-plugin-container",
       ref: pluginContainerRef,
       style: {
         display: showLazy ? "none" : "block",

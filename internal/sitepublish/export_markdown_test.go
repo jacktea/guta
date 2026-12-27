@@ -3,7 +3,7 @@ package sitepublish
 import (
 	"testing"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func TestAlignMarkdownSectionAnchorsSkipsMismatchedWithoutFallback(t *testing.T) {

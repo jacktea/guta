@@ -39,7 +39,7 @@ async function mountPlaceholder(
 ) {
   const doc = container.ownerDocument;
   const root = doc.createElement("div");
-  root.className = "gota-plugin-placeholder";
+  root.className = "guta-plugin-placeholder";
   root.setAttribute("data-plugin-id", config.id);
   container.appendChild(root);
 
@@ -55,16 +55,16 @@ async function mountPlaceholder(
     root.innerHTML = "";
     root.setAttribute("data-doc-type", payload?.doc_type ?? config.id);
     const title = doc.createElement("h2");
-    title.className = "gota-plugin-placeholder-title";
+    title.className = "guta-plugin-placeholder-title";
     title.textContent = payload?.title || config.label;
     root.appendChild(title);
     const badge = doc.createElement("p");
-    badge.className = "gota-plugin-placeholder-badge";
+    badge.className = "guta-plugin-placeholder-badge";
     badge.textContent = `${config.label} · ${config.description}`;
     root.appendChild(badge);
     if (payload) {
       const meta = doc.createElement("dl");
-      meta.className = "gota-plugin-placeholder-meta";
+      meta.className = "guta-plugin-placeholder-meta";
       const sidecarKeys = payload.sidecars ? Object.keys(payload.sidecars).sort() : [];
       const rows: Array<[string, string]> = [
         ["Document Type", payload.doc_type ?? config.id],
@@ -90,7 +90,7 @@ async function mountPlaceholder(
       root.appendChild(meta);
       if (payload.object_url) {
         const link = doc.createElement("a");
-        link.className = "gota-plugin-placeholder-asset-link";
+        link.className = "guta-plugin-placeholder-asset-link";
         link.href = payload.object_url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";

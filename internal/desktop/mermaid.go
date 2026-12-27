@@ -34,8 +34,8 @@ func NewOffscreenMermaidRenderer() *OffscreenMermaidRenderer {
 	return &OffscreenMermaidRenderer{
 		offscreen: offscreenWebView{
 			route:       "/?mode=mermaid",
-			readyGlobal: "__gotaRenderMermaidPng",
-			title:       "Gota Offscreen Mermaid Renderer",
+			readyGlobal: "__gutaRenderMermaidPng",
+			title:       "Guta Offscreen Mermaid Renderer",
 		},
 	}
 }
@@ -70,10 +70,10 @@ func (r *OffscreenMermaidRenderer) RenderPNG(ctx context.Context, code string) (
 	}
 
 	evalJS := fmt.Sprintf(`
-if (typeof window.__gotaRenderMermaidPng !== "function") {
+if (typeof window.__gutaRenderMermaidPng !== "function") {
   throw new Error("mermaid offscreen worker not initialized");
 }
-return await window.__gotaRenderMermaidPng(%s);
+return await window.__gutaRenderMermaidPng(%s);
 `, string(quotedCode))
 
 	raw, err := page.EvalContext(ctx, evalJS)

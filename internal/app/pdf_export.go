@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // ErrInvalidAnnotatedPDF indicates an explicit "export annotated PDF" payload
@@ -44,7 +44,7 @@ func (a *App) ExportAnnotatedPDF(ctx context.Context, nodeID, outPath string, da
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("app: prepare annotated PDF output dir: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, ".gota-annotated-*.pdf")
+	tmp, err := os.CreateTemp(dir, ".guta-annotated-*.pdf")
 	if err != nil {
 		return nil, fmt.Errorf("app: create annotated PDF temp file: %w", err)
 	}

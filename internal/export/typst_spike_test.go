@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jacktea/gota/internal/export"
+	"github.com/jacktea/guta/internal/export"
 )
 
 func TestProbeTypstMissingReturnsClearGuidance(t *testing.T) {

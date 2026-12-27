@@ -13,11 +13,11 @@ import {
   type KdocEditorHandle,
 } from "@docfabric/kdoc-editor-bundle";
 import {
-  GOTA_ALLOWED_IMAGE_SCHEMES,
-  GOTA_HOST_SHORTCUTS,
-  GOTA_IMAGE_SOURCE_MODE,
-  GOTA_INSERT_KINDS,
-  createGotaResourceAdapter,
+  GUTA_ALLOWED_IMAGE_SCHEMES,
+  GUTA_HOST_SHORTCUTS,
+  GUTA_IMAGE_SOURCE_MODE,
+  GUTA_INSERT_KINDS,
+  createGutaResourceAdapter,
 } from "../editorConfig.ts";
 import {
   EMPTY_EDITOR_KDOC,
@@ -69,7 +69,7 @@ import type {
 
 declare global {
   interface Window {
-    __gotaAiAuthoring?: AiAuthoringHostApi;
+    __gutaAiAuthoring?: AiAuthoringHostApi;
   }
 }
 
@@ -148,10 +148,10 @@ function KdocPluginView({
   );
 
   useEffect(() => {
-    window.__gotaAiAuthoring = aiAuthoringBridge.api;
+    window.__gutaAiAuthoring = aiAuthoringBridge.api;
     return () => {
-      if (window.__gotaAiAuthoring === aiAuthoringBridge.api) {
-        delete window.__gotaAiAuthoring;
+      if (window.__gutaAiAuthoring === aiAuthoringBridge.api) {
+        delete window.__gutaAiAuthoring;
       }
     };
   }, [aiAuthoringBridge]);
@@ -190,7 +190,7 @@ function KdocPluginView({
     linkPickerOpenRef.current = false;
     pendingLinkRequestRef.current = null;
     pendingTriggerRef.current = null;
-    window.__gotaPendingDocumentLinkRequest = null;
+    window.__gutaPendingDocumentLinkRequest = null;
     setLinkPicker(INITIAL_LINK_PICKER);
   };
 
@@ -202,7 +202,7 @@ function KdocPluginView({
     pendingLinkRequestRef.current = request;
     pendingTriggerRef.current = trigger;
     linkPickerOpenRef.current = true;
-    window.__gotaPendingDocumentLinkRequest = request;
+    window.__gutaPendingDocumentLinkRequest = request;
     setLinkPicker({
       ...INITIAL_LINK_PICKER,
       open: true,
@@ -228,7 +228,7 @@ function KdocPluginView({
     const editor = editorRef.current;
     pendingLinkRequestRef.current = null;
     pendingTriggerRef.current = null;
-    window.__gotaPendingDocumentLinkRequest = null;
+    window.__gutaPendingDocumentLinkRequest = null;
     linkPickerSeqRef.current += 1;
     linkPickerOpenRef.current = false;
     setLinkPicker(INITIAL_LINK_PICKER);
@@ -413,7 +413,7 @@ function KdocPluginView({
 
   const resourceAdapter = useMemo(
     () =>
-      createGotaResourceAdapter({
+      createGutaResourceAdapter({
         uploadAsset: async (file) => host.uploadAsset(file),
         resolveDocumentTitle: async (documentId) => {
           if (host.resolveDocumentTitle) {
@@ -505,14 +505,14 @@ function KdocPluginView({
   return createElement(
     "div",
     {
-      className: "gota-kdoc-plugin",
+      className: "guta-kdoc-plugin",
       ref: pluginRootRef,
       "data-plugin-id": "kdoc",
     },
     createElement(
       "div",
       {
-        className: "gota-doc-surface",
+        className: "guta-doc-surface",
         style: { display: showDiff ? "none" : "block" },
       },
       createElement(KdocEditor, {
@@ -520,19 +520,19 @@ function KdocPluginView({
         ref: editorRef as never,
         theme: host.effectiveThemeMode ?? "auto",
         defaultValue: host.initialDocument ?? EMPTY_EDITOR_KDOC,
-        imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-        allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+        imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+        allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
         resourceAdapter,
         previewHost: previewHostRef,
-        insertKinds: GOTA_INSERT_KINDS,
-        ignoredShortcuts: [...GOTA_HOST_SHORTCUTS],
+        insertKinds: GUTA_INSERT_KINDS,
+        ignoredShortcuts: [...GUTA_HOST_SHORTCUTS],
         aiAssistant: aiAuthoringBridge.assistant,
         onKdocChange: (kdoc: unknown) => {
           controller.handleKdocChange(kdoc);
         },
         onRequestDocumentLink: (request: DocumentLinkRequestLike) => {
           pendingLinkRequestRef.current = request;
-          window.__gotaPendingDocumentLinkRequest = request;
+          window.__gutaPendingDocumentLinkRequest = request;
           if (linkPickerOpenRef.current) {
             setLinkPicker((prev) => ({ ...prev, replacing: request.replacing }));
             return;
@@ -542,12 +542,12 @@ function KdocPluginView({
           openLinkPicker(request, trigger, selectionAnchor(pluginRootRef.current));
         },
         onReady: () => {
-          window.__gotaEditorReady = true;
+          window.__gutaEditorReady = true;
           controller.noteEditorReady();
         },
         onHostShortcut: (shortcut: string, event: KeyboardEvent) => {
           event.preventDefault();
-          window.__gotaLastHostShortcut = shortcut;
+          window.__gutaLastHostShortcut = shortcut;
           host.emitHostShortcut?.(shortcut, event);
         },
       }),
@@ -615,7 +615,7 @@ export const kdocPlugin: DocumentPlugin = {
   },
   async mount(container, host) {
     const pluginMount = container.ownerDocument.createElement("div");
-    pluginMount.className = "gota-kdoc-plugin-mount";
+    pluginMount.className = "guta-kdoc-plugin-mount";
     container.appendChild(pluginMount);
 
     const editorRef: SharedEditorRef = { current: null };
@@ -788,7 +788,7 @@ export const kdocPlugin: DocumentPlugin = {
         return controller.getSnapshot() as unknown as Record<string, unknown>;
       },
       unmount() {
-        if (window.__gotaAiAuthoring) delete window.__gotaAiAuthoring;
+        if (window.__gutaAiAuthoring) delete window.__gutaAiAuthoring;
         slots.forceRender = null;
         slots.onToggleLinksPanel = null;
         slots.onFocusTitle = null;

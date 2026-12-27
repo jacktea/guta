@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/mcp"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/mcp"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func findTreeNode(t *testing.T, tree map[string]any, id string) map[string]any {

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/jacktea/DocFabric/pkg/kdoc"
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 const testDrawingSchema = `{"schemaVersion":1,"elements":[{"id":"e1","text":"Desktop Drawing Label"}],"edges":[]}`

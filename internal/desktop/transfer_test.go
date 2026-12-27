@@ -16,10 +16,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func writeImportPNG(t *testing.T, path string) []byte {

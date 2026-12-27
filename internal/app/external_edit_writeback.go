@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // WritebackExternalEdit writes the modified external copy back to the vault as

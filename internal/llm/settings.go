@@ -1,4 +1,4 @@
-// Package llm provides Gota's unified streaming LLM client for
+// Package llm provides Guta's unified streaming LLM client for
 // OpenAI-Compatible endpoints (including local Ollama) and Anthropic Messages,
 // plus local provider settings persistence. API keys are never stored here:
 // callers keep them in secretstore.Store and only persist SecretRef names.
@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jacktea/gota/internal/platform"
+	"github.com/jacktea/guta/internal/platform"
 )
 
 // ProviderType identifies the wire protocol used by a provider.

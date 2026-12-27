@@ -82,7 +82,7 @@ type KeychainStore struct {
 func NewKeychainStore(service string) *KeychainStore {
 	service = strings.TrimSpace(service)
 	if service == "" {
-		service = "Gota"
+		service = "Guta"
 	}
 	return &KeychainStore{
 		service: service,
@@ -94,7 +94,7 @@ func NewKeychainStore(service string) *KeychainStore {
 // NewKeychainStoreWithRunner is intended for tests that simulate the security CLI.
 func NewKeychainStoreWithRunner(service, goos string, runner CommandRunner) *KeychainStore {
 	if service == "" {
-		service = "Gota"
+		service = "Guta"
 	}
 	if runner == nil {
 		runner = execSecurity

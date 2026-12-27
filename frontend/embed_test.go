@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/frontend"
+	"github.com/jacktea/guta/frontend"
 )
 
 func TestDistFSEmbedsOfflinePDFJSAssets(t *testing.T) {

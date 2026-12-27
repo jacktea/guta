@@ -16,15 +16,15 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/frontend"
-	gotaapp "github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/mcp"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/frontend"
+	gutaapp "github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/mcp"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 func main() {
@@ -40,16 +40,16 @@ func main() {
 	flag.Parse()
 
 	app := mygo.App
-	app.SetName("Gota")
+	app.SetName("Guta")
 
 	assetStore, sampleAsset := desktop.NewMemoryAssetStore()
 	shellState := desktop.NewShellState(nil)
 	// Keep the right AI sidebar collapsed on startup so the editor owns the window width.
 	shellState.AISidebarOpen.Set(false)
 	// Production credentials live in the macOS Keychain (in-memory off macOS).
-	shellState.SetSecretStore(secretstore.PlatformStore("Gota"))
+	shellState.SetSecretStore(secretstore.PlatformStore("Guta"))
 	// Persist the active vault in local app support (never inside the synced vault)
-	// so `gota mcp` headless mode opens the same vault when the GUI is not running.
+	// so `guta mcp` headless mode opens the same vault when the GUI is not running.
 	shellState.App().SetActiveVaultPersistence(func(root string) error {
 		if root == "" {
 			return platform.ClearActiveVaultPath()
@@ -124,7 +124,7 @@ func main() {
 
 	app.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:           "Gota",
+			Title:           "Guta",
 			Width:           1200,
 			Height:          780,
 			MinWidth:        720,
@@ -227,7 +227,7 @@ func main() {
 			}()
 		})
 		go func() {
-			if err := shellState.StartSync(context.Background()); err != nil && !errors.Is(err, gotaapp.ErrNoActiveVault) {
+			if err := shellState.StartSync(context.Background()); err != nil && !errors.Is(err, gutaapp.ErrNoActiveVault) {
 				log.Printf("start sync failed: %v", err)
 			}
 		}()
@@ -243,7 +243,7 @@ func main() {
 				if _, err := shellState.FlushActive(context.Background()); err != nil {
 					if !errors.Is(err, vault.ErrNodeDeleted) &&
 						!errors.Is(err, vault.ErrNotFound) &&
-						!errors.Is(err, gotaapp.ErrNoActiveVault) {
+						!errors.Is(err, gutaapp.ErrNoActiveVault) {
 						log.Printf("flush before close failed: %v", err)
 					} else {
 						log.Printf("ignoring deleted/missing node during close: %v", err)
@@ -329,7 +329,7 @@ func runLiveSpikes(wv *mygo.WebView, st *desktop.ShellState, sampleSHA string) e
 		return err
 	}
 
-	tmpDir, err := os.MkdirTemp("", "gota-spike-verify-*")
+	tmpDir, err := os.MkdirTemp("", "guta-spike-verify-*")
 	if err != nil {
 		return err
 	}
@@ -349,7 +349,7 @@ func verifyEditorAndAssetSpike(page *mygo.Page, sampleSHA string) error {
 	for {
 		ready, err := mygo.EvalAs[bool](page, `
 const img = document.querySelector(".ProseMirror img");
-return Boolean(window.__gotaEditorReady && img && img.complete && img.naturalWidth > 0);
+return Boolean(window.__gutaEditorReady && img && img.complete && img.naturalWidth > 0);
 `)
 		if err == nil && ready {
 			break
@@ -444,7 +444,7 @@ func verifyMermaidOffscreenSpike(ctx context.Context) error {
 	renderer := desktop.NewOffscreenMermaidRenderer()
 	defer renderer.Close()
 
-	pngBytes, err := renderer.RenderPNG(ctx, "flowchart TD\n  A[Gota Spike] --> B[Offscreen PNG]")
+	pngBytes, err := renderer.RenderPNG(ctx, "flowchart TD\n  A[Guta Spike] --> B[Offscreen PNG]")
 	if err != nil {
 		return fmt.Errorf("offscreen mermaid PNG spike: %w", err)
 	}

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // Core tool names.

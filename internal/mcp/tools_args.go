@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jacktea/gota/internal/jsonutil"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/jsonutil"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // --- argument helpers ---

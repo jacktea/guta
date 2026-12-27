@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 const (
@@ -77,7 +77,7 @@ type exportContext struct {
 // Build exports a Vault snapshot into a self-contained static site directory,
 // writing data/site.json, data/search.json, data/docs/<id>.json, deduplicated
 // assets/<sha256>.<ext>, optional frontend runtime files from SiteFS (skipping
-// pdfjs/ when no PDF is published), .nojekyll, and .gota-site-manifest.json.
+// pdfjs/ when no PDF is published), .nojekyll, and .guta-site-manifest.json.
 func Build(ctx context.Context, opts BuildOptions) (*PublishReport, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -926,7 +926,7 @@ func collectKDocText(node map[string]any, b *strings.Builder) {
 func defaultSiteTitle(vaultRoot string) string {
 	base := filepath.Base(filepath.Clean(strings.TrimSpace(vaultRoot)))
 	if base == "" || base == "." || base == string(filepath.Separator) {
-		return "Gota Site"
+		return "Guta Site"
 	}
 	return base
 }

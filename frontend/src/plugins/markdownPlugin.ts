@@ -60,31 +60,31 @@ interface ConflictTexts {
   right: string;
 }
 
-const gotaCodeMirrorTheme = EditorView.theme({
+const gutaCodeMirrorTheme = EditorView.theme({
   "&": {
-    color: "var(--gota-fg, #222222)",
-    backgroundColor: "var(--gota-bg, #ffffff)",
+    color: "var(--guta-fg, #222222)",
+    backgroundColor: "var(--guta-bg, #ffffff)",
   },
   ".cm-content": {
-    caretColor: "var(--gota-accent, #7c3aed)",
+    caretColor: "var(--guta-accent, #7c3aed)",
   },
   ".cm-cursor, .cm-dropCursor": {
-    borderLeftColor: "var(--gota-accent, #7c3aed)",
+    borderLeftColor: "var(--guta-accent, #7c3aed)",
   },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
-    backgroundColor: "var(--gota-accent-soft, rgba(124, 58, 237, 0.16))",
+    backgroundColor: "var(--guta-accent-soft, rgba(124, 58, 237, 0.16))",
   },
   ".cm-activeLine": {
-    backgroundColor: "var(--gota-bg-secondary, rgba(127, 127, 127, 0.08))",
+    backgroundColor: "var(--guta-bg-secondary, rgba(127, 127, 127, 0.08))",
   },
   ".cm-gutters": {
-    backgroundColor: "var(--gota-bg-secondary, #f6f6f6)",
-    color: "var(--gota-muted, #6b7280)",
-    borderRight: "1px solid var(--gota-border, #e4e4e4)",
+    backgroundColor: "var(--guta-bg-secondary, #f6f6f6)",
+    color: "var(--guta-muted, #6b7280)",
+    borderRight: "1px solid var(--guta-border, #e4e4e4)",
   },
   ".cm-activeLineGutter": {
-    backgroundColor: "var(--gota-surface-hover, rgba(127, 127, 127, 0.14))",
-    color: "var(--gota-fg, #222222)",
+    backgroundColor: "var(--guta-surface-hover, rgba(127, 127, 127, 0.14))",
+    color: "var(--guta-fg, #222222)",
   },
 });
 
@@ -102,10 +102,10 @@ const COLOR_VAR_BY_DEFAULT_HEX: Record<string, string> = {
   "#256": "var(--kdoc-tok-fn)",
   "#00c": "var(--kdoc-tok-key)",
   "#940": "var(--kdoc-tok-com)",
-  "#f00": "var(--gota-danger)",
+  "#f00": "var(--guta-danger)",
 };
 
-const gotaHighlightStyle = HighlightStyle.define(
+const gutaHighlightStyle = HighlightStyle.define(
   defaultHighlightStyle.specs.map((spec) => {
     const color = typeof spec.color === "string" ? COLOR_VAR_BY_DEFAULT_HEX[spec.color] : undefined;
     if (!color) {
@@ -158,24 +158,24 @@ export async function mountMarkdownPlugin(
   host: PluginHostContext,
 ): Promise<DocumentPluginInstanceWithHooks> {
   const doc = container.ownerDocument;
-  const root = element(doc, "div", "gota-markdown-plugin");
+  const root = element(doc, "div", "guta-markdown-plugin");
   root.setAttribute("data-plugin-id", "markdown");
   container.appendChild(root);
 
-  const statusEl = element(doc, "div", "gota-markdown-status-banner");
+  const statusEl = element(doc, "div", "guta-markdown-status-banner");
   statusEl.setAttribute("data-testid", "markdown-status");
   statusEl.setAttribute("role", "status");
   statusEl.hidden = true;
 
-  const body = element(doc, "div", "gota-markdown-body");
-  const sourcePane = element(doc, "div", "gota-markdown-source-pane");
+  const body = element(doc, "div", "guta-markdown-body");
+  const sourcePane = element(doc, "div", "guta-markdown-source-pane");
   sourcePane.setAttribute("data-testid", "markdown-source-pane");
-  const previewPane = element(doc, "div", "gota-markdown-preview-pane");
+  const previewPane = element(doc, "div", "guta-markdown-preview-pane");
   previewPane.setAttribute("data-testid", "markdown-preview-pane");
-  const conflictPane = element(doc, "div", "gota-markdown-conflict-pane");
+  const conflictPane = element(doc, "div", "guta-markdown-conflict-pane");
   conflictPane.setAttribute("data-testid", "markdown-conflict-pane");
   body.append(sourcePane, previewPane, conflictPane);
-  const linkPickerEl = element(doc, "div", "gota-markdown-link-picker");
+  const linkPickerEl = element(doc, "div", "guta-markdown-link-picker");
   linkPickerEl.setAttribute("data-testid", "markdown-link-picker");
   linkPickerEl.style.display = "none";
   linkPickerEl.addEventListener("mousedown", (ev) => ev.preventDefault());
@@ -297,8 +297,8 @@ export async function mountMarkdownPlugin(
         highlightActiveLine(),
         EditorView.lineWrapping,
         markdown(),
-        gotaCodeMirrorTheme,
-        syntaxHighlighting(gotaHighlightStyle, { fallback: true }),
+        gutaCodeMirrorTheme,
+        syntaxHighlighting(gutaHighlightStyle, { fallback: true }),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorState.lineSeparator.of(sep),
         markdownHighlightField,
@@ -430,12 +430,12 @@ export async function mountMarkdownPlugin(
     conflictPane.innerHTML = "";
     if (view !== "conflict") return;
     const kind = conflictPayload ? "conflict" : proposalPayload ? "proposal" : "";
-    const wrapper = element(doc, "div", "gota-markdown-diff");
+    const wrapper = element(doc, "div", "guta-markdown-diff");
     wrapper.setAttribute("data-testid", "markdown-diff-view");
     wrapper.setAttribute("data-diff-kind", kind);
     conflictPane.appendChild(wrapper);
 
-    const header = element(doc, "div", "gota-markdown-diff-header");
+    const header = element(doc, "div", "guta-markdown-diff-header");
     const leftLabel = conflictPayload
       ? conflictPayload.local_label || "本地 (Local)"
       : proposalPayload?.local_label || "当前本地 (Local)";
@@ -443,8 +443,8 @@ export async function mountMarkdownPlugin(
       ? conflictPayload.remote_label || "远端 (Remote)"
       : proposalPayload?.target_label || "提案目标 (Proposal)";
     header.append(
-      element(doc, "span", "gota-markdown-diff-label", `左侧: ${leftLabel}`),
-      element(doc, "span", "gota-markdown-diff-label", `右侧: ${rightLabel}`),
+      element(doc, "span", "guta-markdown-diff-label", `左侧: ${leftLabel}`),
+      element(doc, "span", "guta-markdown-diff-label", `右侧: ${rightLabel}`),
     );
     wrapper.appendChild(header);
 
@@ -452,7 +452,7 @@ export async function mountMarkdownPlugin(
       const stale = element(
         doc,
         "p",
-        "gota-markdown-diff-stale",
+        "guta-markdown-diff-stale",
         "提案基于旧修订 (base_rev ≠ 当前 rev)，已进入文本 Diff 合并，不会盲目覆盖当前内容。",
       );
       stale.setAttribute("data-testid", "markdown-proposal-stale");
@@ -460,7 +460,7 @@ export async function mountMarkdownPlugin(
     }
 
     if (conflictError) {
-      const notice = element(doc, "p", "gota-markdown-diff-unavailable", conflictError);
+      const notice = element(doc, "p", "guta-markdown-diff-unavailable", conflictError);
       notice.setAttribute("data-testid", "markdown-diff-unavailable");
       wrapper.appendChild(notice);
       return;
@@ -470,31 +470,31 @@ export async function mountMarkdownPlugin(
     const diff = computeMarkdownDiff(texts.left, texts.right);
 
     if (diff.hunks.length === 0) {
-      const same = element(doc, "p", "gota-markdown-diff-same", "两侧文本一致");
+      const same = element(doc, "p", "guta-markdown-diff-same", "两侧文本一致");
       wrapper.appendChild(same);
     }
 
-    const hunksEl = element(doc, "div", "gota-markdown-diff-hunks");
+    const hunksEl = element(doc, "div", "guta-markdown-diff-hunks");
     for (const hunk of diff.hunks) {
-      const hunkEl = element(doc, "div", "gota-markdown-diff-hunk");
+      const hunkEl = element(doc, "div", "guta-markdown-diff-hunk");
       hunkEl.setAttribute("data-hunk", hunk.id);
       const heading = element(
         doc,
         "div",
-        "gota-markdown-diff-hunk-head",
+        "guta-markdown-diff-hunk-head",
         `@@ -${hunk.leftStart} +${hunk.rightStart} @@`,
       );
       hunkEl.appendChild(heading);
 
-      const columns = element(doc, "div", "gota-markdown-diff-columns");
-      const leftCol = element(doc, "pre", "gota-markdown-diff-side is-left");
+      const columns = element(doc, "div", "guta-markdown-diff-columns");
+      const leftCol = element(doc, "pre", "guta-markdown-diff-side is-left");
       leftCol.textContent = hunk.leftLines.map((l) => `- ${l}`).join("\n");
-      const rightCol = element(doc, "pre", "gota-markdown-diff-side is-right");
+      const rightCol = element(doc, "pre", "guta-markdown-diff-side is-right");
       rightCol.textContent = hunk.rightLines.map((l) => `+ ${l}`).join("\n");
       columns.append(leftCol, rightCol);
       hunkEl.appendChild(columns);
 
-      const actions = element(doc, "div", "gota-markdown-diff-actions");
+      const actions = element(doc, "div", "guta-markdown-diff-actions");
       const chosen = mergeDecisions[hunk.id] ?? conflictDefaultChoice;
       const choices: Array<[MarkdownMergeChoice, string]> = conflictPayload
         ? [
@@ -508,7 +508,7 @@ export async function mountMarkdownPlugin(
             ["both", "合并两者"],
           ];
       for (const [choice, label] of choices) {
-        const btn = element(doc, "button", "gota-markdown-diff-btn", label);
+        const btn = element(doc, "button", "guta-markdown-diff-btn", label);
         btn.type = "button";
         btn.setAttribute("data-testid", "markdown-merge-pick");
         btn.setAttribute("data-choice", choice);
@@ -526,9 +526,9 @@ export async function mountMarkdownPlugin(
     }
     wrapper.appendChild(hunksEl);
 
-    const mergedWrap = element(doc, "div", "gota-markdown-diff-merged");
-    const mergedLabel = element(doc, "label", "gota-markdown-diff-merged-label", "合并结果");
-    const textarea = element(doc, "textarea", "gota-markdown-diff-textarea");
+    const mergedWrap = element(doc, "div", "guta-markdown-diff-merged");
+    const mergedLabel = element(doc, "label", "guta-markdown-diff-merged-label", "合并结果");
+    const textarea = element(doc, "textarea", "guta-markdown-diff-textarea");
     textarea.setAttribute("data-testid", "markdown-merged-text");
     textarea.value = getMergedText();
     textarea.addEventListener("input", () => {
@@ -582,30 +582,30 @@ export async function mountMarkdownPlugin(
     const header = element(
       doc,
       "div",
-      "gota-markdown-link-picker-header",
+      "guta-markdown-link-picker-header",
       linkPickerQuery ? `[[${linkPickerQuery}` : "[[ 链接文档",
     );
     linkPickerEl.appendChild(header);
     if (linkPickerLoading) {
       linkPickerEl.appendChild(
-        element(doc, "div", "gota-markdown-link-picker-status", "搜索中…"),
+        element(doc, "div", "guta-markdown-link-picker-status", "搜索中…"),
       );
       return;
     }
     if (linkPickerError) {
       linkPickerEl.appendChild(
-        element(doc, "div", "gota-markdown-link-picker-error", linkPickerError),
+        element(doc, "div", "guta-markdown-link-picker-error", linkPickerError),
       );
       return;
     }
     if (linkPickerResults.length === 0) {
       linkPickerEl.appendChild(
-        element(doc, "div", "gota-markdown-link-picker-status", "无匹配文档"),
+        element(doc, "div", "guta-markdown-link-picker-status", "无匹配文档"),
       );
       return;
     }
     linkPickerResults.forEach((result, index) => {
-      const option = element(doc, "button", "gota-markdown-link-option");
+      const option = element(doc, "button", "guta-markdown-link-option");
       option.type = "button";
       option.setAttribute("data-testid", "markdown-link-option");
       option.setAttribute("data-doc-id", result.doc_id);
@@ -619,8 +619,8 @@ export async function mountMarkdownPlugin(
       const titleText = result.title || result.doc_id;
       const snippet = result.plain_snippet || "";
       option.append(
-        element(doc, "span", "gota-markdown-link-option-title", titleText),
-        element(doc, "span", "gota-markdown-link-option-snippet", snippet),
+        element(doc, "span", "guta-markdown-link-option-title", titleText),
+        element(doc, "span", "guta-markdown-link-option-snippet", snippet),
       );
       option.addEventListener("click", () => selectLinkResult(index));
       linkPickerEl.appendChild(option);
@@ -784,7 +784,7 @@ export async function mountMarkdownPlugin(
       const decos = [];
       for (let lineNo = startLine; lineNo <= endLine; lineNo++) {
         decos.push(
-          Decoration.line({ class: "gota-markdown-line-highlight" }).range(
+          Decoration.line({ class: "guta-markdown-line-highlight" }).range(
             editorView.state.doc.line(lineNo).from,
           ),
         );
@@ -809,7 +809,7 @@ export async function mountMarkdownPlugin(
         `[data-anchor="${section.anchor}"]`,
       ) as HTMLElement | null;
       if (anchorEl) {
-        anchorEl.classList.add("gota-markdown-anchor-highlight");
+        anchorEl.classList.add("guta-markdown-anchor-highlight");
         try {
           anchorEl.scrollIntoView({ block: "center" });
         } catch {
@@ -818,7 +818,7 @@ export async function mountMarkdownPlugin(
         if (highlightTimer !== null) clearTimeout(highlightTimer);
         highlightTimer = setTimeout(() => {
           highlightTimer = null;
-          anchorEl.classList.remove("gota-markdown-anchor-highlight");
+          anchorEl.classList.remove("guta-markdown-anchor-highlight");
         }, 1600);
       }
     }
@@ -1036,9 +1036,9 @@ export async function mountMarkdownPlugin(
     if (shortcut) {
       ev.preventDefault();
       ev.stopPropagation();
-      const win = (globalThis as { window?: { __gotaLastHostShortcut?: string } })
+      const win = (globalThis as { window?: { __gutaLastHostShortcut?: string } })
         .window;
-      if (win) win.__gotaLastHostShortcut = shortcut;
+      if (win) win.__gutaLastHostShortcut = shortcut;
       host.emitHostShortcut?.(shortcut, ev);
     }
   };

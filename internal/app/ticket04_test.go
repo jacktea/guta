@@ -13,8 +13,8 @@ import (
 
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func boolPtrForImport(v bool) *bool { return &v }

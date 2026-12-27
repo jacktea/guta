@@ -61,7 +61,7 @@ export function markdownImageMarkdown(alt: string, assetId: string): string {
   return `![${cleanAlt}](kdoc://asset/${assetId.toLowerCase()})`;
 }
 
-/** Maps a browser KeyboardEvent to the canonical Gota host shortcut ID. */
+/** Maps a browser KeyboardEvent to the canonical Guta host shortcut ID. */
 export function detectMarkdownHostShortcut(ev: {
   key?: string;
   ctrlKey?: boolean;

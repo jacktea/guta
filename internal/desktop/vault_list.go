@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/internal/platform"
+	"github.com/jacktea/guta/internal/platform"
 )
 
 func vaultEntriesEqual(a, b []platform.VaultEntry) bool {

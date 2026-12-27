@@ -33,7 +33,7 @@ export function NavTree({
   };
 
   const renderNodes = (nodes: readonly SiteNode[], depth = 0) => (
-    <ul className="gota-nav-list">
+    <ul className="guta-nav-list">
       {nodes.map((node) => {
         const hasChildren = Boolean(node.children?.length);
         const isExpanded = expanded.has(node.id) || defaultExpanded.has(node.id);
@@ -46,15 +46,15 @@ export function NavTree({
         const indentPx = 6 + depth * 14;
 
         return (
-          <li key={node.id} className="gota-nav-item">
+          <li key={node.id} className="guta-nav-item">
             <div
-              className={`gota-nav-row${isActive ? " is-active" : ""}`}
+              className={`guta-nav-row${isActive ? " is-active" : ""}`}
               style={{ paddingLeft: indentPx }}
             >
               {hasChildren || isPureFolder ? (
                 <button
                   type="button"
-                  className="gota-nav-chevron"
+                  className="guta-nav-chevron"
                   aria-label={isExpanded ? texts.collapseFolder : texts.expandFolder}
                   aria-expanded={isExpanded}
                   onClick={() => toggle(node.id)}
@@ -62,11 +62,11 @@ export function NavTree({
                   {isExpanded ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
                 </button>
               ) : (
-                <span className="gota-nav-chevron-spacer" aria-hidden="true" />
+                <span className="guta-nav-chevron-spacer" aria-hidden="true" />
               )}
               <a
                 href={href}
-                className={`gota-nav-link${isPureFolder ? " is-folder" : ""}`}
+                className={`guta-nav-link${isPureFolder ? " is-folder" : ""}`}
                 title={node.title || node.id}
                 onClick={() => {
                   if (isPureFolder && !isExpanded) {
@@ -75,10 +75,10 @@ export function NavTree({
                   onNavigate();
                 }}
               >
-                <span className="gota-nav-icon" aria-hidden="true">
+                <span className="guta-nav-icon" aria-hidden="true">
                   <NodeTypeIcon node={node} expanded={isExpanded} size={14} />
                 </span>
-                <span className="gota-nav-title">{node.title || node.id}</span>
+                <span className="guta-nav-title">{node.title || node.id}</span>
               </a>
             </div>
             {hasChildren && isExpanded && renderNodes(node.children!, depth + 1)}
@@ -89,33 +89,33 @@ export function NavTree({
   );
 
   return (
-    <nav className="gota-site-nav" aria-label={texts.navTitle}>
-      <div className="gota-nav-section">
+    <nav className="guta-site-nav" aria-label={texts.navTitle}>
+      <div className="guta-nav-section">
         {tree.length > 0 ? (
           renderNodes(tree)
         ) : (
-          <p className="gota-nav-empty">{texts.emptySiteTitle}</p>
+          <p className="guta-nav-empty">{texts.emptySiteTitle}</p>
         )}
       </div>
 
       {tags.length > 0 && (
-        <div className="gota-nav-section gota-nav-tags-section">
-          <div className="gota-nav-heading">
+        <div className="guta-nav-section guta-nav-tags-section">
+          <div className="guta-nav-heading">
             <IconTag size={12} />
             <span>{texts.tagsTitle}</span>
           </div>
-          <div className="gota-tag-cloud">
+          <div className="guta-tag-cloud">
             {tags.map((item) => {
               const active = route.kind === "tag" && route.tag === item.tag;
               return (
                 <a
                   key={item.tag}
                   href={buildTagRoute(item.tag)}
-                  className={`gota-tag-pill${active ? " is-active" : ""}`}
+                  className={`guta-tag-pill${active ? " is-active" : ""}`}
                   onClick={onNavigate}
                 >
                   <span>#{item.display || item.tag}</span>
-                  <span className="gota-tag-count">{item.count}</span>
+                  <span className="guta-tag-count">{item.count}</span>
                 </a>
               );
             })}

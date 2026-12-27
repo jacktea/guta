@@ -7,8 +7,8 @@ import (
 
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
-	"github.com/jacktea/gota/internal/jsonutil"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/jsonutil"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // --- vault_list_tree ---

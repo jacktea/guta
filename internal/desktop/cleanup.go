@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/guta/internal/app"
 )
 
 // CleanupUnreferencedObjects runs manual safe object GC through the app facade

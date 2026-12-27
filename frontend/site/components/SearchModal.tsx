@@ -21,7 +21,7 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
     <>
       {segments.map((seg, i) =>
         seg.match ? (
-          <mark key={i} className="gota-search-mark">
+          <mark key={i} className="guta-search-mark">
             {seg.text}
           </mark>
         ) : (
@@ -115,49 +115,49 @@ export function SearchModal({ open, client, texts, onClose, onSelect }: SearchMo
   };
 
   return (
-    <div className="gota-modal-backdrop" role="dialog" aria-modal="true" onClick={onClose} onKeyDown={handleKeyDown}>
-      <div className="gota-search-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="gota-search-head">
+    <div className="guta-modal-backdrop" role="dialog" aria-modal="true" onClick={onClose} onKeyDown={handleKeyDown}>
+      <div className="guta-search-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="guta-search-head">
           <input
             ref={inputRef}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={texts.searchPlaceholder}
-            className="gota-search-input"
+            className="guta-search-input"
             aria-label={texts.searchButton}
           />
-          <button type="button" className="gota-site-btn" onClick={onClose} aria-label={texts.searchClose}>
+          <button type="button" className="guta-site-btn" onClick={onClose} aria-label={texts.searchClose}>
             Esc
           </button>
         </div>
 
-        <div className="gota-search-body">
-          {loading && <div className="gota-search-status">{texts.searchLoading}</div>}
-          {!loading && error && <div className="gota-search-status is-error">{error}</div>}
+        <div className="guta-search-body">
+          {loading && <div className="guta-search-status">{texts.searchLoading}</div>}
+          {!loading && error && <div className="guta-search-status is-error">{error}</div>}
           {!loading && !error && query.trim() && results.length === 0 && (
-            <div className="gota-search-status">{texts.searchNoResults}</div>
+            <div className="guta-search-status">{texts.searchNoResults}</div>
           )}
           {!loading && !error && results.length > 0 && (
-            <ul className="gota-search-list" role="listbox">
+            <ul className="guta-search-list" role="listbox">
               {results.map((item, idx) => (
                 <li key={item.entry.id} role="option" aria-selected={idx === activeIndex}>
                   <button
                     type="button"
-                    className={`gota-search-item${idx === activeIndex ? " is-active" : ""}`}
+                    className={`guta-search-item${idx === activeIndex ? " is-active" : ""}`}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => choose(item)}
                   >
-                    <div className="gota-search-item-title">
+                    <div className="guta-search-item-title">
                       <HighlightedText text={item.entry.title || item.entry.id} query={query} />
                     </div>
                     {item.entry.path && (
-                      <div className="gota-search-item-path">
+                      <div className="guta-search-item-path">
                         <HighlightedText text={item.entry.path} query={query} />
                       </div>
                     )}
                     {item.snippet && (
-                      <div className="gota-search-item-snippet">
+                      <div className="guta-search-item-snippet">
                         <HighlightedText text={item.snippet} query={query} />
                       </div>
                     )}
@@ -167,7 +167,7 @@ export function SearchModal({ open, client, texts, onClose, onSelect }: SearchMo
             </ul>
           )}
         </div>
-        <div className="gota-search-foot">{texts.searchHint}</div>
+        <div className="guta-search-foot">{texts.searchHint}</div>
       </div>
     </div>
   );

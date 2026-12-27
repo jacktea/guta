@@ -6,8 +6,8 @@
  * (flow / legacy / sequence / tiered product engines + ELK worker-entry) while
  * recording Worker URLs, MIME headers, errors, CSP violations and timings.
  *
- * The Go side (cmd/gota -spike-drawing-board) loads this page in a hidden
- * WKWebView and evaluates window.__gotaRunDrawingBoardSpike().
+ * The Go side (cmd/guta -spike-drawing-board) loads this page in a hidden
+ * WKWebView and evaluates window.__gutaRunDrawingBoardSpike().
  */
 
 interface WorkerTrace {
@@ -69,10 +69,10 @@ interface SpikeResult {
 
 declare global {
   interface Window {
-    __gotaDrawingBoardSpike?: SpikeResult;
-    __gotaDrawingBoardSpikeStage?: string;
-    __gotaDrawingBoardSpikeResult?: SpikeResult;
-    __gotaRunDrawingBoardSpike?: () => Promise<SpikeResult>;
+    __gutaDrawingBoardSpike?: SpikeResult;
+    __gutaDrawingBoardSpikeStage?: string;
+    __gutaDrawingBoardSpikeResult?: SpikeResult;
+    __gutaRunDrawingBoardSpike?: () => Promise<SpikeResult>;
   }
 }
 
@@ -136,7 +136,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
 }
 
 function setStage(stage: string) {
-  window.__gotaDrawingBoardSpikeStage = stage;
+  window.__gutaDrawingBoardSpikeStage = stage;
 }
 
 let cached: Promise<SpikeResult> | null = null;
@@ -491,7 +491,7 @@ async function runSpike(): Promise<SpikeResult> {
     return result;
   } catch (error) {
     result.ok = false;
-    result.error = `${errorMessage(error)} (stage=${window.__gotaDrawingBoardSpikeStage ?? "unknown"})`;
+    result.error = `${errorMessage(error)} (stage=${window.__gutaDrawingBoardSpikeStage ?? "unknown"})`;
     result.completedAt = performance.now() - startedAt;
     setStage("done");
     return result;
@@ -501,12 +501,12 @@ async function runSpike(): Promise<SpikeResult> {
     window.removeEventListener("error", onWindowError);
     window.removeEventListener("unhandledrejection", onUnhandledRejection);
     document.removeEventListener("securitypolicyviolation", onCspViolation);
-    window.__gotaDrawingBoardSpike = result;
-    window.__gotaDrawingBoardSpikeResult = result;
+    window.__gutaDrawingBoardSpike = result;
+    window.__gutaDrawingBoardSpikeResult = result;
   }
 }
 
-window.__gotaRunDrawingBoardSpike = () => {
+window.__gutaRunDrawingBoardSpike = () => {
   if (!cached) {
     cached = runSpike().catch((error) => {
       const fallback: SpikeResult = {
@@ -545,8 +545,8 @@ window.__gotaRunDrawingBoardSpike = () => {
         cspViolations: [],
         completedAt: 0,
       };
-      window.__gotaDrawingBoardSpike = fallback;
-      window.__gotaDrawingBoardSpikeResult = fallback;
+      window.__gutaDrawingBoardSpike = fallback;
+      window.__gutaDrawingBoardSpikeResult = fallback;
       return fallback;
     });
   }

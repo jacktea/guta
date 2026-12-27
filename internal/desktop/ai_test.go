@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/agent"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/llm"
-	"github.com/jacktea/gota/internal/secretstore"
+	"github.com/jacktea/guta/internal/agent"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/llm"
+	"github.com/jacktea/guta/internal/secretstore"
 )
 
 type desktopAIFixture struct {

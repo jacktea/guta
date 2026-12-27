@@ -1,6 +1,6 @@
 # Drawing Board 离线 Vendor 与 WKWebView Worker 尖刺结论
 
-Gota 通过离线 `.tgz` 消费自研 `/Users/xiaogang/github/jacktea/drawing-board` 的
+Guta 通过离线 `.tgz` 消费自研 `/Users/xiaogang/github/jacktea/drawing-board` 的
 `@drawing-board/designer`（见 [ADR-0005](./adr/0005-vendor-tarballs-for-inhouse-frontend-components.md)
 与 [架构文档 §7.1 / §8.1](./multi-format-plugin-architecture.md)）。
 
@@ -62,7 +62,7 @@ node scripts/sync-drawing-board-tarball.mjs --check    # 校验 vendor 产物、
 
 ```bash
 cd frontend && pnpm build
-go run ./cmd/gota -spike-drawing-board
+go run ./cmd/guta -spike-drawing-board
 ```
 
 - 实机环境：macOS `27.0.1` (Build `26A434`)，`CGO_ENABLED=0`，MyGo `v1.0.0-beta.14`

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/frontend"
-	"github.com/jacktea/gota/internal/sitepublish"
+	"github.com/jacktea/guta/frontend"
+	"github.com/jacktea/guta/internal/sitepublish"
 )
 
 // ThemeResolver looks up a theme definition by ID (for example combining

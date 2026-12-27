@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"time"
 
-	gotaapp "github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/sitepublish"
+	gutaapp "github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/sitepublish"
 )
 
 type publishCLIDeps struct {
@@ -80,7 +80,7 @@ func runPublishCLIWithDeps(ctx context.Context, args []string, stdout, stderr io
 		jsonFlag      bool
 	)
 
-	fs.StringVar(&vaultFlag, "vault", "", "vault root path (overrides GOTA_VAULT_PATH and active-vault.json)")
+	fs.StringVar(&vaultFlag, "vault", "", "vault root path (overrides GUTA_VAULT_PATH and active-vault.json)")
 	fs.StringVar(&outFlag, "out", "", "output directory for the static site")
 	fs.StringVar(&configFlag, "config", "", "path to a JSON publish config file")
 	fs.StringVar(&titleFlag, "title", "", "site title")
@@ -90,7 +90,7 @@ func runPublishCLIWithDeps(ctx context.Context, args []string, stdout, stderr io
 	fs.StringVar(&homeNodeFlag, "home-node", "", "home document node ID")
 	fs.Var(&excludeTags, "exclude-tag", "tag to exclude recursively (repeatable or comma-separated)")
 	fs.BoolVar(&includePDFAnn, "include-pdf-annotations", true, "include PDF annotations and comments in export and search index")
-	fs.BoolVar(&forceFlag, "force", false, "allow writing into a non-empty directory without a Gota manifest")
+	fs.BoolVar(&forceFlag, "force", false, "allow writing into a non-empty directory without a Guta manifest")
 	fs.BoolVar(&serveFlag, "serve", false, "start a local loopback preview server after publishing")
 	fs.IntVar(&portFlag, "port", 0, "port for --serve (default 0 chooses a random free port)")
 	fs.BoolVar(&openFlag, "open", false, "open the preview URL in the default browser (with --serve)")
@@ -154,15 +154,15 @@ func runPublishCLIWithDeps(ctx context.Context, args []string, stdout, stderr io
 		return 2
 	}
 
-	a := gotaapp.New()
-	a.SetSecretStore(secretstore.PlatformStore("Gota"))
+	a := gutaapp.New()
+	a.SetSecretStore(secretstore.PlatformStore("Guta"))
 	if _, err := a.OpenVault(ctx, vaultPath); err != nil {
 		fmt.Fprintf(stderr, "publish: open vault %q: %v\n", vaultPath, err)
 		return 1
 	}
 	defer func() { _ = a.Close() }()
 
-	report, err := a.PublishStaticSite(ctx, gotaapp.PublishStaticSiteOptions{
+	report, err := a.PublishStaticSite(ctx, gutaapp.PublishStaticSiteOptions{
 		Config:    cfg,
 		OutputDir: cfg.OutputDir,
 		Force:     forceFlag,
@@ -230,7 +230,7 @@ func resolvePublishVaultPath(flagPath string) (string, error) {
 	if p := strings.TrimSpace(flagPath); p != "" {
 		return p, nil
 	}
-	if p := strings.TrimSpace(os.Getenv("GOTA_VAULT_PATH")); p != "" {
+	if p := strings.TrimSpace(os.Getenv("GUTA_VAULT_PATH")); p != "" {
 		return p, nil
 	}
 	p, err := platform.LoadActiveVaultPath()
@@ -240,5 +240,5 @@ func resolvePublishVaultPath(flagPath string) (string, error) {
 	if err != nil && !errors.Is(err, platform.ErrNoActiveVault) {
 		return "", fmt.Errorf("load active vault config: %w", err)
 	}
-	return "", errors.New("no vault specified (use --vault, set GOTA_VAULT_PATH, or open a vault in Gota)")
+	return "", errors.New("no vault specified (use --vault, set GUTA_VAULT_PATH, or open a vault in Guta)")
 }

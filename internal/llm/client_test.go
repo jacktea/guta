@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/llm"
+	"github.com/jacktea/guta/internal/llm"
 )
 
 func sseWrite(w http.ResponseWriter, flusher http.Flusher, payload string) {
@@ -46,7 +46,7 @@ func TestOpenAICompatibleStreamTextUsageAndAbort(t *testing.T) {
 		case <-r.Context().Done():
 			return
 		}
-		sseWrite(w, flusher, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Gota\"},\"finish_reason\":\"stop\"}]}\n\n")
+		sseWrite(w, flusher, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Guta\"},\"finish_reason\":\"stop\"}]}\n\n")
 		sseWrite(w, flusher, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":2,\"total_tokens\":13}}\n\n")
 		sseWrite(w, flusher, "data: [DONE]\n\n")
 	}))
@@ -128,8 +128,8 @@ func TestOpenAICompatibleStreamTextUsageAndAbort(t *testing.T) {
 		t.Fatalf("Stream error: %v", outcome.err)
 	}
 	res := outcome.res
-	if res.Content != "Hello Gota" {
-		t.Fatalf("Content = %q, want %q", res.Content, "Hello Gota")
+	if res.Content != "Hello Guta" {
+		t.Fatalf("Content = %q, want %q", res.Content, "Hello Guta")
 	}
 	if res.Usage.InputTokens != 11 || res.Usage.OutputTokens != 2 || res.Usage.TotalTokens != 13 {
 		t.Fatalf("Usage = %+v", res.Usage)

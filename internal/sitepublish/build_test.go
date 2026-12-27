@@ -12,9 +12,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/jacktea/gota/internal/sitepublish"
-	"github.com/jacktea/gota/internal/vault"
-	_ "github.com/jacktea/gota/internal/vault/adapters/kdoc"
+	"github.com/jacktea/guta/internal/sitepublish"
+	"github.com/jacktea/guta/internal/vault"
+	_ "github.com/jacktea/guta/internal/vault/adapters/kdoc"
 )
 
 func newTestVault(t *testing.T, opts ...vault.Option) (*vault.Vault, string) {
@@ -31,7 +31,7 @@ func newTestVault(t *testing.T, opts ...vault.Option) (*vault.Vault, string) {
 func testSiteFS() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":                      {Data: []byte("<!doctype html><html><body><script src=\"./app/main.js\"></script></body></html>")},
-		"app/main.js":                     {Data: []byte("console.log('gota-site');")},
+		"app/main.js":                     {Data: []byte("console.log('guta-site');")},
 		"app/style.css":                   {Data: []byte("body{margin:0}")},
 		"pdfjs/pdf.worker.min.mjs":        {Data: []byte("// worker")},
 		"pdfjs/cmaps/Adobe-GB1.bcmap":     {Data: []byte("cmap")},

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/mcp"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/mcp"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 type proposalFakeRuntime struct {

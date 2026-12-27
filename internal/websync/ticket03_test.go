@@ -12,10 +12,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
-	"github.com/jacktea/gota/internal/websync/webtest"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
+	"github.com/jacktea/guta/internal/websync/webtest"
 )
 
 func TestRemoteTopologyUsesOnlyVaultNodesAndObjects(t *testing.T) {

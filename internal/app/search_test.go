@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func richSearchDoc() map[string]any {
@@ -63,7 +63,7 @@ func englishSearchDoc() map[string]any {
 				"type": "paragraph",
 				"id":   "p-en",
 				"content": []any{
-					map[string]any{"type": "text", "text": "Architecture decisions for the Gota desktop knowledge base with SQLite FTS5 indexing."},
+					map[string]any{"type": "text", "text": "Architecture decisions for the Guta desktop knowledge base with SQLite FTS5 indexing."},
 				},
 			},
 		},
@@ -121,7 +121,7 @@ func TestSearchMixedTokenizerRecallAndBlockLevelHits(t *testing.T) {
 		t.Fatalf("CreateKDocNode(doc1): %v", err)
 	}
 	doc2, err := a.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
-		Title: "Gota Desktop Knowledge Base",
+		Title: "Guta Desktop Knowledge Base",
 		Tags:  []string{"notes"},
 		Kdoc:  englishSearchDoc(),
 	})
@@ -404,7 +404,7 @@ func TestIndexRebuildDeterministicAndRecoversAfterDeletingIndexDB(t *testing.T) 
 		t.Fatalf("CreateKDocNode(doc1): %v", err)
 	}
 	doc2, err := a.CreateKDocNode(ctx, vault.CreateKDocNodeInput{
-		Title: "Gota Desktop Knowledge Base",
+		Title: "Guta Desktop Knowledge Base",
 		Tags:  []string{"notes"},
 		Kdoc:  englishSearchDoc(),
 	})

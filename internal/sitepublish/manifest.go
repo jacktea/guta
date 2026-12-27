@@ -15,8 +15,8 @@ import (
 )
 
 // ErrNonEmptyTargetDir is returned when attempting to publish into a non-empty
-// directory that does not contain a Gota site manifest and Force is false.
-var ErrNonEmptyTargetDir = errors.New("sitepublish: target directory is not empty and has no gota site manifest")
+// directory that does not contain a Guta site manifest and Force is false.
+var ErrNonEmptyTargetDir = errors.New("sitepublish: target directory is not empty and has no guta site manifest")
 
 // WriteOptions controls safe static site output writing.
 type WriteOptions struct {
@@ -34,8 +34,8 @@ type WriteResult struct {
 }
 
 // SiteWriter writes static site artifacts into a target directory and commits
-// an updated .gota-site-manifest.json plus .nojekyll with safe cleanup of stale
-// Gota-managed files.
+// an updated .guta-site-manifest.json plus .nojekyll with safe cleanup of stale
+// Guta-managed files.
 type SiteWriter struct {
 	dir        string
 	opts       WriteOptions
@@ -45,7 +45,7 @@ type SiteWriter struct {
 	committed  bool
 }
 
-// ReadManifest reads <dir>/.gota-site-manifest.json.
+// ReadManifest reads <dir>/.guta-site-manifest.json.
 // Returns (nil, nil) if the manifest file does not exist.
 func ReadManifest(dir string) (*Manifest, error) {
 	dir = strings.TrimSpace(dir)
@@ -143,7 +143,7 @@ func (w *SiteWriter) WriteFile(relPath string, data []byte) error {
 		return err
 	}
 	target := filepath.Join(w.dir, filepath.FromSlash(norm))
-	if err := writeFileAtomic(target, ".gota-site-*.tmp", data, 0o755, 0o644); err != nil {
+	if err := writeFileAtomic(target, ".guta-site-*.tmp", data, 0o755, 0o644); err != nil {
 		return err
 	}
 	w.recordWritten(norm, int64(len(data)))
@@ -163,7 +163,7 @@ func (w *SiteWriter) WriteStream(relPath string, r io.Reader) error {
 		return err
 	}
 	target := filepath.Join(w.dir, filepath.FromSlash(norm))
-	n, err := writeStreamAtomic(target, ".gota-site-*.tmp", r, 0o755, 0o644)
+	n, err := writeStreamAtomic(target, ".guta-site-*.tmp", r, 0o755, 0o644)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func (w *SiteWriter) WriteStream(relPath string, r io.Reader) error {
 	return nil
 }
 
-// Commit ensures .nojekyll exists, writes .gota-site-manifest.json, and deletes
+// Commit ensures .nojekyll exists, writes .guta-site-manifest.json, and deletes
 // stale files recorded in the previous manifest (plus any directories that become
 // empty as a result). Non-manifest user files are never removed.
 func (w *SiteWriter) Commit() (WriteResult, error) {
@@ -202,7 +202,7 @@ func (w *SiteWriter) Commit() (WriteResult, error) {
 	}
 	manifestBytes = append(manifestBytes, '\n')
 	manifestPath := filepath.Join(w.dir, ManifestFilename)
-	if err := writeFileAtomic(manifestPath, ".gota-manifest-*.tmp", manifestBytes, 0o755, 0o644); err != nil {
+	if err := writeFileAtomic(manifestPath, ".guta-manifest-*.tmp", manifestBytes, 0o755, 0o644); err != nil {
 		return WriteResult{}, err
 	}
 

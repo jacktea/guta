@@ -187,7 +187,7 @@ test("markdown preview parser mirrors sec_<n> sections and escapes unsafe conten
   const h1 = root.querySelector("h1");
   assert.ok(h1);
   assert.equal(h1!.getAttribute("data-anchor"), "sec_2");
-  const pre = root.querySelector("pre.gota-md-code-block");
+  const pre = root.querySelector("pre.guta-md-code-block");
   assert.ok(pre);
   assert.ok(pre!.textContent?.includes("# not a heading"));
   assert.equal(root.querySelectorAll("h1").length, 1);
@@ -195,14 +195,14 @@ test("markdown preview parser mirrors sec_<n> sections and escapes unsafe conten
   const images = root.querySelectorAll("img");
   assert.equal(images.length, 1);
   assert.equal(images[0].getAttribute("src"), `mygo://asset/${SHA_A}`);
-  assert.equal(root.querySelectorAll(".gota-md-blocked-image").length, 3);
-  assert.equal(root.querySelectorAll(".gota-md-blocked-link").length, 1);
+  assert.equal(root.querySelectorAll(".guta-md-blocked-image").length, 3);
+  assert.equal(root.querySelectorAll(".guta-md-blocked-link").length, 1);
   assert.equal(root.querySelector("script"), null);
-  const docLink = root.querySelector("a.gota-md-doc-link") as HTMLElement | null;
+  const docLink = root.querySelector("a.guta-md-doc-link") as HTMLElement | null;
   assert.ok(docLink);
   assert.equal(docLink!.getAttribute("data-kdoc-doc-id"), "doc_target");
   assert.equal(docLink!.getAttribute("data-kdoc-anchor"), "sec_2");
-  const rootLink = root.querySelector("a.gota-md-doc-link") as HTMLElement;
+  const rootLink = root.querySelector("a.guta-md-doc-link") as HTMLElement;
   rootLink.dispatchEvent(new win.Event("click", { bubbles: true, cancelable: true }) as unknown as Event);
   assert.deepEqual(opened, [{ docId: "doc_target", anchor: "sec_2" }]);
 
@@ -337,13 +337,13 @@ test("markdown plugin mounts CodeMirror, switches modes, restores view state and
     const anchorHeading = container.querySelector("[data-anchor='sec_2']");
     assert.ok(anchorHeading);
     assert.ok(
-      anchorHeading!.classList.contains("gota-markdown-anchor-highlight") ||
-        container.querySelector(".gota-markdown-line-highlight"),
+      anchorHeading!.classList.contains("guta-markdown-anchor-highlight") ||
+        container.querySelector(".guta-markdown-line-highlight"),
       "expected anchor highlight in preview or editor",
     );
 
     // In-plugin toolbar is removed; mode toggles are driven via host hook.
-    assert.equal(container.querySelector(".gota-markdown-toolbar"), null);
+    assert.equal(container.querySelector(".guta-markdown-toolbar"), null);
     instance.setMarkdownMode!("read");
     assert.equal(instance.getViewState().mode, "read");
     const sourcePane = container.querySelector(
@@ -358,7 +358,7 @@ test("markdown plugin mounts CodeMirror, switches modes, restores view state and
     assert.equal(previewPane.style.display, "none");
 
     // Host shortcut passthrough.
-    const root = container.querySelector(".gota-markdown-plugin") as HTMLElement;
+    const root = container.querySelector(".guta-markdown-plugin") as HTMLElement;
     root.dispatchEvent(
       new win.KeyboardEvent("keydown", {
         key: "s",
@@ -396,7 +396,7 @@ test("markdown plugin pastes/drops images through host upload without base64 fal
     await instance.load(
       markdownPayload({ markdown_text: content }),
     );
-    const root = container.querySelector(".gota-markdown-plugin") as HTMLElement;
+    const root = container.querySelector(".guta-markdown-plugin") as HTMLElement;
 
     const file = new win.File(["fake-png"], "paste.png", {
       type: "image/png",
@@ -483,7 +483,7 @@ test("markdown plugin pastes/drops images through host upload without base64 fal
         type: "image/png",
       }) as unknown as File;
       const failRoot = failingContainer.querySelector(
-        ".gota-markdown-plugin",
+        ".guta-markdown-plugin",
       ) as HTMLElement;
       const failEv = new win.Event("drop", {
         bubbles: true,
@@ -664,7 +664,7 @@ test("markdown plugin convert button respects locale, flushes dirty edits, and s
   const instance = await mountMarkdownPlugin(container, host);
   try {
     await instance.load(markdownPayload({ markdown_text: "# Title\n\nBody\n" }));
-    assert.equal(container.querySelector(".gota-markdown-toolbar"), null);
+    assert.equal(container.querySelector(".guta-markdown-toolbar"), null);
     assert.equal(container.querySelector("[data-testid='markdown-convert-kdoc']"), null);
 
     // Locale update switches conversion status text dynamically.
@@ -679,7 +679,7 @@ test("markdown plugin convert button respects locale, flushes dirty edits, and s
       value: { files: [file], items: [] },
       configurable: true,
     });
-    container.querySelector(".gota-markdown-plugin")!.dispatchEvent(pasteEv);
+    container.querySelector(".guta-markdown-plugin")!.dispatchEvent(pasteEv);
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(instance.probeDirty().dirty, true);
 

@@ -117,7 +117,7 @@ async function mountDrawingPlugin(
 ): Promise<DocumentPluginInstance> {
   const doc = container.ownerDocument;
   const root = doc.createElement("div");
-  root.className = "gota-drawing-plugin";
+  root.className = "guta-drawing-plugin";
   root.setAttribute("data-plugin-id", "drawing");
   root.style.display = "flex";
   root.style.flexDirection = "column";
@@ -127,13 +127,13 @@ async function mountDrawingPlugin(
   root.style.boxSizing = "border-box";
 
   const statusEl = doc.createElement("div");
-  statusEl.className = "gota-drawing-status-banner";
+  statusEl.className = "guta-drawing-status-banner";
   statusEl.setAttribute("data-testid", "drawing-save-status");
   statusEl.setAttribute("role", "status");
   statusEl.hidden = true;
 
   const stage = doc.createElement("div");
-  stage.className = "gota-drawing-stage";
+  stage.className = "guta-drawing-stage";
   stage.setAttribute("data-testid", "drawing-stage");
   stage.style.position = "relative";
   stage.style.flex = "1 1 auto";
@@ -300,7 +300,7 @@ async function mountDrawingPlugin(
         : "";
 
     const wrapper = doc.createElement("div");
-    wrapper.className = "gota-drawing-conflict";
+    wrapper.className = "guta-drawing-conflict";
     wrapper.setAttribute("data-testid", "drawing-conflict-view");
     wrapper.setAttribute("data-conflict-id", conflictId);
     wrapper.style.display = "flex";
@@ -317,7 +317,7 @@ async function mountDrawingPlugin(
     wrapper.appendChild(heading);
 
     const compare = doc.createElement("div");
-    compare.className = "gota-drawing-conflict-compare";
+    compare.className = "guta-drawing-conflict-compare";
     compare.style.display = "grid";
     compare.style.gridTemplateColumns = "1fr 1fr";
     compare.style.gap = "10px";
@@ -331,9 +331,9 @@ async function mountDrawingPlugin(
       missingNote = "无 SVG 预览快照",
     ) => {
       const panel = doc.createElement("section");
-      panel.className = "gota-drawing-conflict-side";
+      panel.className = "guta-drawing-conflict-side";
       panel.setAttribute("data-testid", testId);
-      panel.style.border = "1px solid var(--gota-border, #e4e4e4)";
+      panel.style.border = "1px solid var(--guta-border, #e4e4e4)";
       panel.style.borderRadius = "8px";
       panel.style.padding = "8px";
       panel.style.display = "flex";
@@ -347,7 +347,7 @@ async function mountDrawingPlugin(
       panel.appendChild(h3);
       if (src) {
         const img = doc.createElement("img");
-        img.className = "gota-drawing-conflict-svg";
+        img.className = "guta-drawing-conflict-svg";
         img.src = src;
         img.alt = label;
         img.style.width = "100%";
@@ -359,7 +359,7 @@ async function mountDrawingPlugin(
       } else {
         const missing = doc.createElement("p");
         missing.textContent = missingNote;
-        missing.style.color = "var(--gota-muted, #707070)";
+        missing.style.color = "var(--guta-muted, #707070)";
         panel.appendChild(missing);
       }
       return panel;
@@ -378,7 +378,7 @@ async function mountDrawingPlugin(
     wrapper.appendChild(compare);
 
     const actions = doc.createElement("div");
-    actions.className = "gota-drawing-conflict-actions";
+    actions.className = "guta-drawing-conflict-actions";
     actions.style.display = "flex";
     actions.style.gap = "8px";
     actions.style.flexWrap = "wrap";

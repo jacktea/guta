@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func storePDFNode(t *testing.T, v *vault.Vault, title, filename string, tags []string, annotationsObjectID string) (*vault.Node, []byte) {

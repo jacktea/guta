@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jacktea/gota/internal/agent"
+	"github.com/jacktea/guta/internal/agent"
 )
 
 // AiAuthoringRuntime is optionally implemented by EditorRuntime to push
@@ -18,14 +18,14 @@ type AiAuthoringRuntime interface {
 }
 
 // EmitAiAuthoringEvent dispatches one streaming event to
-// window.__gotaAiAuthoring.dispatch(ev) inside the reused WebView.
+// window.__gutaAiAuthoring.dispatch(ev) inside the reused WebView.
 func (r *PageEditorRuntime) EmitAiAuthoringEvent(ctx context.Context, ev agent.AuthoringEvent) error {
 	payload, err := json.Marshal(ev)
 	if err != nil {
 		return fmt.Errorf("desktop: encode ai authoring event: %w", err)
 	}
 	_, err = r.eval(ctx, fmt.Sprintf(`
-const api = window.__gotaAiAuthoring;
+const api = window.__gutaAiAuthoring;
 if (!api || typeof api.dispatch !== "function") return false;
 api.dispatch(%s);
 return true;
@@ -44,7 +44,7 @@ func (r *PageEditorRuntime) OpenDocumentAiModal(ctx context.Context, action stri
 		return fmt.Errorf("desktop: encode ai action: %w", err)
 	}
 	_, err = r.eval(ctx, fmt.Sprintf(`
-const api = window.__gotaAiAuthoring;
+const api = window.__gutaAiAuthoring;
 if (!api || typeof api.openDocumentAi !== "function") return false;
 return api.openDocumentAi(%s);
 `, actJSON))

@@ -10,8 +10,8 @@ import (
 
 	"github.com/jacktea/DocFabric/pkg/kdoc"
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
-	"github.com/jacktea/gota/internal/llm"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/llm"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 const (
@@ -168,7 +168,7 @@ func actionInstruction(action, scope, tone, targetLocale string) string {
 func buildAuthoringPrompts(req AuthoringRequest, citations []map[string]any) (string, string) {
 	scope := normalizeAuthoringScope(req.Scope)
 	sysLines := []string{
-		"你是 Gota 知识库编辑器内的 AI 写作助手。",
+		"你是 Guta 知识库编辑器内的 AI 写作助手。",
 		"任务：" + actionInstruction(req.Action, scope, req.Tone, req.TargetLocale),
 		"输出规则：",
 		"1. 直接输出最终可插入文档的 Markdown 正文，不要输出寒暄、解释、前言、总结或“以下是修改后的内容”。",

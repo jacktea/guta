@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func strPtr(s string) *string { return &s }

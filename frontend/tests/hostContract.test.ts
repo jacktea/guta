@@ -10,11 +10,11 @@ import {
   isSafeRenderImageSrc,
 } from "@docfabric/kdoc-editor-bundle/renderer";
 import {
-  GOTA_ALLOWED_IMAGE_SCHEMES,
-  GOTA_HOST_SHORTCUTS,
-  GOTA_IMAGE_SOURCE_MODE,
-  GOTA_INSERT_KINDS,
-  createGotaResourceAdapter,
+  GUTA_ALLOWED_IMAGE_SCHEMES,
+  GUTA_HOST_SHORTCUTS,
+  GUTA_IMAGE_SOURCE_MODE,
+  GUTA_INSERT_KINDS,
+  createGutaResourceAdapter,
   createSpikeSampleDocument,
   isValidDrawingId,
 } from "../src/editorConfig.ts";
@@ -90,7 +90,7 @@ after(() => {
 test("asset-only policy allows mygo://asset/<sha256> and blocks illegal schemes", async () => {
   const validSha =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-  const adapter = createGotaResourceAdapter();
+  const adapter = createGutaResourceAdapter();
 
   assert.equal(adapter.imageSourceMode, "asset-only");
   assert.deepEqual(adapter.allowedImageSchemes, ["mygo"]);
@@ -102,7 +102,7 @@ test("asset-only policy allows mygo://asset/<sha256> and blocks illegal schemes"
   const policy = {
     allowRelative: false,
     allowLoopbackHttp: false,
-    allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+    allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
   };
   assert.equal(
     isSafeRenderImageSrc(`mygo://asset/${validSha}`, policy),
@@ -142,7 +142,7 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
   const routed: string[] = [];
   const sampleSha =
     "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae";
-  const adapter = createGotaResourceAdapter();
+  const adapter = createGutaResourceAdapter();
   const sampleDoc = createSpikeSampleDocument(sampleSha);
 
   let ready = false;
@@ -150,10 +150,10 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
     root.render(
       React.createElement(KdocEditor, {
         defaultValue: sampleDoc,
-        imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-        allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+        imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+        allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
         resourceAdapter: adapter,
-        ignoredShortcuts: [...GOTA_HOST_SHORTCUTS],
+        ignoredShortcuts: [...GUTA_HOST_SHORTCUTS],
         onHostShortcut: (shortcut) => {
           routed.push(shortcut);
         },
@@ -202,8 +202,8 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
             },
           ],
         },
-        imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-        allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+        imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+        allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
         resourceAdapter: adapter,
       }),
     );
@@ -225,10 +225,10 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
       React.createElement(KdocEditor, {
         key: "shortcut-check",
         defaultValue: sampleDoc,
-        imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-        allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+        imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+        allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
         resourceAdapter: adapter,
-        ignoredShortcuts: [...GOTA_HOST_SHORTCUTS],
+        ignoredShortcuts: [...GUTA_HOST_SHORTCUTS],
         onHostShortcut: (shortcut) => {
           routed.push(shortcut);
         },
@@ -284,8 +284,8 @@ test("KdocEditor consumes Mod-k for link dialog and routes host shortcuts via on
   container.remove();
 });
 
-test("Gota insertKinds enables drawingBlock while keeping image insertion", () => {
-  const kinds = GOTA_INSERT_KINDS.map(([kind]) => kind);
+test("Guta insertKinds enables drawingBlock while keeping image insertion", () => {
+  const kinds = GUTA_INSERT_KINDS.map(([kind]) => kind);
   assert.ok(kinds.includes("drawingBlock"), "drawingBlock must be available in insert menus");
   assert.ok(kinds.includes("image"));
   assert.ok(kinds.includes("image-upload"));
@@ -465,14 +465,14 @@ test("uploadAssetViaBridge sends bytes to Go and never falls back to Base64", as
   assert.equal(payload.media_type, "image/png");
   assert.equal(payload.data_base64, "iVBORw0KGgo=");
 
-  const adapter = createGotaResourceAdapter({
+  const adapter = createGutaResourceAdapter({
     uploadAsset: async () => ({ assetId: sha.toUpperCase(), mediaType: "image/png" }),
   });
   const result = await adapter.uploadImage!(file);
   assert.equal(result.assetId, sha);
   assert.equal(result.assetVersion, 1);
 
-  const badAdapter = createGotaResourceAdapter({
+  const badAdapter = createGutaResourceAdapter({
     uploadAsset: async () => ({
       assetId: "data:image/png;base64,iVBORw0KGgo=",
     }),
@@ -559,18 +559,18 @@ test("App reuses one editor instance across host document switches and restores 
       (container.textContent ?? "").includes("Alpha document body"),
       `expected Alpha doc in DOM, got ${container.textContent}`,
     );
-    const hostApi = (win as unknown as { __gotaHost?: { probe: () => { doc_id: string; dirty: boolean } } }).__gotaHost;
-    assert.ok(hostApi, "expected window.__gotaHost runtime contract");
+    const hostApi = (win as unknown as { __gutaHost?: { probe: () => { doc_id: string; dirty: boolean } } }).__gutaHost;
+    assert.ok(hostApi, "expected window.__gutaHost runtime contract");
     assert.equal(hostApi.probe().doc_id, "doc-a");
     assert.equal(hostApi.probe().dirty, false);
 
     const pmBefore = container.querySelector(".ProseMirror");
-    const hostEl = container.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    const hostEl = container.querySelector(".guta-editor-host") as unknown as HTMLElement;
     assert.ok(pmBefore && hostEl);
 
     // Apply a host tab switch through the same editor instance (replaceDocument path).
     await act(async () => {
-      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument(payloadB);
+      (win as unknown as { __gutaHost: { applyHostDocument: (p: unknown) => boolean } }).__gutaHost.applyHostDocument(payloadB);
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
     const pmAfter = container.querySelector(".ProseMirror");
@@ -583,7 +583,7 @@ test("App reuses one editor instance across host document switches and restores 
 
     // Switching back restores document A and its scroll offset.
     await act(async () => {
-      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument(payloadA);
+      (win as unknown as { __gutaHost: { applyHostDocument: (p: unknown) => boolean } }).__gutaHost.applyHostDocument(payloadA);
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
     assert.equal(container.querySelector(".ProseMirror"), pmBefore);
@@ -603,15 +603,15 @@ test("App reuses one editor instance across host document switches and restores 
 
     // Diff view mode swaps to placeholder while keeping the editor mounted.
     await act(async () => {
-      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument({
+      (win as unknown as { __gutaHost: { applyHostDocument: (p: unknown) => boolean } }).__gutaHost.applyHostDocument({
         ...payloadA,
         view_mode: "diff",
       });
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    assert.ok(container.querySelector("[data-testid='gota-diff-placeholder']"));
+    assert.ok(container.querySelector("[data-testid='guta-diff-placeholder']"));
     assert.equal(
-      (container.querySelector(".gota-editor-host") as unknown as HTMLElement).dataset.viewMode,
+      (container.querySelector(".guta-editor-host") as unknown as HTMLElement).dataset.viewMode,
       "diff",
     );
   } finally {
@@ -707,7 +707,7 @@ test("host hot refresh passes preserveSelection/addToHistory/emitUpdate replace 
 test("resource adapter resolves read-only drawing snapshots over mygo://drawing", async () => {
   assert.equal(isValidDrawingId("drw_1"), true);
   assert.equal(isValidDrawingId("../bad"), false);
-  const adapter = createGotaResourceAdapter({
+  const adapter = createGutaResourceAdapter({
     getDrawingPreview: async (drawingId, version) => {
       if (drawingId === "drw_1" && version === 2) {
         return { src: "mygo://drawing/drw_1/2", title: "Arch Board" };
@@ -723,11 +723,11 @@ test("resource adapter resolves read-only drawing snapshots over mygo://drawing"
   assert.equal(await adapter.resolveDrawing!("drw_1", 0), null);
 
   // Unsafe or non-mygo sources are rejected rather than rendered.
-  const unsafeAdapter = createGotaResourceAdapter({
+  const unsafeAdapter = createGutaResourceAdapter({
     getDrawingPreview: async () => ({ src: "https://evil.example/a.svg" }),
   });
   assert.equal(await unsafeAdapter.resolveDrawing!("drw_1", 2), null);
-  const throwingAdapter = createGotaResourceAdapter({
+  const throwingAdapter = createGutaResourceAdapter({
     getDrawingPreview: async () => {
       throw new Error("bridge down");
     },
@@ -842,7 +842,7 @@ test("App renders imported drawingBlock snapshot preview and unavailable placeho
 
     // Missing snapshot renders the static unavailable placeholder rather than an <img>.
     await act(async () => {
-      const hostApi = (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost;
+      const hostApi = (win as unknown as { __gutaHost: { applyHostDocument: (p: unknown) => boolean } }).__gutaHost;
       hostApi.applyHostDocument({
         ...payload,
         kdoc: drawingDoc("drw_missing", "Missing Board"),
@@ -1051,7 +1051,7 @@ test("resourceAdapter.resolveDocumentTitle resolves via the Go host bridge", asy
     },
   };
   try {
-    const adapter = createGotaResourceAdapter();
+    const adapter = createGutaResourceAdapter();
     const resolved = await adapter.resolveDocumentTitle!("doc-b", "zh");
     assert.deepEqual(resolved, { title: "目标标题" });
     assert.deepEqual(calls[0], {
@@ -1181,14 +1181,14 @@ test("App [[ picker inserts documentLink mark, links panel navigates, and scroll
     });
     assert.ok(container.textContent?.includes("hello [["));
 
-    const hostEl = container.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    const hostEl = container.querySelector(".guta-editor-host") as unknown as HTMLElement;
     assert.ok(hostEl);
     const hostApi = (win as unknown as {
-      __gotaHost?: {
+      __gutaHost?: {
         probe: () => { doc_id: string; kdoc: Record<string, unknown> };
         scrollToBlock: (blockId: string, opts?: { highlightMs?: number }) => boolean;
       };
-    }).__gotaHost;
+    }).__gutaHost;
     assert.ok(hostApi);
     assert.equal(typeof hostApi.scrollToBlock, "function");
 
@@ -1239,14 +1239,14 @@ test("App [[ picker inserts documentLink mark, links panel navigates, and scroll
     );
 
     // Document links panel renders outlinks/backlinks and navigates via bridge.
-    // Floating links toggle is removed in favor of the host nav bar button; toggle via window.__gotaHost.
+    // Floating links toggle is removed in favor of the host nav bar button; toggle via window.__gutaHost.
     assert.equal(
       container.querySelector("[data-testid='toggle-links-panel']"),
       null,
       "floating toggle-links-panel button must not obstruct editor canvas",
     );
     await act(async () => {
-      const api = (win as unknown as { __gotaHost: { toggleLinksPanel: () => boolean } }).__gotaHost;
+      const api = (win as unknown as { __gutaHost: { toggleLinksPanel: () => boolean } }).__gutaHost;
       assert.equal(api.toggleLinksPanel(), true);
       await new Promise((resolve) => setTimeout(resolve, 40));
     });
@@ -1364,7 +1364,7 @@ test("App selection toolbar onRequestDocumentLink opens picker and applies a sta
       option.click();
       await new Promise((resolve) => setTimeout(resolve, 40));
     });
-    const hostApi = (win as unknown as { __gotaHost?: { probe: () => { kdoc: Record<string, unknown> } } }).__gotaHost;
+    const hostApi = (win as unknown as { __gutaHost?: { probe: () => { kdoc: Record<string, unknown> } } }).__gutaHost;
     const marks = collectDocumentLinkMarks(hostApi!.probe().kdoc);
     assert.equal(marks.length, 1, `expected applied documentLink mark, kdoc=${JSON.stringify(hostApi!.probe().kdoc)}`);
     assert.equal(marks[0].documentId, "doc-target");
@@ -1641,12 +1641,12 @@ test("App renders KdocDiffView in merge mode and handles onDecisionChange", asyn
     const diffRoot = container.querySelector("[data-kdoc-diff]");
     assert.ok(diffRoot, "expected KdocDiffView to render for content conflict");
     assert.equal(diffRoot.getAttribute("data-diff-mode"), "merge");
-    assert.equal(container.querySelector("[data-testid='gota-diff-placeholder']"), null);
+    assert.equal(container.querySelector("[data-testid='guta-diff-placeholder']"), null);
     assert.ok((container.textContent ?? "").includes("本地 (Local)"));
     assert.ok((container.textContent ?? "").includes("远端 (Remote)"));
     const hostApi = (
       win as unknown as {
-        __gotaHost?: {
+        __gutaHost?: {
           getConflictMergeResult: () => {
             conflict_id: string;
             decisions: Record<string, "left" | "right">;
@@ -1655,7 +1655,7 @@ test("App renders KdocDiffView in merge mode and handles onDecisionChange", asyn
           } | null;
         };
       }
-    ).__gotaHost;
+    ).__gutaHost;
     assert.ok(hostApi);
     assert.equal(hostApi!.getConflictMergeResult()!.error, "");
     assert.equal(
@@ -1682,7 +1682,7 @@ test("App renders KdocDiffView in merge mode and handles onDecisionChange", asyn
 
     // Metadata-only conflict renders lightweight notice and no KdocDiffView.
     await act(async () => {
-      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument({
+      (win as unknown as { __gutaHost: { applyHostDocument: (p: unknown) => boolean } }).__gutaHost.applyHostDocument({
         ...payload,
         tab_id: "conflict_c2",
         conflict_merge: {
@@ -1698,7 +1698,7 @@ test("App renders KdocDiffView in merge mode and handles onDecisionChange", asyn
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
     assert.equal(container.querySelector("[data-kdoc-diff]"), null);
-    assert.ok(container.querySelector("[data-testid='gota-metadata-conflict-notice']"));
+    assert.ok(container.querySelector("[data-testid='guta-metadata-conflict-notice']"));
   } finally {
     await act(async () => {
       root.unmount();
@@ -1898,7 +1898,7 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 80));
     });
-    const proposalRoot = container.querySelector("[data-testid='gota-proposal-diff']");
+    const proposalRoot = container.querySelector("[data-testid='guta-proposal-diff']");
     assert.ok(proposalRoot, "expected proposal diff container");
     assert.equal(proposalRoot!.getAttribute("data-stale"), "true");
     const diffRoot = proposalRoot!.querySelector("[data-kdoc-diff]");
@@ -1908,7 +1908,7 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
     assert.ok((container.textContent ?? "").includes("提案目标 (Proposal)"));
     const hostApi = (
       win as unknown as {
-        __gotaHost?: {
+        __gutaHost?: {
           getProposalMergeResult: () => {
             proposal_id: string;
             decisions: Record<string, "left" | "right">;
@@ -1917,7 +1917,7 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
           } | null;
         };
       }
-    ).__gotaHost;
+    ).__gutaHost;
     assert.ok(hostApi);
     assert.equal(hostApi!.getProposalMergeResult()!.proposal_id, "prop_1");
     assert.equal(hostApi!.getProposalMergeResult()!.error, "");
@@ -1939,7 +1939,7 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
     assert.deepEqual(result!.decisions, { "blk-p1": "right" });
 
     await act(async () => {
-      (win as unknown as { __gotaHost: { applyHostDocument: (p: unknown) => boolean } }).__gotaHost.applyHostDocument({
+      (win as unknown as { __gutaHost: { applyHostDocument: (p: unknown) => boolean } }).__gutaHost.applyHostDocument({
         ...payload,
         tab_id: "proposal_prop_2",
         proposal_merge: {
@@ -1957,7 +1957,7 @@ test("App renders stale proposal KdocDiffView merge view and applies decisions",
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
     assert.equal(container.querySelector("[data-kdoc-diff]"), null);
-    assert.ok(container.querySelector("[data-testid='gota-metadata-proposal-notice']"));
+    assert.ok(container.querySelector("[data-testid='guta-metadata-proposal-notice']"));
   } finally {
     await act(async () => {
       root.unmount();
@@ -2018,7 +2018,7 @@ test("App reports selected editor block IDs to Go host for AI context", async ()
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 80));
     });
-    const hostEl = container.querySelector(".gota-editor-host") as unknown as HTMLElement;
+    const hostEl = container.querySelector(".guta-editor-host") as unknown as HTMLElement;
     assert.ok(hostEl, "expected editor host");
     const found = findTextNode(container, "Selected block alpha");
     assert.ok(found);
@@ -2102,7 +2102,7 @@ test("normalizeKdocForEditor ensures empty documents replace with a blank paragr
     });
     const text = container.textContent ?? "";
     assert.ok(
-      !text.includes("Gota Desktop Bootstrap Spike"),
+      !text.includes("Guta Desktop Bootstrap Spike"),
       `empty document must not display bootstrap spike content, got: ${text}`,
     );
   } finally {

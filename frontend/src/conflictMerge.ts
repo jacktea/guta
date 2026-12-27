@@ -7,8 +7,8 @@ import {
   type KdocDiffSideInput,
 } from "@docfabric/kdoc-editor-bundle/diff";
 import {
-  GOTA_ALLOWED_IMAGE_SCHEMES,
-  GOTA_IMAGE_SOURCE_MODE,
+  GUTA_ALLOWED_IMAGE_SCHEMES,
+  GUTA_IMAGE_SOURCE_MODE,
 } from "./editorConfig.ts";
 
 export type ConflictSideChoice = "local" | "remote";
@@ -203,8 +203,8 @@ export function computeMergedKdoc(
   const left = kdocSideInput(leftLabel, leftKdoc);
   const right = kdocSideInput(rightLabel, rightKdoc);
   const normalizeOptions = {
-    imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-    allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+    imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+    allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
     allowLoopbackHttp: false,
   } as const;
   const normalizedLeft = normalizeDiffInput(left, normalizeOptions);

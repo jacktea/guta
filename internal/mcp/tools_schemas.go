@@ -202,7 +202,7 @@ func toolSyncTriggerDef() ToolDefinition {
 func toolUIOpenDocDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolUIOpenDoc,
-		Description: "Open a document in the running Gota GUI (selects/activates its editor tab and optionally scrolls to block_id). Requires a running GUI; headless mode returns ui_unavailable.",
+		Description: "Open a document in the running Guta GUI (selects/activates its editor tab and optionally scrolls to block_id). Requires a running GUI; headless mode returns ui_unavailable.",
 		InputSchema: objSchema(map[string]any{
 			"doc_id":   stringProp("Document node id."),
 			"block_id": stringProp("Optional block id to scroll/highlight."),
@@ -213,7 +213,7 @@ func toolUIOpenDocDef() ToolDefinition {
 func toolUIOpenDiffDef() ToolDefinition {
 	return ToolDefinition{
 		Name:        ToolUIOpenDiff,
-		Description: "Open the proposal review KdocDiffView (merge mode) in the running Gota GUI. If proposal_id is omitted, opens the latest pending proposal for doc_id. Stale proposals show latest local doc vs proposal target for manual block-level merge. Requires a running GUI; headless mode returns ui_unavailable.",
+		Description: "Open the proposal review KdocDiffView (merge mode) in the running Guta GUI. If proposal_id is omitted, opens the latest pending proposal for doc_id. Stale proposals show latest local doc vs proposal target for manual block-level merge. Requires a running GUI; headless mode returns ui_unavailable.",
 		InputSchema: objSchema(map[string]any{
 			"doc_id":      stringProp("Document id (used to pick the latest pending proposal if proposal_id omitted)."),
 			"proposal_id": stringProp("Proposal id to review."),

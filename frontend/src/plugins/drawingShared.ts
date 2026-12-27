@@ -159,7 +159,7 @@ export function parseDrawingSchemaJson(
 
 /**
  * Normalize a loaded ViewSchema for @drawing-board/designer.
- * Older Gota builds wrote DefaultDrawingSchemaJSON without `settings`, which
+ * Older Guta builds wrote DefaultDrawingSchemaJSON without `settings`, which
  * the designer rejects with "View settings must be an object." (locking the
  * board in an error state). Patch missing `settings` from createEmptyViewSchema().
  */
@@ -201,13 +201,13 @@ export const EMBEDDED_DESIGNER_CHROME_CSS = `
   .command-bar [data-role="command-download"] {
     display: none !important;
   }
-  .gota-drawing-chrome-actions {
+  .guta-drawing-chrome-actions {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
   }
-  .command-bar button.gota-drawing-chrome-btn {
+  .command-bar button.guta-drawing-chrome-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -221,15 +221,15 @@ export const EMBEDDED_DESIGNER_CHROME_CSS = `
     font-weight: 500;
     line-height: 1;
   }
-  .command-bar button.gota-drawing-chrome-close {
+  .command-bar button.guta-drawing-chrome-close {
     border-color: transparent;
     background: transparent;
     color: var(--db-text);
   }
-  .command-bar button.gota-drawing-chrome-close:hover:not(:disabled) {
+  .command-bar button.guta-drawing-chrome-close:hover:not(:disabled) {
     background: var(--db-panel-strong, var(--db-surface-secondary, rgba(15, 23, 42, 0.06)));
   }
-  .gota-drawing-dirty-badge {
+  .guta-drawing-dirty-badge {
     display: inline-flex;
     align-items: center;
     gap: 4px;

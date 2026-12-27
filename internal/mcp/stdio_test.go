@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/mcp"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/mcp"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("GOTA_MCP_STDIO_HELPER") == "1" {
+	if os.Getenv("GUTA_MCP_STDIO_HELPER") == "1" {
 		os.Exit(mcp.RunCLI([]string{"mcp"}, os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
@@ -92,15 +92,15 @@ func startStdioHelper(t *testing.T, runtimeDir, appSupportDir string) *stdioProc
 		if idx := strings.IndexByte(kv, '='); idx >= 0 {
 			name = kv[:idx]
 		}
-		if strings.HasPrefix(name, "GOTA_") {
+		if strings.HasPrefix(name, "GUTA_") {
 			continue
 		}
 		env = append(env, kv)
 	}
 	env = append(env,
-		"GOTA_MCP_STDIO_HELPER=1",
-		"GOTA_RUNTIME_DIR="+runtimeDir,
-		"GOTA_APP_SUPPORT_DIR="+appSupportDir,
+		"GUTA_MCP_STDIO_HELPER=1",
+		"GUTA_RUNTIME_DIR="+runtimeDir,
+		"GUTA_APP_SUPPORT_DIR="+appSupportDir,
 	)
 	cmd.Env = env
 	stdin, err := cmd.StdinPipe()

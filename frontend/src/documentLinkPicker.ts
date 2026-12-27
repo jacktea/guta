@@ -418,7 +418,7 @@ export function collectDocumentLinkMarks(kdoc: unknown): DocumentLinkMarkInfo[] 
   return out;
 }
 
-/** Collects ordinary link marks (must never carry kdoc:// URIs in Gota). */
+/** Collects ordinary link marks (must never carry kdoc:// URIs in Guta). */
 export function collectOrdinaryLinkHrefs(kdoc: unknown): string[] {
   const out: string[] = [];
   const walk = (node: unknown): void => {

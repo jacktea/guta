@@ -1,6 +1,6 @@
 # DocFabric 资产抽离与改造需求及技术方案
 
-本文档用于指导在 **DocFabric** 仓库中完成可复用资产的解耦与增强改造，使其 Go 核心引擎（`pkg/kdoc` / `pkg/transfer`）与前端编辑器/对比组件（`@docfabric/kdoc-editor` / `@docfabric/kdoc-tiptap` / `@docfabric/kdoc-renderer` / `@docfabric/kdoc-markdown` / `@docfabric/kdoc-diff`）能够被外部本地桌面客户端（如 `gota`）无侵入复用，同时 100% 保持 DocFabric 现有服务端与管理端契约稳定。
+本文档用于指导在 **DocFabric** 仓库中完成可复用资产的解耦与增强改造，使其 Go 核心引擎（`pkg/kdoc` / `pkg/transfer`）与前端编辑器/对比组件（`@docfabric/kdoc-editor` / `@docfabric/kdoc-tiptap` / `@docfabric/kdoc-renderer` / `@docfabric/kdoc-markdown` / `@docfabric/kdoc-diff`）能够被外部本地桌面客户端（如 `guta`）无侵入复用，同时 100% 保持 DocFabric 现有服务端与管理端契约稳定。
 
 > 本规格已于 2026-12-21 根据 DocFabric 代码现状与评审共识修订，与 DocFabric 仓库内的 `ADR-081`、`docs/design/reusable-kdoc-transfer-and-editor-sdk-spec.md`、`docs/plans/reusable-kdoc-transfer-and-editor-sdk-plan.md` 及 Epic `P2-E35`（`P2-T164`～`P2-T168`）保持一致。
 
@@ -10,7 +10,7 @@
 2. **纯 Go 无 CGO & Go 1.27.5 统一**：DocFabric 全仓与共享子模块 `pkg` 统一升级至 **Go `1.27.5`**（模块声明 `go 1.27.0`），确保 `CGO_ENABLED=0` 可跨平台编译并通过全量单测，适配 `egoist/mygo`。
 3. **双向兼容**：DocFabric 现有 `backend/cmd/server`、`backend/cmd/worker` 通过边界层适配继续使用原有 DB/S3 实现，现有 `pnpm toolchain:check && pnpm validate-contracts && pnpm codegen:check && pnpm lint && pnpm test && pnpm build` 必须 100% 通过。
 4. **分发方式**：
-   - **Go 侧（`pkg`）**：DocFabric 已为 public 仓库，通过标准 Go 子模块 Tag `pkg/v0.x.y`（模块路径 `github.com/jacktea/DocFabric/pkg`）分发；本地联调时 Gota 可通过 `go.work` 临时指向本地 `../DocFabric/pkg`。
+   - **Go 侧（`pkg`）**：DocFabric 已为 public 仓库，通过标准 Go 子模块 Tag `pkg/v0.x.y`（模块路径 `github.com/jacktea/DocFabric/pkg`）分发；本地联调时 Guta 可通过 `go.work` 临时指向本地 `../DocFabric/pkg`。
    - **前端侧**：5 个 `@docfabric/kdoc-*` 包（及可选单包 Bundle `@docfabric/kdoc-editor-bundle`）优先发布至**私有 npm Registry**（如 GitHub Packages 私有包或自建 Verdaccio），同时仓库保留 `pnpm pack:editor-sdk` 脚本产出标准 `.tgz`（自动将 `"workspace:*"` 替换为精确版本）供离线分发与仓库外冒烟验证。
 
 ## 2. Go 共享领域库抽离（`pkg/kdoc` + `pkg/transfer`）
@@ -118,11 +118,11 @@ func ExtractIndex(doc Document) ExtractedIndex
 ### 2.4 `pkg/transfer` 多文档引擎、接口与 `kdoc://` 约定
 
 1. **保留现有核心抽象，不退化为单文档接口**：
-   - 保留 `ExportBundle`、`BuildSpaceBundle`、`BuildSingleDocumentBundle` 与 `Resolver` / `MermaidResolver` / `DrawingResolver` / `FuncResolver` 多文档管线（直接支撑 Gota `doc_export` 的 `doc_ids[]` 与 `zip` 打包导出）；
+   - 保留 `ExportBundle`、`BuildSpaceBundle`、`BuildSingleDocumentBundle` 与 `Resolver` / `MermaidResolver` / `DrawingResolver` / `FuncResolver` 多文档管线（直接支撑 Guta `doc_export` 的 `doc_ids[]` 与 `zip` 打包导出）；
    - 在此基础上提供面向轻调用方的便捷入口（单文档/多文档 Markdown、DOCX、PDF、EPUB、`.dfpkg`）。
 2. **Mermaid 图表预渲染约定**：
    - Go 侧不内置 JS/Mermaid 渲染引擎；继续沿用 `transfer.CollectUniqueMermaidDiagrams(bundle)` 与 `MermaidResolver`。
-   - Gota 在导出含 Mermaid 块的文档到 PDF/DOCX 前，先提取去重 Mermaid 源码交由 WebView 预渲染为 PNG，再通过 `MermaidResolver` 注入 `ExportBundle`。
+   - Guta 在导出含 Mermaid 块的文档到 PDF/DOCX 前，先提取去重 Mermaid 源码交由 WebView 预渲染为 PNG，再通过 `MermaidResolver` 注入 `ExportBundle`。
 3. **带 BlockID 锚点的精简 Markdown 与 `kdoc://` 双向映射（收口至 `pkg/transfer/markdown`）**：
    - 沿用现有 `markdown.Options{IncludeBlockIDs: true}` 的锚点格式 **`<!-- id=<block_id> -->`**（统一替代旧草案的 `<!-- block:id -->`）；
    - 新增 `BlockIDFilter []string` 选项（非空时仅渲染指定块，用于 MCP `doc_read` 长文局部读取）；
@@ -191,7 +191,7 @@ func ApplyBlockOps(
 - **本地资源白名单透传**：当前 `@docfabric/kdoc-renderer` 的 `isSafeRenderImageSrc` 默认 `allowHttp: false` 且拒绝自定义协议，编辑器/渲染器内共 12 处调用写死 `{ allowRelative: true }`。须在 `isSafeExternalImageSrc` / `isSafeRenderImageSrc` / `KdocResourceAdapter` 全链路支持显式配置：
   - `allowLoopbackHttp?: boolean`（仅放行 `127.0.0.1`、`[::1]`、`localhost` 的 `http://`）；
   - `allowedImageSchemes?: readonly string[]`（例如 `["mygo"]`，拒绝 `javascript:` / `vbscript:` / `file:`）。
-- **强制 `asset-only` 与纯哈希 `assetId`**：Gota 集成 `KdocEditor` 时必须显式传入 `imageSourceMode="asset-only"`（防止缺省回退为 `external-allowed` 写入带 `src` 的非标准节点）并配置 `resourceAdapter`（`resolveImage` / `uploadImage` / `importExternalImage` / `resolveDocumentTitle`）；粘贴/拖入图片必须走 `uploadImage` 落盘，禁止静默降级为 Base64 data URI；`image.attrs.assetId` 与 `attachment.attrs.assetId` 仅存纯 `<sha256>`（无 `.` 扩展名，符合 KDoc `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`）。
+- **强制 `asset-only` 与纯哈希 `assetId`**：Guta 集成 `KdocEditor` 时必须显式传入 `imageSourceMode="asset-only"`（防止缺省回退为 `external-allowed` 写入带 `src` 的非标准节点）并配置 `resourceAdapter`（`resolveImage` / `uploadImage` / `importExternalImage` / `resolveDocumentTitle`）；粘贴/拖入图片必须走 `uploadImage` 落盘，禁止静默降级为 Base64 data URI；`image.attrs.assetId` 与 `attachment.attrs.assetId` 仅存纯 `<sha256>`（无 `.` 扩展名，符合 KDoc `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`）。
 
 ### 4.3 `KdocEditorHandle` 与快捷键透传
 

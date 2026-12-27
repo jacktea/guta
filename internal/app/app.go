@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/vault"
-	_ "github.com/jacktea/gota/internal/vault/adapters/kdoc"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/vault"
+	_ "github.com/jacktea/guta/internal/vault/adapters/kdoc"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 type exportMermaidRenderer = export.MermaidRenderer
@@ -83,7 +83,7 @@ func New() *App {
 // SetActiveVaultPersistence installs a local-only hook invoked whenever the
 // active vault changes (root path on create/open, empty string on close). The
 // GUI entrypoint wires this to platform.SaveActiveVaultPath so the headless
-// `gota mcp` CLI can open the same vault when the GUI is not running.
+// `guta mcp` CLI can open the same vault when the GUI is not running.
 func (a *App) SetActiveVaultPersistence(fn func(root string) error) {
 	if a == nil {
 		return

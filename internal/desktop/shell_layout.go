@@ -12,7 +12,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // TreeDropZone classifies where a dragged node lands relative to a target row.
@@ -923,7 +923,7 @@ func titleBarView(st *ShellState) {
 				}),
 			).
 			Children(func() {
-				ui.Text("Gota").Style(
+				ui.Text("Guta").Style(
 					s.FontSize(12),
 					s.FontWeight(s.Semibold),
 					s.TextColor(s.Palette.TextMuted),

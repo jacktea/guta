@@ -11,7 +11,7 @@ import type {
   SaveAckPayload,
 } from "./types.ts";
 
-export const IFRAME_PLUGIN_CHANNEL = "gota-plugin";
+export const IFRAME_PLUGIN_CHANNEL = "guta-plugin";
 export const IFRAME_HOST_QUERY = "host=parent";
 export const IFRAME_DEFAULT_SANDBOX = "allow-scripts allow-same-origin";
 export const IFRAME_SANDBOX = IFRAME_DEFAULT_SANDBOX;
@@ -177,8 +177,8 @@ async function mountIframePlugin(
   const win = doc.defaultView ?? (typeof window !== "undefined" ? window : null);
   const iframe = doc.createElement("iframe");
   iframe.setAttribute("sandbox", options.sandbox ?? IFRAME_DEFAULT_SANDBOX);
-  iframe.setAttribute("data-gota-plugin-id", options.id);
-  iframe.title = `Gota plugin ${options.id}`;
+  iframe.setAttribute("data-guta-plugin-id", options.id);
+  iframe.title = `Guta plugin ${options.id}`;
   iframe.src = buildIframePluginUrl(options.src);
   iframe.style.width = "100%";
   iframe.style.height = "100%";

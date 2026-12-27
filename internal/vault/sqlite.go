@@ -164,7 +164,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_docs USING fts5(
 	doc_id UNINDEXED,
 	title,
 	tags,
-	tokenize='gota_mixed'
+	tokenize='guta_mixed'
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_blocks USING fts5(
 	doc_id UNINDEXED,
@@ -174,7 +174,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_blocks USING fts5(
 	heading_level UNINDEXED,
 	ordinal UNINDEXED,
 	text,
-	tokenize='gota_mixed'
+	tokenize='guta_mixed'
 );
 `
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {

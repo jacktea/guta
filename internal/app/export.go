@@ -19,8 +19,8 @@ import (
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
 	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
 	"github.com/jacktea/DocFabric/pkg/transfer/typst"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // ExportFormat identifies one supported offline export format.
@@ -208,7 +208,7 @@ func (s *exportSource) build(ctx context.Context, resolver transfer.Resolver) (*
 	return transfer.BuildSpaceBundle(ctx, transfer.SpaceBundleInput{
 		SpaceID:     s.v.Meta().VaultID,
 		SpaceName:   s.spaceName,
-		ProjectName: "Gota",
+		ProjectName: "Guta",
 		RootNodeID:  s.rootID,
 		Locale:      s.locale,
 		ContentMode: transfer.ContentModeLatestDraft,
@@ -312,10 +312,10 @@ func (a *App) collectExportSource(ctx context.Context, v *vault.Vault, nodeIDs [
 			return src, nil
 		}
 	} else {
-		src.spaceName = "Gota Export"
+		src.spaceName = "Guta Export"
 	}
 	if src.spaceName == "" {
-		src.spaceName = "Gota Export"
+		src.spaceName = "Guta Export"
 	}
 
 	visited := make(map[string]bool)
@@ -473,11 +473,11 @@ func (a *App) ExportNodes(ctx context.Context, req ExportRequest) (*ExportResult
 		if src.single {
 			singleName = bundle.OrderedDocs[0].SanitizedName
 		} else {
-			singleName, _ = transfer.SanitizeFilename(bundle.SpaceName, "gota-export")
+			singleName, _ = transfer.SanitizeFilename(bundle.SpaceName, "guta-export")
 		}
 	}
 	if singleName == "" {
-		singleName = "gota-export"
+		singleName = "guta-export"
 	}
 
 	switch format {
@@ -625,7 +625,7 @@ func writeExportOutput(outPathRaw, filename string, data []byte) (string, error)
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return "", fmt.Errorf("app: create export output directory: %w", err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(abs), ".gota-export-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(abs), ".guta-export-*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("app: create export temp file: %w", err)
 	}
@@ -664,7 +664,7 @@ type dfNode struct {
 }
 
 // buildDFNodes normalizes the export tree to satisfy the .dfpkg space schema:
-// folders may only have folder parents. Gota also allows pure folders under a
+// folders may only have folder parents. Guta also allows pure folders under a
 // container document (Page-as-Folder); for .dfpkg those folders are represented
 // as empty container document nodes so the hierarchy is preserved instead of
 // lifting/losing levels. Every converted folder is reported to addConverted.
@@ -897,13 +897,13 @@ func buildDFPKGPackage(ctx context.Context, v *vault.Vault, bundle *transfer.Exp
 		emit(normalized, nil)
 		vaultID := v.Meta().VaultID
 		if !transfer.IsValidKDocID(vaultID) {
-			vaultID = "gota_space"
+			vaultID = "guta_space"
 		}
 		spaceName := strings.TrimSpace(bundle.SpaceName)
 		if spaceName == "" {
-			spaceName = "Gota Export"
+			spaceName = "Guta Export"
 		}
-		spaceName = transfer.ClampTitle(spaceName, "Gota Export")
+		spaceName = transfer.ClampTitle(spaceName, "Guta Export")
 		space = &nativepkg.SpaceSnapshot{
 			Space: nativepkg.SpaceMetadata{
 				OriginalID:      vaultID,
@@ -1027,7 +1027,7 @@ func slugifySpaceName(name string) string {
 		s = strings.Trim(s[:64], "-")
 	}
 	if s == "" {
-		return "gota-space"
+		return "guta-space"
 	}
 	return s
 }

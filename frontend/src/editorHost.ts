@@ -1,7 +1,7 @@
 import {
-  isSafeGotaDrawingSrc,
+  isSafeGutaDrawingSrc,
   isValidDrawingId,
-  type GotaDrawingPreview,
+  type GutaDrawingPreview,
 } from "./editorConfig.ts";
 import {
   computeMergedConflictKdoc,
@@ -22,9 +22,9 @@ import type {
 // onKdocChange and exposes a synchronous probe returning the live getKdoc()
 // result. Dirty is cleared only when Go confirms persistence via ackSaved().
 
-export type GotaViewMode = "view" | "conflict" | "editor" | "diff";
+export type GutaViewMode = "view" | "conflict" | "editor" | "diff";
 
-export function normalizeViewMode(mode: unknown): GotaViewMode {
+export function normalizeViewMode(mode: unknown): GutaViewMode {
   if (mode === "conflict" || mode === "diff") return mode;
   if (mode === "view" || mode === "editor") return mode;
   return "editor";
@@ -58,7 +58,7 @@ export interface HostDocumentPayload {
   sidecars?: Record<string, HostObjectRef>;
   meta?: Record<string, unknown>;
   anchor?: string;
-  view_mode: GotaViewMode;
+  view_mode: GutaViewMode;
   scroll_top: number;
   page?: number;
   zoom?: number;
@@ -153,7 +153,7 @@ export interface EditorHostSnapshot {
   has_document: boolean;
   doc_id: string;
   title: string;
-  view_mode: GotaViewMode;
+  view_mode: GutaViewMode;
   doc_type: string;
   rev: number;
   content_hash: string;
@@ -215,8 +215,8 @@ export interface EditorHostController {
   getProposalMergeResult(): ProposalMergeResultPayload | null;
 }
 
-export interface GotaEditorHostWindowApi extends EditorHostController {
-  __kind: "gota-editor-host";
+export interface GutaEditorHostWindowApi extends EditorHostController {
+  __kind: "guta-editor-host";
 }
 
 export const EMPTY_EDITOR_KDOC: Record<string, unknown> = {
@@ -253,7 +253,7 @@ export function createEditorHostController(
 ): EditorHostController {
   let activeDocId = "";
   let activeTitle = "";
-  let activeViewMode: GotaViewMode = "editor";
+  let activeViewMode: GutaViewMode = "editor";
   let activeDocType = "kdoc";
   let activeRev = 0;
   let activeContentHash = "";
@@ -719,7 +719,7 @@ export async function fetchDrawingPreviewViaBridge(
   call: MygoCall,
   drawingId: string,
   version: number,
-): Promise<GotaDrawingPreview | null> {
+): Promise<GutaDrawingPreview | null> {
   if (!isValidDrawingId(drawingId) || !Number.isInteger(version) || version < 1) {
     return null;
   }
@@ -729,7 +729,7 @@ export async function fetchDrawingPreviewViaBridge(
       drawingId,
       version,
     );
-    if (!res || !res.available || !isSafeGotaDrawingSrc(res.src)) {
+    if (!res || !res.available || !isSafeGutaDrawingSrc(res.src)) {
       return null;
     }
     return {

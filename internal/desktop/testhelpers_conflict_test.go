@@ -8,9 +8,9 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync/webtest"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync/webtest"
 )
 
 func desktopWebtestNew(t *testing.T) *webtest.Server {

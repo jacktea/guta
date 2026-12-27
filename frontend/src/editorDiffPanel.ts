@@ -5,8 +5,8 @@ import type {
   KdocDiffMergeDecisions,
 } from "@docfabric/kdoc-editor-bundle/diff";
 import {
-  GOTA_ALLOWED_IMAGE_SCHEMES,
-  GOTA_IMAGE_SOURCE_MODE,
+  GUTA_ALLOWED_IMAGE_SCHEMES,
+  GUTA_IMAGE_SOURCE_MODE,
 } from "./editorConfig.ts";
 import type { EditorHostController } from "./editorHost.ts";
 import type {
@@ -86,8 +86,8 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
   return createElement(
     "div",
     {
-      className: "gota-diff-container",
-      "data-testid": "gota-diff-container",
+      className: "guta-diff-container",
+      "data-testid": "guta-diff-container",
     },
     conflictMerge?.kind === "content"
       ? createElement(KdocDiffView, {
@@ -105,20 +105,20 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
           decisions: mergeDecisions,
           onDecisionChange: renderConflictDecision,
           resourceAdapter,
-          imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-          allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+          imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+          allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
           allowLoopbackHttp: false,
           previewHost,
           locale: "zh",
           theme,
-          className: "gota-conflict-diff",
+          className: "guta-conflict-diff",
         })
       : conflictMerge?.kind === "metadata"
         ? createElement(
             "div",
             {
-              className: "gota-metadata-conflict-notice",
-              "data-testid": "gota-metadata-conflict-notice",
+              className: "guta-metadata-conflict-notice",
+              "data-testid": "guta-metadata-conflict-notice",
             },
             "仅元数据冲突：请在原生冲突面板逐字段确认（无需正文 Diff）。",
           )
@@ -126,7 +126,7 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
           ? createElement(
               "div",
               {
-                "data-testid": "gota-proposal-diff",
+                "data-testid": "guta-proposal-diff",
                 "data-proposal-id": proposalMerge.proposal_id,
                 "data-stale": proposalMerge.stale ? "true" : "false",
               },
@@ -145,29 +145,29 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
                 decisions: proposalMergeDecisions,
                 onDecisionChange: renderProposalDecision,
                 resourceAdapter,
-                imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-                allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+                imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+                allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
                 allowLoopbackHttp: false,
                 previewHost,
                 locale: "zh",
                 theme,
-                className: "gota-proposal-diff",
+                className: "guta-proposal-diff",
               }),
             )
           : proposalMerge?.kind === "meta"
             ? createElement(
                 "div",
                 {
-                  className: "gota-metadata-proposal-notice",
-                  "data-testid": "gota-metadata-proposal-notice",
+                  className: "guta-metadata-proposal-notice",
+                  "data-testid": "guta-metadata-proposal-notice",
                 },
                 "仅元数据提案：请在原生提案队列中接受或拒绝（无需正文 Diff）。",
               )
             : createElement(
                 "div",
                 {
-                  className: "gota-diff-placeholder",
-                  "data-testid": "gota-diff-placeholder",
+                  className: "guta-diff-placeholder",
+                  "data-testid": "guta-diff-placeholder",
                 },
                 createElement("strong", null, title || "Diff"),
                 createElement(
@@ -180,8 +180,8 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
       ? createElement(
           "div",
           {
-            className: "gota-merge-error",
-            "data-testid": "gota-merge-error",
+            className: "guta-merge-error",
+            "data-testid": "guta-merge-error",
             role: "alert",
           },
           mergeResult.error,
@@ -191,8 +191,8 @@ export function renderDiffPanel(props: DiffPanelProps): ReactNode {
       ? createElement(
           "div",
           {
-            className: "gota-proposal-merge-error",
-            "data-testid": "gota-proposal-merge-error",
+            className: "guta-proposal-merge-error",
+            "data-testid": "guta-proposal-merge-error",
             role: "alert",
           },
           proposalMergeResult.error,

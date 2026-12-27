@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/desktop"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/desktop"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func TestHostBridgeStreamedDroppedUploadChunksAndCleansTemp(t *testing.T) {
@@ -26,7 +26,7 @@ func TestHostBridgeStreamedDroppedUploadChunksAndCleansTemp(t *testing.T) {
 
 	// > 16MB payload streamed in bounded chunks.
 	const totalSize = 17 << 20
-	payload := bytes.Repeat([]byte("gota-stream-"), totalSize/len("gota-stream-")+1)[:totalSize]
+	payload := bytes.Repeat([]byte("guta-stream-"), totalSize/len("guta-stream-")+1)[:totalSize]
 	const chunkSize = 1 << 20
 
 	session, err := bridge.BeginDroppedFileUpload(ctx, desktop.BeginDroppedFileUploadRequest{

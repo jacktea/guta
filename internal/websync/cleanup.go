@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // RemoteObjectFile describes one object file discovered on the WebDAV remote.

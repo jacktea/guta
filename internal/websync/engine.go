@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jacktea/gota/internal/secretstore"
-	"github.com/jacktea/gota/internal/vault"
-	_ "github.com/jacktea/gota/internal/vault/adapters/kdoc"
+	"github.com/jacktea/guta/internal/secretstore"
+	"github.com/jacktea/guta/internal/vault"
+	_ "github.com/jacktea/guta/internal/vault/adapters/kdoc"
 )
 
 var (

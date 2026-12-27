@@ -12,12 +12,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jacktea/gota/internal/platform"
+	"github.com/jacktea/guta/internal/platform"
 )
 
 const (
 	// RuntimeDescriptorFilename is the local runtime descriptor file that lets
-	// external agents and `gota mcp` discover the running GUI endpoint/token.
+	// external agents and `guta mcp` discover the running GUI endpoint/token.
 	RuntimeDescriptorFilename = "mcp-runtime.json"
 	// RuntimeTokenFilename stores the persistent random Bearer token locally.
 	RuntimeTokenFilename = "mcp-token"
@@ -27,7 +27,7 @@ const (
 	// ProtocolVersion is the MCP protocol version implemented by this server.
 	ProtocolVersion = "2025-03-26"
 	// ServerName and ServerVersion identify this MCP implementation.
-	ServerName    = "gota"
+	ServerName    = "guta"
 	ServerVersion = "0.1.0"
 )
 

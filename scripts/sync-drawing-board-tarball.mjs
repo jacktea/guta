@@ -406,7 +406,7 @@ function runSync(sourceRepoPath, options) {
     run("pnpm", ["--filter", PACKAGE_NAME, "build"], sourceRepo);
   }
 
-  const workDir = mkdtempSync(join(tmpdir(), "gota-sync-drawing-board-"));
+  const workDir = mkdtempSync(join(tmpdir(), "guta-sync-drawing-board-"));
   try {
     console.log(`[sync-drawing-board-tarball] packing ${PACKAGE_NAME}...`);
     run(

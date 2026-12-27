@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/mcp"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/mcp"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func TestVaultListTreeDoesNotBlockOnPendingExtraction(t *testing.T) {

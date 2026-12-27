@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func TestScanObjectReferencesProtectsAllDocumentTypeReferences(t *testing.T) {

@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/platform"
-	"github.com/jacktea/gota/internal/secretstore"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/platform"
+	"github.com/jacktea/guta/internal/secretstore"
 )
 
 const (
@@ -27,7 +27,7 @@ const (
 	maxProxyResponse    = 64 << 20
 )
 
-// StdioOptions configures the `gota mcp` stdio transport.
+// StdioOptions configures the `guta mcp` stdio transport.
 type StdioOptions struct {
 	// RuntimeDir overrides the platform runtime dir (default platform.RuntimeDir()).
 	RuntimeDir string
@@ -41,19 +41,19 @@ type StdioOptions struct {
 	Logger *log.Logger
 }
 
-// RunCLI implements the `gota mcp` CLI entrypoint. It returns a process exit
+// RunCLI implements the `guta mcp` CLI entrypoint. It returns a process exit
 // code and only ever writes protocol responses to stdout.
 func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "mcp" {
-		fmt.Fprintln(stderr, "usage: gota mcp")
+		fmt.Fprintln(stderr, "usage: guta mcp")
 		return 2
 	}
 	if len(args) > 1 {
-		fmt.Fprintf(stderr, "gota mcp: unexpected arguments: %s\n", strings.Join(args[1:], " "))
+		fmt.Fprintf(stderr, "guta mcp: unexpected arguments: %s\n", strings.Join(args[1:], " "))
 		return 2
 	}
 	if err := RunStdio(context.Background(), stdin, stdout, stderr, StdioOptions{}); err != nil {
-		fmt.Fprintf(stderr, "gota mcp: %v\n", err)
+		fmt.Fprintf(stderr, "guta mcp: %v\n", err)
 		return 1
 	}
 	return 0
@@ -78,7 +78,7 @@ func RunStdio(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, op
 	}
 	logger := opts.Logger
 	if logger == nil {
-		logger = log.New(stderr, "gota mcp: ", log.LstdFlags)
+		logger = log.New(stderr, "guta mcp: ", log.LstdFlags)
 	}
 
 	runtimeDir := strings.TrimSpace(opts.RuntimeDir)
@@ -143,7 +143,7 @@ func RunStdio(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, op
 	defer func() { _ = runner.Close() }()
 
 	if probeAlive {
-		logger.Printf("proxying stdio MCP to running Gota GUI at %s", descURL)
+		logger.Printf("proxying stdio MCP to running Guta GUI at %s", descURL)
 		runner.proxy = &proxyClient{client: client, url: descURL, token: desc.Token}
 	} else {
 		// Open the vault/index/sync state eagerly so the very first tool call is fast.
@@ -189,7 +189,7 @@ func isLoopbackHost(host string) bool {
 }
 
 func probeGateway(ctx context.Context, client *http.Client, endpointURL, token string) error {
-	body := []byte(`{"jsonrpc":"2.0","id":"gota-stdio-probe","method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+	body := []byte(`{"jsonrpc":"2.0","id":"guta-stdio-probe","method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -244,7 +244,7 @@ func (r *stdioRunner) ensureHeadless(ctx context.Context) error {
 	}
 	path := strings.TrimSpace(r.vaultPathOverride)
 	if path == "" {
-		path = strings.TrimSpace(os.Getenv("GOTA_VAULT_PATH"))
+		path = strings.TrimSpace(os.Getenv("GUTA_VAULT_PATH"))
 	}
 	if path == "" {
 		p, err := platform.LoadActiveVaultPath()
@@ -259,7 +259,7 @@ func (r *stdioRunner) ensureHeadless(ctx context.Context) error {
 	}
 	a := app.New()
 	// Headless sync uses the same OS credential store as the GUI process.
-	a.SetSecretStore(secretstore.PlatformStore("Gota"))
+	a.SetSecretStore(secretstore.PlatformStore("Guta"))
 	if path != "" {
 		if _, err := a.OpenVault(ctx, path); err != nil {
 			r.logger.Printf("headless mode: cannot open vault %s: %v", path, err)

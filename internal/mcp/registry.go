@@ -1,5 +1,5 @@
 // Package mcp implements the local Streamable HTTP MCP transport and the
-// reusable Gota tool registry. The registry is transport-agnostic so the stdio
+// reusable Guta tool registry. The registry is transport-agnostic so the stdio
 // proxy/headless CLI (ticket 09) and the built-in AI sidebar (ticket 10) share
 // exactly the same tool definitions and handlers as the GUI HTTP server.
 package mcp

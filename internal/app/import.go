@@ -16,7 +16,7 @@ import (
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
 	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
 	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 var (

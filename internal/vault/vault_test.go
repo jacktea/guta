@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func TestCreateAndOpenVaultInitializesIsolatedLayoutV3(t *testing.T) {

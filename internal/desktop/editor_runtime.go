@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // ReplaceDocumentOptions mirrors KdocEditorHandle.replaceDocument options so
@@ -166,7 +166,7 @@ type PluginFlushRuntime interface {
 	Flush(ctx context.Context) (EditorBuffer, error)
 }
 
-// PageEditorRuntime evaluates the frontend window.__gotaHost contract in a
+// PageEditorRuntime evaluates the frontend window.__gutaHost contract in a
 // mygo page. It is safe to call from any goroutine.
 type PageEditorRuntime struct {
 	getPage func() *mygo.Page
@@ -188,12 +188,12 @@ func (r *PageEditorRuntime) eval(ctx context.Context, code string) (any, error) 
 	return page.EvalContext(ctx, code)
 }
 
-// Probe calls window.__gotaHost.probe() synchronously and decodes the result.
+// Probe calls window.__gutaHost.probe() synchronously and decodes the result.
 func (r *PageEditorRuntime) Probe(ctx context.Context) (EditorBuffer, error) {
 	raw, err := r.eval(ctx, `
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.probe !== "function") {
-  throw new Error("gota editor host bridge is not ready");
+  throw new Error("guta editor host bridge is not ready");
 }
 return host.probe();
 `)
@@ -214,13 +214,13 @@ return host.probe();
 	return buf, nil
 }
 
-// Flush calls window.__gotaHost.flush() when available (awaiting async plugin
+// Flush calls window.__gutaHost.flush() when available (awaiting async plugin
 // payload preparation) and falls back to the synchronous probe otherwise.
 func (r *PageEditorRuntime) Flush(ctx context.Context) (EditorBuffer, error) {
 	raw, err := r.eval(ctx, `
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host) {
-  throw new Error("gota editor host bridge is not ready");
+  throw new Error("guta editor host bridge is not ready");
 }
 if (typeof host.flush === "function") {
   return await host.flush();
@@ -228,7 +228,7 @@ if (typeof host.flush === "function") {
 if (typeof host.probe === "function") {
   return host.probe();
 }
-throw new Error("gota editor host bridge is not ready");
+throw new Error("guta editor host bridge is not ready");
 `)
 	if err != nil {
 		return EditorBuffer{}, fmt.Errorf("desktop: flush editor buffer: %w", err)
@@ -254,9 +254,9 @@ func (r *PageEditorRuntime) ApplyDocument(ctx context.Context, doc ActiveNodePay
 		return fmt.Errorf("desktop: encode active document: %w", err)
 	}
 	raw, err := r.eval(ctx, fmt.Sprintf(`
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.applyHostDocument !== "function") {
-  throw new Error("gota editor host bridge is not ready");
+  throw new Error("guta editor host bridge is not ready");
 }
 return host.applyHostDocument(%s);
 `, payload))
@@ -281,9 +281,9 @@ func (r *PageEditorRuntime) AckSaved(ctx context.Context, docID string, editSeq,
 		return fmt.Errorf("desktop: encode save ack: %w", err)
 	}
 	if _, err := r.eval(ctx, fmt.Sprintf(`
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.ackSaved !== "function") {
-  throw new Error("gota editor host bridge is not ready");
+  throw new Error("guta editor host bridge is not ready");
 }
 host.ackSaved(%s);
 return true;
@@ -301,9 +301,9 @@ func (r *PageEditorRuntime) RefreshDocument(ctx context.Context, doc ActiveNodeP
 		return fmt.Errorf("desktop: encode refresh document: %w", err)
 	}
 	raw, err := r.eval(ctx, fmt.Sprintf(`
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.refreshHostDocument !== "function") {
-  throw new Error("gota editor host bridge does not support hot refresh");
+  throw new Error("guta editor host bridge does not support hot refresh");
 }
 return host.refreshHostDocument(%s);
 `, payload))
@@ -323,7 +323,7 @@ func (r *PageEditorRuntime) ScrollToBlock(ctx context.Context, blockID string, h
 		return false, fmt.Errorf("desktop: encode block id: %w", err)
 	}
 	raw, err := r.eval(ctx, fmt.Sprintf(`
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.scrollToBlock !== "function") return false;
 return host.scrollToBlock(%s, { highlightMs: %d });
 `, idJSON, highlightMs))
@@ -344,7 +344,7 @@ func (r *PageEditorRuntime) ScrollToAnchor(ctx context.Context, anchor string, h
 		return false, fmt.Errorf("desktop: encode anchor: %w", err)
 	}
 	raw, err := r.eval(ctx, fmt.Sprintf(`
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host) return false;
 if (typeof host.scrollToAnchor === "function") return host.scrollToAnchor(%s, { highlightMs: %d });
 if (typeof host.scrollToBlock === "function") return host.scrollToBlock(%s, { highlightMs: %d });
@@ -380,7 +380,7 @@ type ConflictMergeRuntime interface {
 // merged KDoc or validation error) inside the reused WebView.
 func (r *PageEditorRuntime) ProbeConflictMerge(ctx context.Context) (ConflictMergeState, error) {
 	raw, err := r.eval(ctx, `
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.getConflictMergeResult !== "function") return null;
 return host.getConflictMergeResult();
 `)
@@ -420,7 +420,7 @@ type ProposalMergeRuntime interface {
 // (decisions + merged KDoc or validation error) inside the reused WebView.
 func (r *PageEditorRuntime) ProbeProposalMerge(ctx context.Context) (ProposalMergeState, error) {
 	raw, err := r.eval(ctx, `
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.getProposalMergeResult !== "function") return null;
 return host.getProposalMergeResult();
 `)
@@ -444,7 +444,7 @@ return host.getProposalMergeResult();
 // ToggleLinksPanel toggles the backlinks/outlinks side panel inside the WebView.
 func (r *PageEditorRuntime) ToggleLinksPanel(ctx context.Context) error {
 	_, err := r.eval(ctx, `
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.toggleLinksPanel !== "function") return false;
 return host.toggleLinksPanel();
 `)
@@ -464,7 +464,7 @@ func (r *PageEditorRuntime) SetMarkdownMode(ctx context.Context, mode string) er
 		return fmt.Errorf("desktop: encode markdown mode: %w", err)
 	}
 	_, err = r.eval(ctx, fmt.Sprintf(`
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.setMarkdownMode !== "function") return false;
 return host.setMarkdownMode(%s);
 `, modeJSON))
@@ -480,7 +480,7 @@ type PDFExportRuntime interface {
 // ExportAnnotatedPDF triggers annotated PDF export inside the active PDF plugin.
 func (r *PageEditorRuntime) ExportAnnotatedPDF(ctx context.Context) error {
 	_, err := r.eval(ctx, `
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (!host || typeof host.exportAnnotatedPDF !== "function") return false;
 return host.exportAnnotatedPDF();
 `)
@@ -496,7 +496,7 @@ type TitleUpdateRuntime interface {
 // Clear tells the frontend no document is active in the reused editor.
 func (r *PageEditorRuntime) Clear(ctx context.Context) error {
 	if _, err := r.eval(ctx, `
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (host && typeof host.clearDocument === "function") {
   host.clearDocument();
 }
@@ -514,7 +514,7 @@ func (r *PageEditorRuntime) UpdateTitle(ctx context.Context, title string) error
 		return fmt.Errorf("desktop: encode title: %w", err)
 	}
 	if _, err := r.eval(ctx, fmt.Sprintf(`
-const host = window.__gotaHost;
+const host = window.__gutaHost;
 if (host && typeof host.updateTitle === "function") {
   host.updateTitle(%s);
 }

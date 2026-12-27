@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/jsonutil"
-	"github.com/jacktea/gota/internal/llm"
-	"github.com/jacktea/gota/internal/mcp"
-	"github.com/jacktea/gota/internal/secretstore"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/jsonutil"
+	"github.com/jacktea/guta/internal/llm"
+	"github.com/jacktea/guta/internal/mcp"
+	"github.com/jacktea/guta/internal/secretstore"
 )
 
 var (
@@ -65,7 +65,7 @@ type Service struct {
 	msgSeq         int64
 }
 
-const systemPrompt = `You are Gota's built-in personal knowledge assistant.
+const systemPrompt = `You are Guta's built-in personal knowledge assistant.
 Use the provided vault tools to search, read and edit the user's local knowledge base.
 Prefer vault_search and doc_read before modifying a document, and cite document IDs and block IDs when helpful.
 Document writes are permission-controlled by the application: doc_patch_blocks and doc_update_meta default to mode="propose" (creating a pending proposal for user review) unless the user enabled auto-apply. doc_create creates new nodes directly.
@@ -908,7 +908,7 @@ func formatUserPrompt(text string, cp *ContextPayload) string {
 		return text
 	}
 	var b strings.Builder
-	b.WriteString("[Gota Current Document Context]\n")
+	b.WriteString("[Guta Current Document Context]\n")
 	fmt.Fprintf(&b, "document_id: %s\n", cp.DocID)
 	if cp.DocTitle != "" {
 		fmt.Fprintf(&b, "title: %s\n", cp.DocTitle)
@@ -920,7 +920,7 @@ func formatUserPrompt(text string, cp *ContextPayload) string {
 	fmt.Fprintf(&b, "format: %s\n", cp.Format)
 	b.WriteString("markdown_annotated:\n")
 	b.WriteString(cp.Markdown)
-	b.WriteString("\n[/Gota Current Document Context]\n\n")
+	b.WriteString("\n[/Guta Current Document Context]\n\n")
 	b.WriteString("User message:\n")
 	b.WriteString(text)
 	return b.String()

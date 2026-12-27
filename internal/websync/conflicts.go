@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // ConflictTier classifies per-Document-Type conflict resolution strategy.

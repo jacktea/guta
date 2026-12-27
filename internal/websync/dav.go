@@ -120,7 +120,7 @@ func (c *Client) newRequest(ctx context.Context, method, rel string, body io.Rea
 	if c.user != "" || c.pass != "" {
 		req.SetBasicAuth(c.user, c.pass)
 	}
-	req.Header.Set("User-Agent", "Gota-WebDAV/1.0")
+	req.Header.Set("User-Agent", "Guta-WebDAV/1.0")
 	return req, nil
 }
 

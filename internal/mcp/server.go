@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
+	"github.com/jacktea/guta/internal/app"
 )
 
 // ServerOptions configures the in-process local MCP Streamable HTTP server.
@@ -71,7 +71,7 @@ func NewServer(opts ServerOptions) (*Server, error) {
 	return &Server{opts: opts, registry: opts.Registry}, nil
 }
 
-// NewCoreRegistry builds a registry with all core Gota tools registered.
+// NewCoreRegistry builds a registry with all core Guta tools registered.
 func NewCoreRegistry(a *app.App, ui UIDriver) (*Registry, error) {
 	reg := NewRegistry()
 	if err := RegisterCoreTools(reg, a, ui); err != nil {

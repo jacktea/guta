@@ -78,8 +78,8 @@ export function openEmbeddedDrawingEditor(
 ): Promise<KdocDrawingEditorResult | null> {
   const doc = document;
   const overlay = doc.createElement("div");
-  overlay.className = "gota-embedded-drawing-modal";
-  overlay.setAttribute("data-testid", "gota-embedded-drawing-modal");
+  overlay.className = "guta-embedded-drawing-modal";
+  overlay.setAttribute("data-testid", "guta-embedded-drawing-modal");
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute(
@@ -91,11 +91,11 @@ export function openEmbeddedDrawingEditor(
   overlay.style.zIndex = "9999";
   overlay.style.display = "flex";
   overlay.style.flexDirection = "column";
-  overlay.style.background = "var(--gota-bg, #ffffff)";
-  overlay.style.color = "var(--gota-fg, #222222)";
+  overlay.style.background = "var(--guta-bg, #ffffff)";
+  overlay.style.color = "var(--guta-fg, #222222)";
 
   const stage = doc.createElement("div");
-  stage.className = "gota-embedded-drawing-stage";
+  stage.className = "guta-embedded-drawing-stage";
   stage.setAttribute("data-testid", "embedded-drawing-designer-host");
   stage.style.position = "relative";
   stage.style.flex = "1 1 auto";
@@ -105,14 +105,14 @@ export function openEmbeddedDrawingEditor(
   stage.style.overflow = "hidden";
 
   const loadingOverlay = doc.createElement("div");
-  loadingOverlay.className = "gota-embedded-drawing-loading";
+  loadingOverlay.className = "guta-embedded-drawing-loading";
   loadingOverlay.setAttribute("role", "status");
   loadingOverlay.setAttribute("aria-label", "正在加载画板工作台");
   const loadingCloseWrap = doc.createElement("div");
-  loadingCloseWrap.className = "gota-embedded-drawing-loading-close";
+  loadingCloseWrap.className = "guta-embedded-drawing-loading-close";
   const loadingCloseBtn = doc.createElement("button");
   loadingCloseBtn.type = "button";
-  loadingCloseBtn.className = "gota-embedded-drawing-btn";
+  loadingCloseBtn.className = "guta-embedded-drawing-btn";
   loadingCloseBtn.setAttribute("data-testid", "drawing-loading-close-btn");
   loadingCloseBtn.textContent = "关闭";
   loadingCloseWrap.appendChild(loadingCloseBtn);
@@ -121,22 +121,22 @@ export function openEmbeddedDrawingEditor(
   loadingOverlay.append(loadingCloseWrap, loadingText);
 
   const errorBanner = doc.createElement("div");
-  errorBanner.className = "gota-embedded-drawing-error-banner";
+  errorBanner.className = "guta-embedded-drawing-error-banner";
   errorBanner.setAttribute("data-testid", "embedded-drawing-error-banner");
   errorBanner.hidden = true;
   const errorText = doc.createElement("span");
-  errorText.className = "gota-embedded-drawing-error-text";
+  errorText.className = "guta-embedded-drawing-error-text";
   const errorActions = doc.createElement("div");
-  errorActions.className = "gota-embedded-drawing-error-actions";
+  errorActions.className = "guta-embedded-drawing-error-actions";
   const retryBtn = doc.createElement("button");
   retryBtn.type = "button";
-  retryBtn.className = "gota-embedded-drawing-btn";
+  retryBtn.className = "guta-embedded-drawing-btn";
   retryBtn.setAttribute("data-testid", "embedded-drawing-retry-btn");
   retryBtn.textContent = "重试加载";
   retryBtn.hidden = true;
   const discardBtn = doc.createElement("button");
   discardBtn.type = "button";
-  discardBtn.className = "gota-embedded-drawing-btn is-danger";
+  discardBtn.className = "guta-embedded-drawing-btn is-danger";
   discardBtn.setAttribute("data-testid", "embedded-drawing-discard-btn");
   discardBtn.textContent = "放弃更改并关闭";
   errorActions.append(retryBtn, discardBtn);
@@ -302,9 +302,9 @@ export function openEmbeddedDrawingEditor(
       const root = el.shadowRoot;
       if (!root) return;
 
-      if (!root.querySelector('style[data-gota-chrome="true"]')) {
+      if (!root.querySelector('style[data-guta-chrome="true"]')) {
         const styleEl = doc.createElement("style");
-        styleEl.setAttribute("data-gota-chrome", "true");
+        styleEl.setAttribute("data-guta-chrome", "true");
         styleEl.textContent = EMBEDDED_DESIGNER_CHROME_CSS;
         root.appendChild(styleEl);
       }
@@ -313,14 +313,14 @@ export function openEmbeddedDrawingEditor(
       const commandBar = root.querySelector(".command-bar") as HTMLElement | null;
       if (!commandBar) return;
 
-      if (!commandBar.querySelector('[data-role="gota-drawing-actions"]')) {
+      if (!commandBar.querySelector('[data-role="guta-drawing-actions"]')) {
         const group = doc.createElement("div");
-        group.className = "gota-drawing-chrome-actions";
-        group.setAttribute("data-role", "gota-drawing-actions");
+        group.className = "guta-drawing-chrome-actions";
+        group.setAttribute("data-role", "guta-drawing-actions");
 
         const closeBtn = doc.createElement("button");
         closeBtn.type = "button";
-        closeBtn.className = "gota-drawing-chrome-btn gota-drawing-chrome-close";
+        closeBtn.className = "guta-drawing-chrome-btn guta-drawing-chrome-close";
         closeBtn.setAttribute("data-testid", "drawing-close-btn");
         closeBtn.setAttribute("aria-label", "关闭画板");
         closeBtn.title = "关闭并保存修改";
@@ -332,7 +332,7 @@ export function openEmbeddedDrawingEditor(
         });
 
         const dirtyBadge = doc.createElement("span");
-        dirtyBadge.className = "gota-drawing-dirty-badge";
+        dirtyBadge.className = "guta-drawing-dirty-badge";
         dirtyBadge.setAttribute("data-testid", "drawing-unsaved-badge");
         dirtyBadge.textContent = "未保存";
         dirtyBadge.hidden = true;

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func unavailableRefText(locale string) string {

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/vault"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 const appDrawingSchema = `{"schemaVersion":1,"elements":[{"id":"e1","text":"App Drawing Label"}],"edges":[]}`

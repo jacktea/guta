@@ -295,22 +295,22 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
 
   return (
     <div
-      className="gota-lightbox"
+      className="guta-lightbox"
       role="dialog"
       aria-modal="true"
       aria-label={texts.lightboxTitle}
     >
       <button
         type="button"
-        className="gota-lightbox-backdrop"
+        className="guta-lightbox-backdrop"
         aria-label={texts.lightboxClose}
         onClick={onClose}
       />
 
-      <figure className="gota-lightbox-stage">
+      <figure className="guta-lightbox-stage">
         <div
           ref={viewportRef}
-          className="gota-lightbox-viewport"
+          className="guta-lightbox-viewport"
           data-lightbox-viewport=""
           data-panning={isPanning ? "true" : undefined}
           onPointerDown={handleViewportPointerDown}
@@ -320,7 +320,7 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           {hasMultiple && (
             <button
               type="button"
-              className="gota-lightbox-nav gota-lightbox-nav--prev"
+              className="guta-lightbox-nav guta-lightbox-nav--prev"
               data-lightbox-action="prev"
               aria-label={texts.lightboxPrev}
               title={`${texts.lightboxPrev} (←)`}
@@ -338,7 +338,7 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
 
           {hasContent ? (
             <div
-              className="gota-lightbox-transform-layer"
+              className="guta-lightbox-transform-layer"
               data-lightbox-transform=""
               data-scale={String(transform.scale)}
               data-rotation={String(normalizedRotation)}
@@ -352,14 +352,14 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
                 draggable={false}
                 className={
                   currentItem.lightSurface
-                    ? "gota-lightbox-img gota-lightbox-img-surface"
-                    : "gota-lightbox-img"
+                    ? "guta-lightbox-img guta-lightbox-img-surface"
+                    : "guta-lightbox-img"
                 }
                 onError={() => setLoadError(true)}
               />
             </div>
           ) : (
-            <div className="gota-lightbox-fallback" role="status">
+            <div className="guta-lightbox-fallback" role="status">
               {texts.lightboxLoadError}
             </div>
           )}
@@ -367,7 +367,7 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           {hasMultiple && (
             <button
               type="button"
-              className="gota-lightbox-nav gota-lightbox-nav--next"
+              className="guta-lightbox-nav guta-lightbox-nav--next"
               data-lightbox-action="next"
               aria-label={texts.lightboxNext}
               title={`${texts.lightboxNext} (→)`}
@@ -385,14 +385,14 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
         </div>
 
         <div
-          className="gota-lightbox-toolbar"
+          className="guta-lightbox-toolbar"
           role="toolbar"
           aria-label={texts.lightboxToolbarLabel}
           data-testid="image-lightbox-toolbar"
         >
           <button
             type="button"
-            className="gota-lightbox-tool-btn"
+            className="guta-lightbox-tool-btn"
             data-lightbox-action="zoom-out"
             aria-label={texts.zoomOut}
             title={`${texts.zoomOut} (-)`}
@@ -403,7 +403,7 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           </button>
           <button
             type="button"
-            className="gota-lightbox-tool-btn gota-lightbox-zoom-label"
+            className="guta-lightbox-tool-btn guta-lightbox-zoom-label"
             data-lightbox-action="zoom-label"
             aria-label={texts.lightboxZoomResetLabel}
             title={texts.lightboxZoomResetTitle}
@@ -414,7 +414,7 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           </button>
           <button
             type="button"
-            className="gota-lightbox-tool-btn"
+            className="guta-lightbox-tool-btn"
             data-lightbox-action="zoom-in"
             aria-label={texts.zoomIn}
             title={`${texts.zoomIn} (+)`}
@@ -423,10 +423,10 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           >
             <IconZoomIn size={16} />
           </button>
-          <span className="gota-lightbox-toolbar-sep" aria-hidden="true" />
+          <span className="guta-lightbox-toolbar-sep" aria-hidden="true" />
           <button
             type="button"
-            className="gota-lightbox-tool-btn"
+            className="guta-lightbox-tool-btn"
             data-lightbox-action="rotate-ccw"
             aria-label={texts.lightboxRotateCcw}
             title={`${texts.lightboxRotateCcw} ([)`}
@@ -437,7 +437,7 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           </button>
           <button
             type="button"
-            className="gota-lightbox-tool-btn"
+            className="guta-lightbox-tool-btn"
             data-lightbox-action="rotate-cw"
             aria-label={texts.lightboxRotateCw}
             title={`${texts.lightboxRotateCw} (])`}
@@ -446,10 +446,10 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           >
             <IconRotateCw size={16} />
           </button>
-          <span className="gota-lightbox-toolbar-sep" aria-hidden="true" />
+          <span className="guta-lightbox-toolbar-sep" aria-hidden="true" />
           <button
             type="button"
-            className="gota-lightbox-tool-btn gota-lightbox-reset-btn"
+            className="guta-lightbox-tool-btn guta-lightbox-reset-btn"
             data-lightbox-action="reset"
             aria-label={texts.zoomReset}
             title={texts.lightboxResetTitle}
@@ -461,14 +461,14 @@ export function Lightbox({ state, texts, onIndexChange, onClose }: LightboxProps
           </button>
         </div>
 
-        <figcaption className="gota-lightbox-caption">
-          <span className="gota-lightbox-alt">{currentItem.alt || texts.lightboxNoAlt}</span>
+        <figcaption className="guta-lightbox-caption">
+          <span className="guta-lightbox-alt">{currentItem.alt || texts.lightboxNoAlt}</span>
           {hasMultiple ? (
-            <span className="gota-lightbox-counter" data-lightbox-counter="">
+            <span className="guta-lightbox-counter" data-lightbox-counter="">
               {currentIndex + 1} / {total}
             </span>
           ) : null}
-          <button type="button" className="gota-lightbox-close" onClick={onClose}>
+          <button type="button" className="guta-lightbox-close" onClick={onClose}>
             {texts.lightboxCloseBtn}
           </button>
         </figcaption>

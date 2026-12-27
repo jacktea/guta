@@ -36,7 +36,7 @@ export interface AiAuthoringResultPayload {
 }
 
 export interface AiAuthoringHostApi {
-  __kind: "gota-ai-authoring";
+  __kind: "guta-ai-authoring";
   dispatch(event: AiAuthoringEventPayload): boolean;
   openDocumentAi(action?: string): boolean;
 }
@@ -278,7 +278,7 @@ export function createAiAuthoringBridge(
   };
 
   const api: AiAuthoringHostApi = {
-    __kind: "gota-ai-authoring",
+    __kind: "guta-ai-authoring",
     dispatch(event: AiAuthoringEventPayload): boolean {
       if (!event || !event.stream_id) return false;
       const entry = activeStreams.get(event.stream_id);

@@ -13,7 +13,7 @@ export interface PdfJsResourceOptions {
   tools?: PdfToolsResourceOptions;
 }
 
-/** Offline PDF.js resource URLs served by Gota's mygo:// protocol. */
+/** Offline PDF.js resource URLs served by Guta's mygo:// protocol. */
 export function pdfJsResources(baseUrl: string = PDFJS_STATIC_BASE): PdfJsResourceOptions {
   const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
   return {

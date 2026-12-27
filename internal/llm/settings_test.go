@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jacktea/gota/internal/llm"
+	"github.com/jacktea/guta/internal/llm"
 )
 
 func TestSettingsStorePersistsProvidersAndSelectionWithoutSecrets(t *testing.T) {

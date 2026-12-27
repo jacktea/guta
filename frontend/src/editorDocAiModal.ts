@@ -25,8 +25,8 @@ import {
   type KdocDiffMergeDecisions,
 } from "@docfabric/kdoc-editor-bundle/diff";
 import {
-  GOTA_ALLOWED_IMAGE_SCHEMES,
-  GOTA_IMAGE_SOURCE_MODE,
+  GUTA_ALLOWED_IMAGE_SCHEMES,
+  GUTA_IMAGE_SOURCE_MODE,
 } from "./editorConfig.ts";
 import { computeMergedKdoc } from "./conflictMerge.ts";
 import {
@@ -245,7 +245,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
   return createElement(
     "div",
     {
-      className: "gota-doc-ai-backdrop",
+      className: "guta-doc-ai-backdrop",
       "data-testid": "doc-ai-modal",
       role: "dialog",
       "aria-modal": "true",
@@ -260,19 +260,19 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
     createElement(
       "div",
       {
-        className: isWide ? "gota-doc-ai-modal is-wide" : "gota-doc-ai-modal",
+        className: isWide ? "guta-doc-ai-modal is-wide" : "guta-doc-ai-modal",
       },
       // Header
       createElement(
         "div",
-        { className: "gota-doc-ai-header" },
+        { className: "guta-doc-ai-header" },
         createElement(
           "div",
-          { className: "gota-doc-ai-title-wrap" },
+          { className: "guta-doc-ai-title-wrap" },
           createElement("strong", null, `整篇文档 AI 操作 · ${activeMeta.label}`),
           createElement(
             "span",
-            { className: "gota-doc-ai-badge" },
+            { className: "guta-doc-ai-badge" },
             "预览确认后写入 · 支持 ⌘Z 撤销",
           ),
         ),
@@ -280,7 +280,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
           "button",
           {
             type: "button",
-            className: "gota-doc-ai-close",
+            className: "guta-doc-ai-close",
             "aria-label": "关闭",
             onClick: () => {
               handleStop();
@@ -294,16 +294,16 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
       // Body
       createElement(
         "div",
-        { className: "gota-doc-ai-body" },
+        { className: "guta-doc-ai-body" },
         createElement(
           "p",
-          { className: "gota-doc-ai-desc" },
+          { className: "guta-doc-ai-desc" },
           `${activeMeta.description} 当前文档：${title || "未命名"}`,
         ),
         hasSpecialRefs
           ? createElement(
               "div",
-              { className: "gota-doc-ai-warning", role: "note" },
+              { className: "guta-doc-ai-warning", role: "note" },
               "提示：当前文档包含图片、附件或引用块。全文 AI 重写基于文本语义生成，替换全文前请先在「修改对比」中确认，或选择「追加到文末」。",
             )
           : null,
@@ -311,7 +311,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         // Controls
         createElement(
           "div",
-          { className: "gota-doc-ai-actions", role: "group", "aria-label": "AI 操作选择" },
+          { className: "guta-doc-ai-actions", role: "group", "aria-label": "AI 操作选择" },
           ...DOCUMENT_AI_ACTIONS.map((item) =>
             createElement(
               "button",
@@ -321,8 +321,8 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                 disabled: status === "streaming",
                 className:
                   action === item.action
-                    ? "gota-doc-ai-pill is-active"
-                    : "gota-doc-ai-pill",
+                    ? "guta-doc-ai-pill is-active"
+                    : "guta-doc-ai-pill",
                 "data-testid": `doc-ai-action-${item.action}`,
                 onClick: () => setAction(item.action),
               },
@@ -334,12 +334,12 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         action === "tone"
           ? createElement(
               "div",
-              { className: "gota-doc-ai-row" },
-              createElement("label", { className: "gota-doc-ai-label" }, "目标语气"),
+              { className: "guta-doc-ai-row" },
+              createElement("label", { className: "guta-doc-ai-label" }, "目标语气"),
               createElement(
                 "select",
                 {
-                  className: "gota-doc-ai-select",
+                  className: "guta-doc-ai-select",
                   disabled: status === "streaming",
                   value: tone,
                   onChange: (ev: { target: { value: string } }) =>
@@ -355,7 +355,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         action === "structurize"
           ? createElement(
               "div",
-              { className: "gota-doc-ai-hints" },
+              { className: "guta-doc-ai-hints" },
               ...KDOC_AI_STRUCTURIZE_HINTS.map((hint) =>
                 createElement(
                   "button",
@@ -363,7 +363,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                     key: hint.kind,
                     type: "button",
                     disabled: status === "streaming",
-                    className: "gota-doc-ai-hint",
+                    className: "guta-doc-ai-hint",
                     onClick: () =>
                       setInstruction((prev) =>
                         prev.trim() ? `${prev.trim()}；${hint.instruction}` : hint.instruction,
@@ -378,7 +378,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         createElement(
           "textarea",
           {
-            className: "gota-doc-ai-textarea",
+            className: "guta-doc-ai-textarea",
             rows: 3,
             disabled: status === "streaming",
             placeholder: "补充指令（可选），例如：保留专有名词、面向新手读者、控制在 500 字内...",
@@ -390,7 +390,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
 
         createElement(
           "label",
-          { className: "gota-doc-ai-toggle" },
+          { className: "guta-doc-ai-toggle" },
           createElement("input", {
             type: "checkbox",
             disabled: status === "streaming",
@@ -404,7 +404,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         errorMsg
           ? createElement(
               "div",
-              { className: "gota-doc-ai-error", role: "alert" },
+              { className: "guta-doc-ai-error", role: "alert" },
               errorMsg,
             )
           : null,
@@ -412,13 +412,13 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         contextMeta?.knowledgeRequested && !contextMeta.knowledgeAvailable
           ? createElement(
               "div",
-              { className: "gota-doc-ai-note" },
+              { className: "guta-doc-ai-note" },
               "未检索到匹配的本地其他笔记，本次已自动降级为仅基于当前文档生成。",
             )
           : citations.length > 0
             ? createElement(
                 "div",
-                { className: "gota-doc-ai-note is-ok" },
+                { className: "guta-doc-ai-note is-ok" },
                 `已参考本地知识库 ${citations.length} 条片段`,
               )
             : null,
@@ -426,9 +426,9 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         status === "streaming"
           ? createElement(
               "div",
-              { className: "gota-doc-ai-preview-box" },
+              { className: "guta-doc-ai-preview-box" },
               createElement("div", {
-                className: "kdoc-body gota-doc-ai-stream",
+                className: "kdoc-body guta-doc-ai-stream",
                 dangerouslySetInnerHTML: { __html: liveHtml || "<p>正在生成...</p>" },
               }),
             )
@@ -437,18 +437,18 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         status === "ready" && previewDoc
           ? createElement(
               "div",
-              { className: "gota-doc-ai-result" },
+              { className: "guta-doc-ai-result" },
               createElement(
                 "div",
-                { className: "gota-doc-ai-tabs" },
+                { className: "guta-doc-ai-tabs" },
                 createElement(
                   "button",
                   {
                     type: "button",
                     className:
                       previewTab === "read"
-                        ? "gota-doc-ai-tab is-active"
-                        : "gota-doc-ai-tab",
+                        ? "guta-doc-ai-tab is-active"
+                        : "guta-doc-ai-tab",
                     onClick: () => setPreviewTab("read"),
                   },
                   "效果预览",
@@ -459,8 +459,8 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                     type: "button",
                     className:
                       previewTab === "diff"
-                        ? "gota-doc-ai-tab is-active"
-                        : "gota-doc-ai-tab",
+                        ? "guta-doc-ai-tab is-active"
+                        : "guta-doc-ai-tab",
                     onClick: () => setPreviewTab("diff"),
                   },
                   "修改对比（可逐块选择）",
@@ -468,15 +468,15 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
               ),
               createElement(
                 "div",
-                { className: "gota-doc-ai-preview-box" },
+                { className: "guta-doc-ai-preview-box" },
                 previewTab === "read"
                   ? createElement(KdocEditor, {
                       value: previewDoc,
                       editable: false,
                       mode: "preview",
                       theme,
-                      imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-                      allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+                      imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+                      allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
                       resourceAdapter,
                       previewHost,
                       chrome: { toc: false },
@@ -500,8 +500,8 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                         _change: { anchorId: string; choice: KdocDiffMergeChoice },
                       ) => setMergeDecisions({ ...decisions }),
                       resourceAdapter,
-                      imageSourceMode: GOTA_IMAGE_SOURCE_MODE,
-                      allowedImageSchemes: [...GOTA_ALLOWED_IMAGE_SCHEMES],
+                      imageSourceMode: GUTA_IMAGE_SOURCE_MODE,
+                      allowedImageSchemes: [...GUTA_ALLOWED_IMAGE_SCHEMES],
                       allowLoopbackHttp: false,
                       previewHost,
                       theme,
@@ -515,12 +515,12 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
       // Footer
       createElement(
         "div",
-        { className: "gota-doc-ai-footer" },
+        { className: "guta-doc-ai-footer" },
         createElement(
           "button",
           {
             type: "button",
-            className: "gota-doc-ai-btn",
+            className: "guta-doc-ai-btn",
             onClick: () => {
               handleStop();
               onClose();
@@ -530,13 +530,13 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
         ),
         createElement(
           "div",
-          { className: "gota-doc-ai-footer-right" },
+          { className: "guta-doc-ai-footer-right" },
           status === "streaming"
             ? createElement(
                 "button",
                 {
                   type: "button",
-                  className: "gota-doc-ai-btn",
+                  className: "guta-doc-ai-btn",
                   "data-testid": "doc-ai-stop-btn",
                   onClick: handleStop,
                 },
@@ -548,7 +548,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                 "button",
                 {
                   type: "button",
-                  className: "gota-doc-ai-btn is-primary",
+                  className: "guta-doc-ai-btn is-primary",
                   "data-testid": "doc-ai-generate-btn",
                   onClick: () => void handleGenerate(),
                 },
@@ -562,7 +562,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                   {
                     key: "regen",
                     type: "button",
-                    className: "gota-doc-ai-btn",
+                    className: "guta-doc-ai-btn",
                     onClick: () => void handleGenerate(),
                   },
                   "重新生成",
@@ -572,7 +572,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                   {
                     key: "append",
                     type: "button",
-                    className: "gota-doc-ai-btn",
+                    className: "guta-doc-ai-btn",
                     "data-testid": "doc-ai-append-btn",
                     onClick: handleAppend,
                   },
@@ -583,7 +583,7 @@ export function DocumentAiModal(props: DocumentAiModalProps) {
                   {
                     key: "replace",
                     type: "button",
-                    className: "gota-doc-ai-btn is-primary",
+                    className: "guta-doc-ai-btn is-primary",
                     "data-testid": "doc-ai-replace-btn",
                     onClick: handleReplace,
                   },

@@ -20,9 +20,9 @@ import (
 	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/DocFabric/pkg/transfer/docx"
 	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/export"
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/export"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 func testPNG(t *testing.T, c color.RGBA) []byte {

@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/jacktea/gota/internal/vault"
+	"github.com/jacktea/guta/internal/vault"
 )
 
 // CreateMarkdownDocument stores raw Markdown source as an Object and creates a

@@ -9,8 +9,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/gota/internal/app"
-	"github.com/jacktea/gota/internal/websync"
+	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/guta/internal/websync"
 )
 
 // Settings tab keys.
@@ -241,7 +241,7 @@ func settingsDialogView(st *ShellState) {
 								ui.Text(t.WebDAVSectionTitle).Style(s.FontSize(15), s.FontWeight(s.Semibold))
 								ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 									ui.Text(t.WebDAVURLLabel).Style(fieldLabelSt)
-									ui.TextInput(st.WebDAVURLInput).Placeholder("https://dav.example.com/gota").Style(s.Width(s.Fill))
+									ui.TextInput(st.WebDAVURLInput).Placeholder("https://dav.example.com/guta").Style(s.Width(s.Fill))
 								})
 								ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 									ui.Text(t.WebDAVUserLabel).Style(fieldLabelSt)
