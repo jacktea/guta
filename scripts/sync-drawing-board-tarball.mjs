@@ -28,7 +28,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_SOURCE_REPO = "/Users/xiaogang/github/jacktea/drawing-board";
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const DEFAULT_SOURCE_REPO = resolve(repoRoot, "..", "drawing-board");
 const PACKAGE_NAME = "@drawing-board/designer";
 const REQUIRED_TARBALL_FILES = [
   "package.json",
@@ -49,7 +50,6 @@ const REQUIRED_WORKER_PREFIXES = [
   "dist/assets/worker-entry-",
 ];
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const frontendDir = join(repoRoot, "frontend");
 const frontendDistAssetsDir = join(frontendDir, "dist", "assets");
 const vendorDir = join(frontendDir, "vendor");

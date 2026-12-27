@@ -283,7 +283,7 @@ export interface DocumentPluginInstance {
 
 ### 5.2 自研画板插件（`doc_type: "drawing"`）
 
-- 集成 `/Users/xiaogang/github/jacktea/drawing-board` 的 `@drawing-board/designer`（`<drawing-board-designer>` Web Component，基于 `@antv/x6`，持久化格式为 `ViewSchema v1` JSON）。
+- 集成自研 `drawing-board` 仓库的 `@drawing-board/designer`（`<drawing-board-designer>` Web Component，基于 `@antv/x6`，持久化格式为 `ViewSchema v1` JSON）。
 - **双栖复用**：目录树独立 **Drawing** 节点与 KDoc **Embedded Drawing** 共用同一份打包组件与 Go 侧校验/抽取逻辑。
 - **Go 侧校验与全文抽取**：直接复用已依赖的 `DocFabric/pkg/transfer/drawing.go` 中的 `ValidateDrawingSchema`、`ValidateDrawingSVG`、`ExtractSVGDimensions` 与 `ExtractDrawingText`（纯 Go，零额外依赖）。
 - **保存闭环**：编辑变更经防抖/关闭提交调用 `prepareViewSchema()`、`toSvg({ preserveDimensions: true })` 与 `svgToPngBlob()`，写入 `objects/` 后更新信封 `payload`、`sidecars["preview_svg"]`、`sidecars["preview_png"]`、`meta["width_px"]` / `meta["height_px"]` 与 `content_hash`，触发同步与全文重建索引。
@@ -297,7 +297,7 @@ export interface DocumentPluginInstance {
 
 ### 5.4 自研 PDF 阅读与批注插件（`doc_type: "file"`, `mime_type: "application/pdf"`）
 
-- 遵循 [ADR-0003](./adr/0003-sidecar-pdf-annotations-and-offscreen-extraction.md)，集成 `/Users/xiaogang/github/jacktea/pdf-viewer` 的 `@jacktea/pdf-viewer-component`（`<pdf-viewer>`，MIT 协议）与 `@jacktea/pdf-viewer-core`。
+- 遵循 [ADR-0003](./adr/0003-sidecar-pdf-annotations-and-offscreen-extraction.md)，集成自研 `pdf-viewer` 仓库的 `@jacktea/pdf-viewer-component`（`<pdf-viewer>`，MIT 协议）与 `@jacktea/pdf-viewer-core`。
 - **首期功能开关**：
   - 开启：阅读、高亮/下划线/删除线/绘制/图形/文字批注、评论线程、大纲、缩略图、文档信息、缩放/旋转、暗色/亮色主题、中文本地化（`zh-CN`）；
   - 关闭：`pageEditing: false`（删页/重排）、`watermarks: false`（水印）、`dragAndDrop: false`（交由 Guta 统一接管文件拖放）、禁用内置 `localStorage` 自动读写；**首期不加载 `pdf_tools_bg.wasm`**。
@@ -358,12 +358,12 @@ export interface DocumentPluginInstance {
 
 遵循 [ADR-0005](./adr/0005-vendor-tarballs-for-inhouse-frontend-components.md)，三大自研前端组件统一以离线 `.tgz` 同步进 `frontend/vendor/`。
 
-### 7.1 `drawing-board`（`/Users/xiaogang/github/jacktea/drawing-board`）
+### 7.1 `drawing-board`（默认 `../drawing-board`）
 
 - 现状 `@drawing-board/designer` 已支持编译产物打包并带有 `dist/designer.js`、`dist/svg.js`、`dist/v2-layout.js` 及 5 个布局 DedicatedWorker（参考 DocFabric 的 `scripts/sync-drawing-board-tarball.mjs`）。
 - 在 Guta 新增 `scripts/sync-drawing-board-tarball.mjs`（构建、打包、检查无 raw `src/` 与 Worker 完整、同步至 `frontend/vendor/`），**无需大改上游源码**。
 
-### 7.2 `pdf-viewer`（`/Users/xiaogang/github/jacktea/pdf-viewer`）
+### 7.2 `pdf-viewer`（默认 `../pdf-viewer`）
 
 需在上游仓库补齐以下 3 项最小改动（第 4 项为后续启用页面编辑时的备忘）：
 
@@ -384,7 +384,7 @@ export interface DocumentPluginInstance {
 
 ### 8.2 4 阶段演进路线
 
-对应 `.scratch/multi-format-plugins/` 下的 12 份里程碑任务单：
+多格式插件演进拆分为 12 个里程碑任务单（本地过程记录不随仓库提交）：
 
 | 阶段 | 目标 | 任务单 |
 | :--- | :--- | :--- |

@@ -1,6 +1,6 @@
 # PDF Viewer 离线 Vendor 备忘
 
-Guta 通过离线 `.tgz` 消费自研 `/Users/xiaogang/github/jacktea/pdf-viewer` 的
+Guta 通过离线 `.tgz` 消费自研 `pdf-viewer` 仓库的
 `@jacktea/pdf-viewer-core` 与 `@jacktea/pdf-viewer-component`（见 [ADR-0005](./adr/0005-vendor-tarballs-for-inhouse-frontend-components.md)）。
 
 ## 同步与校验
@@ -10,7 +10,7 @@ node scripts/sync-pdf-viewer-tarball.mjs            # 构建上游、同步 tarb
 node scripts/sync-pdf-viewer-tarball.mjs --check    # 校验 vendor 产物、前端引用、lockfile 与已安装内容
 ```
 
-- 上游打包脚本：`/Users/xiaogang/github/jacktea/pdf-viewer/scripts/pack-offline-tarballs.mjs`
+- 上游打包脚本：`<pdf-viewer>/scripts/pack-offline-tarballs.mjs`（默认上游路径 `../pdf-viewer`，可用位置参数或 `PDF_VIEWER_REPO` 覆盖）
   - 将 `@jacktea/pdf-viewer-component` 对 `@jacktea/pdf-viewer-core` 的 `workspace:*`
     改写为精确版本，并固定运行期依赖版本。
   - 仅打包 `package.json`、`README.md` 与 `dist/`，不含 raw `src/`。

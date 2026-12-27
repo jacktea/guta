@@ -33,7 +33,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_SOURCE_REPO = "/Users/xiaogang/github/jacktea/pdf-viewer";
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const DEFAULT_SOURCE_REPO = resolve(repoRoot, "..", "pdf-viewer");
 const CORE_NAME = "@jacktea/pdf-viewer-core";
 const COMPONENT_NAME = "@jacktea/pdf-viewer-component";
 const REQUIRED_CORE_FILES = [
@@ -52,7 +53,6 @@ const REQUIRED_COMPONENT_FILES = [
   "dist/standard_fonts/LiberationSans-Regular.ttf",
 ];
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const frontendDir = join(repoRoot, "frontend");
 const vendorDir = join(frontendDir, "vendor");
 const frontendPkgPath = join(frontendDir, "package.json");

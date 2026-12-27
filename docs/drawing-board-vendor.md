@@ -1,6 +1,6 @@
 # Drawing Board 离线 Vendor 与 WKWebView Worker 尖刺结论
 
-Guta 通过离线 `.tgz` 消费自研 `/Users/xiaogang/github/jacktea/drawing-board` 的
+Guta 通过离线 `.tgz` 消费自研 `drawing-board` 仓库的
 `@drawing-board/designer`（见 [ADR-0005](./adr/0005-vendor-tarballs-for-inhouse-frontend-components.md)
 与 [架构文档 §7.1 / §8.1](./multi-format-plugin-architecture.md)）。
 
@@ -11,7 +11,7 @@ node scripts/sync-drawing-board-tarball.mjs            # 构建上游、打包�
 node scripts/sync-drawing-board-tarball.mjs --check    # 校验 vendor 产物、lockfile integrity、Vite 配置、已安装包导出与 5 个 Worker 资源
 ```
 
-- 上游默认路径：`/Users/xiaogang/github/jacktea/drawing-board`（可用位置参数或
+- 上游默认路径：`../drawing-board`（相对于本仓库根目录；可用位置参数或
   `DRAWING_BOARD_REPO` 覆盖）。
 - 同步只执行 `pnpm --filter @drawing-board/designer build` 与 `pnpm pack`；构建产物落在
   上游被 `.gitignore` 忽略的 `packages/designer/dist/`，不会修改或提交上游受版本控制的源码。
@@ -123,4 +123,4 @@ Worker 逐个证据：
    - 运行时依赖 `@antv/x6` 与 `tslib` 由 lockfile 固定；完全冷启动的离线环境需要这些
      第三方包已在 pnpm store 中（或未来将其也纳入离线 vendor）。
 5. **上游仓库状态**：同步过程仅重建上游被忽略的 `packages/designer/dist/` 并打包，
-   未修改或提交 `/Users/xiaogang/github/jacktea/drawing-board` 中任何受版本控制的脏文件。
+   未修改或提交 `drawing-board` 仓库中任何受版本控制的脏文件。
