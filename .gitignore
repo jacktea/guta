@@ -29,3 +29,6 @@ coverage.out
 *.db-wal
 *.db-shm
 .DS_Store
+
+# Local issue/spec scratch notes
+.scratch/
