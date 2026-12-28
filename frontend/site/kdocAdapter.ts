@@ -4,7 +4,7 @@ import {
   type KDocNode,
   type KdocRenderContext,
   type KdocRenderOptions,
-} from "@docfabric/kdoc-editor-bundle/renderer";
+} from "@jacktea/kdoc-renderer";
 import { buildDocRoute } from "./router.ts";
 import type { SiteTexts } from "./i18n.ts";
 import type { LightboxItem } from "./lightbox.ts";

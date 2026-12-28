@@ -4,11 +4,11 @@ import { Window } from "happy-dom";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
-import { KdocEditor } from "@docfabric/kdoc-editor-bundle";
+import { KdocEditor } from "@jacktea/kdoc-editor";
 import {
   isSafeExternalImageSrc,
   isSafeRenderImageSrc,
-} from "@docfabric/kdoc-editor-bundle/renderer";
+} from "@jacktea/kdoc-renderer";
 import {
   GUTA_ALLOWED_IMAGE_SCHEMES,
   GUTA_HOST_SHORTCUTS,

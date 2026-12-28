@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
+	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/guta/internal/app"
 	"github.com/jacktea/guta/internal/export"
 	"github.com/jacktea/guta/internal/vault"

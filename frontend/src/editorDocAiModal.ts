@@ -13,17 +13,17 @@ import {
   type KdocAiContextMeta,
   type KdocAiTone,
   type KdocEditorAiAssistant,
-} from "@docfabric/kdoc-editor-bundle";
+} from "@jacktea/kdoc-editor";
 import {
   KDOC_AI_STRUCTURIZE_HINTS,
   KDOC_AI_TONES,
   renderStreamingMarkdownToHtml,
-} from "@docfabric/kdoc-editor-bundle/editor/core";
+} from "@jacktea/kdoc-editor/core";
 import {
   KdocDiffView,
   type KdocDiffMergeChoice,
   type KdocDiffMergeDecisions,
-} from "@docfabric/kdoc-editor-bundle/diff";
+} from "@jacktea/kdoc-diff";
 import {
   GUTA_ALLOWED_IMAGE_SCHEMES,
   GUTA_IMAGE_SOURCE_MODE,

@@ -367,7 +367,7 @@ return Boolean(window.__gutaEditorReady && img && img.complete && img.naturalWid
 	if wantSrc := "mygo://asset/" + sampleSHA; imgSrc != wantSrc {
 		return fmt.Errorf("rendered image src = %q, want %q", imgSrc, wantSrc)
 	}
-	fmt.Printf("[PASS] Spike 1 & 2: ui.WebView loaded @docfabric/kdoc-editor-bundle and streamed %s\n", imgSrc)
+	fmt.Printf("[PASS] Spike 1 & 2: ui.WebView loaded @jacktea/kdoc-editor and streamed %s\n", imgSrc)
 	return nil
 }
 

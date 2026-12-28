@@ -4,7 +4,7 @@ import type {
   KdocAiContextMeta,
   KdocAiStreamHandlers,
   KdocEditorAiAssistant,
-} from "@docfabric/kdoc-editor-bundle";
+} from "@jacktea/kdoc-editor";
 import type { MygoBridge } from "./editorAppShared.ts";
 
 export interface AiAuthoringErrorPayload {

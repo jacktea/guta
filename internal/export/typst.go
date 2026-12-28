@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
-	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/DocFabric/pkg/transfer/typst"
+	"github.com/jacktea/kdoc/kdoc"
+	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/typst"
 	"github.com/jacktea/guta/internal/platform"
 )
 

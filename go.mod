@@ -5,7 +5,7 @@ go 1.27.3
 require (
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/fsnotify/fsnotify v1.9.0
-	github.com/jacktea/DocFabric/pkg v0.0.0-20261223102606-3d395c8fbdfc
+	github.com/jacktea/kdoc v0.0.2
 	github.com/ncruces/go-sqlite3 v0.39.0
 )
 

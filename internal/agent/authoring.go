@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
-	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
+	"github.com/jacktea/kdoc/kdoc"
+	"github.com/jacktea/kdoc/transfer/markdown"
 	"github.com/jacktea/guta/internal/llm"
 	"github.com/jacktea/guta/internal/vault"
 )
@@ -24,7 +24,7 @@ const (
 )
 
 // AuthoringAction names a direct in-document AI writing/editing operation,
-// matching @docfabric/kdoc-editor KdocAiAction.
+// matching @jacktea/kdoc-editor KdocAiAction.
 type AuthoringAction = string
 
 const (

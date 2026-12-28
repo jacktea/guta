@@ -462,7 +462,7 @@ func (v *Vault) ReadNodeKDoc(node *Node) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// DocFabric/pkg/kdoc and pkg/transfer expect float64 numbers when validating
+	// kdoc/kdoc and kdoc/transfer expect float64 numbers when validating
 	// decoded KDoc maps, so ReadNodeKDoc keeps standard JSON decoding (while
 	// CanonicalizeAndValidate and StoreKDocPayload preserve json.Number precision).
 	var doc map[string]any

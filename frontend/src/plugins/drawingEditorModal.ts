@@ -1,7 +1,7 @@
 import type {
   KdocDrawingEditorRequest,
   KdocDrawingEditorResult,
-} from "@docfabric/kdoc-editor-bundle/editor/core";
+} from "@jacktea/kdoc-editor/core";
 import type { PluginHostContext } from "./types.ts";
 import {
   DEFAULT_DARK_THEME,

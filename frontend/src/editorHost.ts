@@ -14,7 +14,7 @@ import {
 import type {
   KdocDiffMergeChoice,
   KdocDiffMergeDecisions,
-} from "@docfabric/kdoc-editor-bundle/diff";
+} from "@jacktea/kdoc-diff";
 
 // Host/editor bridge contract shared by the React WebView and Go desktop shell.
 //

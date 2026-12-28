@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/DocFabric/pkg/transfer"
+	"github.com/jacktea/kdoc/transfer"
 	"github.com/jacktea/guta/internal/app"
 	"github.com/jacktea/guta/internal/export"
 	"github.com/jacktea/guta/internal/platform"

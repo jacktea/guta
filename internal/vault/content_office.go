@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/DocFabric/pkg/transfer/docx"
+	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/docx"
 )
 
 const (

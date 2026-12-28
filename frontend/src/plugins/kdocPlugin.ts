@@ -11,7 +11,7 @@ import {
   KdocEditor,
   type KdocAiAction,
   type KdocEditorHandle,
-} from "@docfabric/kdoc-editor-bundle";
+} from "@jacktea/kdoc-editor";
 import {
   GUTA_ALLOWED_IMAGE_SCHEMES,
   GUTA_HOST_SHORTCUTS,
@@ -463,7 +463,7 @@ function KdocPluginView({
           getDrawingPreview: (drawingId: string, version: number) =>
             fetchDrawingPreviewViaBridge(bridgeCall, drawingId, version),
           openDrawingEditor: (
-            request: import("@docfabric/kdoc-editor-bundle/editor/core").KdocDrawingEditorRequest,
+            request: import("@jacktea/kdoc-editor/core").KdocDrawingEditorRequest,
           ) =>
             openEmbeddedDrawingEditor(host, request, {
               hostDocId: controller.getActiveDocId(),

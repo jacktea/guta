@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/DocFabric/pkg/transfer/docx"
-	"github.com/jacktea/DocFabric/pkg/transfer/epub"
-	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
-	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
-	"github.com/jacktea/DocFabric/pkg/transfer/typst"
+	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/docx"
+	"github.com/jacktea/kdoc/transfer/epub"
+	"github.com/jacktea/kdoc/transfer/markdown"
+	"github.com/jacktea/kdoc/transfer/nativepkg"
+	"github.com/jacktea/kdoc/transfer/typst"
 	"github.com/jacktea/guta/internal/export"
 	"github.com/jacktea/guta/internal/vault"
 )

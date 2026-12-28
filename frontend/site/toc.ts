@@ -1,11 +1,11 @@
-// Pure TOC extraction and scroll-spy built on @docfabric/kdoc-editor-bundle/renderer
+// Pure TOC extraction and scroll-spy built on @jacktea/kdoc-renderer
 // helpers only (avoids pulling @tiptap/* / ProseMirror via editor/core into dist-site).
 
 import {
   advanceHeadingCounters,
   normalizeHeadingLevel,
   type KDocNode,
-} from "@docfabric/kdoc-editor-bundle/renderer";
+} from "@jacktea/kdoc-renderer";
 
 export interface DocumentTocItem {
   id: string;

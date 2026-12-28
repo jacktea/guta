@@ -8,7 +8,7 @@ import {
 } from "react";
 import {
   type KdocDiffMergeDecisions,
-} from "@docfabric/kdoc-editor-bundle/diff";
+} from "@jacktea/kdoc-diff";
 import {
   createSpikeSampleDocument,
   isValidSha256AssetId,

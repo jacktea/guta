@@ -1,6 +1,6 @@
 # Guta（谷塔）
 
-Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、DocFabric Go 核心包以及 `@docfabric/kdoc-editor-bundle` 构建，当前首期在 macOS 上验证交付。
+Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、`github.com/jacktea/kdoc` Go 核心包以及 `@jacktea/kdoc-*` 前端 SDK 构建，当前首期在 macOS 上验证交付。
 
 ## 核心特性
 
@@ -15,7 +15,7 @@ Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是�
 
 ## 环境要求
 
-- **Go `1.27.3`**：仓库通过 [go.work](go.work) 与同级目录 `../DocFabric/pkg` 联调，构建前需确保 `../DocFabric/pkg` 存在。
+- **Go `1.27.3`**：直接通过 [go.mod](go.mod) 拉取 `github.com/jacktea/kdoc`；本地联调可在仓库根目录创建已忽略的 `go.work` 指向 `../kdoc`。
 - **Node.js & `pnpm`**：用于构建前端离线编辑器资源（见 [frontend/package.json](frontend/package.json)）。
 - **可选：`typst`**：导出 PDF/公式编译时使用，程序会自动探测 `PATH`、`/opt/homebrew/bin/typst`、`/usr/local/bin/typst`（Linux 下还会探测 `/usr/bin/typst`）。
 
@@ -24,8 +24,8 @@ Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是�
 前端构建产物 `frontend/dist` 会通过 `go:embed` 嵌入到 Go 二进制（见 [frontend/embed.go](frontend/embed.go)），因此首次编译或前端变更后需先构建前端。
 
 ```bash
-# 1. 构建前端资源
-cd frontend && pnpm install --offline && pnpm build && cd ..
+# 1. 构建前端资源（本地联调 kdoc 可加 KDOC_LOCAL_DIR=../kdoc）
+cd frontend && pnpm install && pnpm build && cd ..
 
 # 2. 纯 Go 无 CGO 构建二进制
 CGO_ENABLED=0 go build -o ./bin/guta ./cmd/guta
@@ -191,7 +191,7 @@ WebDAV 密码与 AI Provider API Key 统一存储在系统钥匙串（macOS Keyc
 
 ```text
 cmd/guta/           桌面端与 `guta mcp` CLI 入口
-frontend/           React + Vite 前端壳与 @docfabric/kdoc-editor-bundle 集成
+frontend/           React + Vite 前端壳与 @jacktea/kdoc-* 集成
 internal/app/       核心应用服务（导入导出、静态站点发布编排、同步、冲突合并、Proposal、GC）
 internal/sitepublish/ 静态站点发布核心（配置、范围规划、多格式导出、断链脱敏、清单写入与本机预览）
 internal/desktop/   mygo 桌面外壳、WebView 桥接、协议处理、离屏 Mermaid 与 AI UI
