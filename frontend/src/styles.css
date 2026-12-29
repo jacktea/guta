@@ -1,5 +1,5 @@
-@import "@docfabric/kdoc-editor-bundle/styles.css";
-@import "@docfabric/kdoc-editor-bundle/diff/styles.css";
+@import "@jacktea/kdoc-editor/styles.css";
+@import "@jacktea/kdoc-diff/styles.css";
 
 :root {
   --guta-bg: #ffffff;

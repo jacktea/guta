@@ -802,13 +802,14 @@ func copySiteRuntime(writer *SiteWriter, siteFS fs.FS, hasPDF bool) error {
 		}
 		cleaned := path.Clean(p)
 		isIndex := cleaned == "index.html"
+		isRootFile := !strings.Contains(cleaned, "/")
 		isApp := strings.HasPrefix(cleaned, "app/")
 		isPDFJS := strings.HasPrefix(cleaned, "pdfjs/")
 		if isPDFJS {
 			if !hasPDF {
 				return nil
 			}
-		} else if !isIndex && !isApp {
+		} else if !isIndex && !isRootFile && !isApp {
 			return nil
 		}
 		f, err := siteFS.Open(p)
@@ -926,7 +927,7 @@ func collectKDocText(node map[string]any, b *strings.Builder) {
 func defaultSiteTitle(vaultRoot string) string {
 	base := filepath.Base(filepath.Clean(strings.TrimSpace(vaultRoot)))
 	if base == "" || base == "." || base == string(filepath.Separator) {
-		return "Guta Site"
+		return "谷塔站点"
 	}
 	return base
 }

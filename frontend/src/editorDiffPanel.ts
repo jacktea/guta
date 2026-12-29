@@ -1,9 +1,9 @@
 import { createElement, type ComponentProps, type ReactNode } from "react";
-import { KdocDiffView } from "@docfabric/kdoc-editor-bundle/diff";
+import { KdocDiffView } from "@jacktea/kdoc-diff";
 import type {
   KdocDiffMergeChoice,
   KdocDiffMergeDecisions,
-} from "@docfabric/kdoc-editor-bundle/diff";
+} from "@jacktea/kdoc-diff";
 import {
   GUTA_ALLOWED_IMAGE_SCHEMES,
   GUTA_IMAGE_SOURCE_MODE,

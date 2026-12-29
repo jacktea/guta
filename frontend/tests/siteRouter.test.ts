@@ -8,7 +8,7 @@ import {
   parseHashRoute,
 } from "../site/router.ts";
 
-// Mirrors SAME_ORIGIN_ROUTE inside @docfabric/kdoc-editor-bundle/dist/kdoc-renderer/render.js.
+// Mirrors SAME_ORIGIN_ROUTE inside @jacktea/kdoc-renderer/dist/render.js.
 const SAME_ORIGIN_ROUTE = /^(?:\/(?!\/)|#\/)[^\\\s<>"]*$/;
 
 test("parseHashRoute handles home, doc, doc+block, folder, and encoded tag routes", () => {

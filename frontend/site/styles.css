@@ -113,8 +113,18 @@ a:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 16px;
+  height: 16px;
   flex-shrink: 0;
   color: var(--guta-accent, #7c3aed);
+}
+
+.guta-sidebar-brand-icon img,
+.guta-header-brand-mark {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 
 .guta-sidebar-brand-text {
@@ -163,6 +173,8 @@ a:hover {
 
 .guta-header-brand {
   display: none;
+  align-items: center;
+  gap: 6px;
   color: var(--guta-fg, #222222);
   font-weight: 600;
   font-size: 13px;
@@ -177,7 +189,7 @@ a:hover {
 }
 
 .guta-site-shell.is-sidebar-collapsed .guta-header-brand {
-  display: inline-block;
+  display: inline-flex;
 }
 
 /* Ghost icon buttons — matches desktop smallIconBtnSt (24×24, radius 4px) */
@@ -1475,7 +1487,7 @@ a:hover {
     z-index: 850;
   }
   .guta-header-brand {
-    display: inline-block;
+    display: inline-flex;
   }
   .guta-site-main {
     padding: 16px 18px 48px;

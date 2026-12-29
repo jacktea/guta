@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -40,7 +41,7 @@ func main() {
 	flag.Parse()
 
 	app := mygo.App
-	app.SetName("Guta")
+	app.SetName("谷塔")
 
 	assetStore, sampleAsset := desktop.NewMemoryAssetStore()
 	shellState := desktop.NewShellState(nil)
@@ -123,8 +124,15 @@ func main() {
 	exitCode := 0
 
 	app.WhenReady(func() {
+		// Use the 谷塔 mark for the Windows/Linux taskbar and window icon;
+		// macOS gets its Dock icon from the bundled AppIcon.icns instead.
+		if runtime.GOOS != "darwin" {
+			if err := mygo.App.Dock.SetIcon(desktop.AppIconPNG()); err != nil {
+				log.Printf("set app icon: %v", err)
+			}
+		}
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:           "Guta",
+			Title:           "谷塔",
 			Width:           1200,
 			Height:          780,
 			MinWidth:        720,
@@ -135,6 +143,9 @@ func main() {
 			Hidden:          *spikeVerify || *spikeDrawingBoard,
 			Content:         ui.View(desktop.ShellView(shellState)),
 		})
+		if err := win.SetIcon(desktop.AppIconPNG()); err != nil {
+			log.Printf("set window icon: %v", err)
+		}
 		shellState.SetWindowBackgroundCallback(func(bg string) {
 			if bg != "" {
 				_ = win.SetBackgroundColor(bg)
@@ -367,7 +378,7 @@ return Boolean(window.__gutaEditorReady && img && img.complete && img.naturalWid
 	if wantSrc := "mygo://asset/" + sampleSHA; imgSrc != wantSrc {
 		return fmt.Errorf("rendered image src = %q, want %q", imgSrc, wantSrc)
 	}
-	fmt.Printf("[PASS] Spike 1 & 2: ui.WebView loaded @docfabric/kdoc-editor-bundle and streamed %s\n", imgSrc)
+	fmt.Printf("[PASS] Spike 1 & 2: ui.WebView loaded @jacktea/kdoc-editor and streamed %s\n", imgSrc)
 	return nil
 }
 

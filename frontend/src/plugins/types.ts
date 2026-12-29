@@ -4,7 +4,7 @@ import type {
   ProposalMergePayload,
   ProposalMergeResultPayload,
 } from "../conflictMerge.ts";
-import type { KdocDiffMergeDecisions } from "@docfabric/kdoc-editor-bundle/diff";
+import type { KdocDiffMergeDecisions } from "@jacktea/kdoc-diff";
 import type { LinkSearchResult } from "../documentLinkPicker.ts";
 import type { ThemeDefinition } from "../theme.ts";
 import type {

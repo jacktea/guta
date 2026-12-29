@@ -5,14 +5,14 @@ import (
 	"regexp"
 	"strings"
 
-	mdtransfer "github.com/jacktea/DocFabric/pkg/transfer/markdown"
+	mdtransfer "github.com/jacktea/kdoc/transfer/markdown"
 	"github.com/jacktea/guta/internal/vault"
 )
 
 var mygoAssetURIPattern = regexp.MustCompile(`(?i)mygo://asset/([0-9a-f]{64})`)
 
 // normalizeMarkdownAssetURIs rewrites mygo://asset/<sha256> to lowercase
-// kdoc://asset/<sha256> so DocFabric/pkg/transfer/markdown preserves them as
+// kdoc://asset/<sha256> so kdoc/transfer/markdown preserves them as
 // asset references instead of stripping an unrecognized scheme.
 func normalizeMarkdownAssetURIs(src string) string {
 	return mygoAssetURIPattern.ReplaceAllStringFunc(src, func(match string) string {
@@ -63,7 +63,7 @@ type mdConverted struct {
 // convertMarkdownToKDoc applies all 4 spec engineering rules:
 //  1. Normalize mygo://asset/<sha256> -> kdoc://asset/<sha256>.
 //  2. Strip YAML frontmatter so it never renders raw at the top of the body.
-//  3. Call DocFabric/pkg/transfer/markdown.ParseBlocks (retaining top-level H1).
+//  3. Call kdoc/transfer/markdown.ParseBlocks (retaining top-level H1).
 //  4. Align vault.ParseMarkdownSections sec_<n> anchors to KDoc block IDs.
 func convertMarkdownToKDoc(raw []byte) (mdConverted, error) {
 	original := string(raw)

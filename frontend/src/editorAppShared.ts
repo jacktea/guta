@@ -2,7 +2,7 @@ import { createElement, useEffect } from "react";
 import {
   renderMermaidToPng,
   type MermaidPngResult,
-} from "@docfabric/kdoc-editor-bundle/renderer";
+} from "@jacktea/kdoc-renderer";
 import {
   extractPdfPagesWithModule,
   type PdfExtractionModuleLike,

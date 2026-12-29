@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/DocFabric/pkg/transfer"
+	"github.com/jacktea/kdoc/transfer"
 )
 
 const (

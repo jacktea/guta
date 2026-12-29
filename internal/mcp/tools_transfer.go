@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jacktea/DocFabric/pkg/transfer"
 	"github.com/jacktea/guta/internal/app"
+	"github.com/jacktea/kdoc/transfer"
 )
 
 // Transfer tool names registered in the unified MCP registry.
@@ -107,7 +107,7 @@ func (ct *coreTools) docExport(ctx context.Context, args map[string]any) (any, e
 	if needsRenderedMermaid && res.MermaidDiagrams > 0 && res.MermaidRendered == 0 {
 		degraded = true
 		if renderer == nil {
-			out["mermaid_guidance"] = "Mermaid diagrams were not rendered because no GUI offscreen renderer is available in headless mode. Launch the Guta GUI and retry to embed rendered Mermaid PNGs in PDF/DOCX exports."
+			out["mermaid_guidance"] = "Mermaid diagrams were not rendered because no GUI offscreen renderer is available in headless mode. Launch the 谷塔 GUI and retry to embed rendered Mermaid PNGs in PDF/DOCX exports."
 		} else if out["mermaid_guidance"] == nil {
 			out["mermaid_guidance"] = "Mermaid diagrams could not be rendered; see warnings for details."
 		}

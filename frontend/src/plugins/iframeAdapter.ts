@@ -178,7 +178,7 @@ async function mountIframePlugin(
   const iframe = doc.createElement("iframe");
   iframe.setAttribute("sandbox", options.sandbox ?? IFRAME_DEFAULT_SANDBOX);
   iframe.setAttribute("data-guta-plugin-id", options.id);
-  iframe.title = `Guta plugin ${options.id}`;
+  iframe.title = `谷塔 plugin ${options.id}`;
   iframe.src = buildIframePluginUrl(options.src);
   iframe.style.width = "100%";
   iframe.style.height = "100%";

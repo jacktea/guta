@@ -35,7 +35,7 @@ func NewOffscreenMermaidRenderer() *OffscreenMermaidRenderer {
 		offscreen: offscreenWebView{
 			route:       "/?mode=mermaid",
 			readyGlobal: "__gutaRenderMermaidPng",
-			title:       "Guta Offscreen Mermaid Renderer",
+			title:       "谷塔 Offscreen Mermaid Renderer",
 		},
 	}
 }

@@ -1,4 +1,4 @@
-import type { KdocDiffMergeChoice } from "@docfabric/kdoc-editor-bundle/diff";
+import type { KdocDiffMergeChoice } from "@jacktea/kdoc-diff";
 import {
   PDFJS_STATIC_BASE,
   pdfJsResources,

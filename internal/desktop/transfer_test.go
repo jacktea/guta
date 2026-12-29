@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/jacktea/DocFabric/pkg/kdoc"
-	"github.com/jacktea/DocFabric/pkg/transfer"
+	"github.com/jacktea/kdoc/kdoc"
+	"github.com/jacktea/kdoc/transfer"
 	"github.com/jacktea/guta/internal/app"
 	"github.com/jacktea/guta/internal/desktop"
 	"github.com/jacktea/guta/internal/export"

@@ -1,6 +1,14 @@
+<p align="center">
+  <img src="resources/logo-zh.png" alt="谷塔（Guta）" width="420" />
+</p>
+
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
+</p>
+
 # Guta（谷塔）
 
-Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、DocFabric Go 核心包以及 `@docfabric/kdoc-editor-bundle` 构建，当前首期在 macOS 上验证交付。
+Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是一款纯 Go（`CGO_ENABLED=0`）的本地优先桌面知识库与富文本编辑器客户端，基于 [mygo](https://github.com/egoist/mygo)、`github.com/jacktea/kdoc` Go 核心包以及 `@jacktea/kdoc-*` 前端 SDK 构建，支持 macOS、Windows 与 Linux 多平台打包发布。
 
 ## 核心特性
 
@@ -15,7 +23,7 @@ Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是�
 
 ## 环境要求
 
-- **Go `1.27.3`**：仓库通过 [go.work](go.work) 与同级目录 `../DocFabric/pkg` 联调，构建前需确保 `../DocFabric/pkg` 存在。
+- **Go `1.27.3`**：直接通过 [go.mod](go.mod) 拉取 `github.com/jacktea/kdoc`；本地联调可在仓库根目录创建已忽略的 `go.work` 指向 `../kdoc`。
 - **Node.js & `pnpm`**：用于构建前端离线编辑器资源（见 [frontend/package.json](frontend/package.json)）。
 - **可选：`typst`**：导出 PDF/公式编译时使用，程序会自动探测 `PATH`、`/opt/homebrew/bin/typst`、`/usr/local/bin/typst`（Linux 下还会探测 `/usr/bin/typst`）。
 
@@ -24,8 +32,8 @@ Guta（中文名「谷塔」，取「虚怀若谷、藏识如塔」之意）是�
 前端构建产物 `frontend/dist` 会通过 `go:embed` 嵌入到 Go 二进制（见 [frontend/embed.go](frontend/embed.go)），因此首次编译或前端变更后需先构建前端。
 
 ```bash
-# 1. 构建前端资源
-cd frontend && pnpm install --offline && pnpm build && cd ..
+# 1. 构建前端资源（本地联调 kdoc 可加 KDOC_LOCAL_DIR=../kdoc）
+cd frontend && pnpm install && pnpm build && cd ..
 
 # 2. 纯 Go 无 CGO 构建二进制
 CGO_ENABLED=0 go build -o ./bin/guta ./cmd/guta
@@ -40,20 +48,33 @@ CGO_ENABLED=0 go build -o ./bin/guta ./cmd/guta
 
 ## 一键编译打包
 
-`scripts/build.sh` 将「前端构建 → 纯 Go 无 CGO 编译 → 平台打包（macOS `.app`/`.dmg`，其他平台 `tar.gz`/`zip`）→ 校验和与构建信息」串成一条命令：
+`scripts/build.sh` 将「前端构建 → MyGo CLI 跨平台编译与打包 → 校验和与构建信息」串成一条命令：
 
 ```bash
-./scripts/build.sh                                 # 本机平台；macOS 产出 build/Guta.app 与 .dmg
-./scripts/build.sh -p darwin/universal             # Intel + Apple Silicon 通用包（需要 lipo）
-./scripts/build.sh -p linux/amd64,windows/arm64    # 交叉编译其他平台
-./scripts/build.sh --version 0.2.0 --test --clean  # 指定版本、构建前跑 go vet + go test、清空输出
+./scripts/build.sh                                 # 本机平台；macOS 产出 谷塔.app 与 .dmg
+./scripts/build.sh -p darwin/universal             # Intel + Apple Silicon 通用包
+./scripts/build.sh -p linux/amd64,windows/amd64    # 交叉打包 Linux / Windows 发布包
+./scripts/build.sh --version 0.0.1 --test --clean  # 指定版本、构建前跑 go vet + go test、清空输出
 ```
 
-- **默认流程**：`frontend/node_modules` 缺失时先 `pnpm install`（离线优先，失败自动联网），随后 `pnpm build`；Go 侧使用 `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"`，前端资源经 `go:embed` 嵌入单一二进制。
-- **版本号**：默认取 git tag/提交（无 tag 时为 `0.1.0-<commit>`，工作区脏追加 `-dirty`），并入 `Info.plist` 的 `CFBundleShortVersionString` / `CFBundleVersion` 与产物文件名。
-- **macOS 打包**：生成 `Guta.app`（`Contents/Info.plist` + `Contents/MacOS/guta` + 可选 `AppIcon.icns`，图标自动探测 `resources/icon.png`）→ ad-hoc 签名并 `codesign --verify` → `hdiutil` 生成 `.dmg`；`--no-sign` / `--no-dmg` 可跳过。正式分发请替换为 Developer ID 证书并公证。
-- **产物**：`build/<os>-<arch>/<二进制>`、`build/Guta.app`、`build/Guta-<version>-<arch>.dmg`、`build/SHA256SUMS`、`build/build-info.txt`；只交叉编译非 macOS 平台时不生成 `.app` / `.dmg`。
-- **常用开关**：`--skip-frontend`（复用已有 `frontend/dist`）、`--skip-install`、`--icon <png>`、`--bundle-id <id>`、`--out <dir>`；完整用法见 `./scripts/build.sh --help`。
+- **默认流程**：`frontend/node_modules` 缺失时先 `pnpm install`（离线优先，失败自动联网），随后 `pnpm build`；Go 侧使用 MyGo CLI（`go tool mygo build`，配置见 `mygo.json`，`CGO_ENABLED=0`），前端资源经 `go:embed` 嵌入单一二进制。
+- **版本号**：默认取 git tag/提交（首个版本为 `0.0.1`，无 tag 时为 `0.0.1-<commit>`，工作区脏追加 `-dirty`），并入各平台产物版本信息与文件名。
+- **macOS 打包**：产出 `build/darwin-<arch>/谷塔.app` 与 `guta-<version>-<arch>.dmg`，自动从 `resources/icon.png` 生成图标并 ad-hoc 签名；正式分发请在 `mygo.json` 配置 Developer ID 签名与公证。
+- **Windows 打包**：产出 `build/windows-<arch>/谷塔.exe`（GUI 子系统无控制台，嵌入图标、版本信息与 DPI manifest）；安装 NSIS（`makensis`）后额外生成 `guta-setup-<version>-<arch>.exe` 安装包。运行需要系统自带或已安装 WebView2 Runtime（Windows 10/11 通常自带）。
+- **Linux 打包**：产出 `build/linux-<arch>/guta`、`guta.desktop`、图标、`.deb`、`.rpm`、`PKGBUILD`、`guta-<version>-linux-<arch>.tar.gz` 与 `install.sh`；运行需要 GTK 4.14+ 与 WebKitGTK 6.0（如 Ubuntu 24.04+、较新的 Fedora/Arch）。
+- **产物与校验**：所有平台产物位于 `build/<os>-<arch>/`，并生成 `build/SHA256SUMS` 与 `build/build-info.txt`。
+- **常用开关**：`--skip-frontend`（复用已有 `frontend/dist`）、`--skip-install`、`--no-dmg`、`--no-installer`、`--out <dir>`；完整用法见 `./scripts/build.sh --help`。
+
+### GitHub Actions 持续集成与发布
+
+`.github/workflows/ci.yml` 会在 push / pull request 时运行检查并打包全部平台：
+
+- **检查**：`go vet`、`go test`、前端 `typecheck` / `test` / `build`。
+- **macOS**：`darwin/universal`（Apple Silicon + Intel）`.app` 与 `.dmg`。
+- **Windows**：`windows/amd64` 与 `windows/arm64` 的 NSIS 安装包（CI 自动安装 NSIS）及便携 zip。
+- **Linux**：`linux/amd64` 与 `linux/arm64` 的 `.deb`、`.rpm`、`.tar.gz`。
+
+推送 `v*` 标签（例如 `v0.0.1`）时自动创建 GitHub Release：由 `scripts/prepare-release.sh` 汇总各平台产物、生成 `SHA256SUMS`，并结合 [CHANGELOG.md](CHANGELOG.md) 生成带下载表格、安装说明与更新内容的中文 Release 页面。
 
 ## 测试与检查
 
@@ -164,7 +185,7 @@ GUI 启动后自动监听本机 loopback `/mcp`，具体地址、端口与 Beare
 - 支持两类协议（见 [internal/llm/settings.go](internal/llm/settings.go)）：
   - `openai_compatible`（兼容 OpenAI、本地 Ollama 等，默认 `https://api.openai.com/v1`）
   - `anthropic`（Anthropic Messages API，默认 `https://api.anthropic.com`）
-- API Key 仅保存在系统钥匙串（macOS Keychain），配置文件 `ai-settings.json` 中只持久化 `secret_ref` 引用名。
+- API Key 仅保存在系统凭据存储（macOS Keychain / Windows Credential Manager / Linux Secret Service），配置文件 `ai-settings.json` 中只持久化 `secret_ref` 引用名。
 
 ## 本地配置、密钥与环境变量
 
@@ -177,7 +198,7 @@ GUI 启动后自动监听本机 loopback `/mcp`，具体地址、端口与 Beare
 | `runtime/mcp-token` | 持久化的 256-bit Bearer token（权限 `0600`） |
 | `runtime/ai-settings.json` | 内置 AI 侧边栏 Provider 列表与 `auto_apply` 设置（不含明文 Key） |
 
-WebDAV 密码与 AI Provider API Key 统一存储在系统钥匙串（macOS Keychain；非 macOS 环境目前使用内存存储）。
+WebDAV 密码与 AI Provider API Key 统一存储在系统凭据存储（macOS Keychain / Windows Credential Manager / Linux Secret Service；Linux 需要 libsecret 与可用的 Secret Service，例如 GNOME Keyring 或 KWallet）。
 
 支持的环境变量：
 
@@ -191,7 +212,7 @@ WebDAV 密码与 AI Provider API Key 统一存储在系统钥匙串（macOS Keyc
 
 ```text
 cmd/guta/           桌面端与 `guta mcp` CLI 入口
-frontend/           React + Vite 前端壳与 @docfabric/kdoc-editor-bundle 集成
+frontend/           React + Vite 前端壳与 @jacktea/kdoc-* 集成
 internal/app/       核心应用服务（导入导出、静态站点发布编排、同步、冲突合并、Proposal、GC）
 internal/sitepublish/ 静态站点发布核心（配置、范围规划、多格式导出、断链脱敏、清单写入与本机预览）
 internal/desktop/   mygo 桌面外壳、WebView 桥接、协议处理、离屏 Mermaid 与 AI UI

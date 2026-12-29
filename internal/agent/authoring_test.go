@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
+	"github.com/jacktea/kdoc/kdoc"
 	"github.com/jacktea/guta/internal/agent"
 	"github.com/jacktea/guta/internal/app"
 	"github.com/jacktea/guta/internal/llm"

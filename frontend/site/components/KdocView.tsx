@@ -3,7 +3,7 @@ import {
   attachKdocMermaid,
   attachKdocTabs,
   revealKdocAnchor,
-} from "@docfabric/kdoc-editor-bundle/renderer";
+} from "@jacktea/kdoc-renderer";
 import {
   attachCodeBlockDelegation,
   attachLightboxDelegation,

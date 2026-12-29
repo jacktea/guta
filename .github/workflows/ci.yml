@@ -1,0 +1,252 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "10.13.1"
+
+jobs:
+  checks:
+    name: 检查与前端构建
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Frontend install, typecheck and test
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+
+      - name: Frontend build
+        working-directory: frontend
+        run: pnpm build
+
+      - name: Go vet and test
+        run: |
+          go mod download
+          CGO_ENABLED=0 go vet ./...
+          CGO_ENABLED=0 go test ./...
+
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  package-macos:
+    name: 打包 macOS
+    needs: checks
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Build macOS app and dmg
+        run: bash scripts/build.sh -p darwin/universal --skip-frontend --out build
+
+      - name: Verify macOS artifacts
+        run: ls -lh build/darwin-universal/*.dmg build/darwin-universal/谷塔.app/Contents/MacOS/谷塔
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: guta-macos
+          path: build/darwin-universal
+          retention-days: 3
+          if-no-files-found: error
+
+  package-windows:
+    name: 打包 Windows
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Install NSIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+          makensis -VERSION
+
+      - name: Build Windows installers and portable zips
+        run: bash scripts/build.sh -p windows/amd64,windows/arm64 --skip-frontend --out build
+
+      - name: Verify Windows artifacts
+        run: |
+          ls -lh build/windows-*/guta-setup-*.exe build/windows-*/guta-*-windows-*.zip
+          test "$(find build -name 'guta-setup-*.exe' | wc -l)" -eq 2
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: guta-windows
+          path: build/windows-*
+          retention-days: 3
+          if-no-files-found: error
+
+  package-linux:
+    name: 打包 Linux
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Build Linux packages
+        run: bash scripts/build.sh -p linux/amd64,linux/arm64 --skip-frontend --out build
+
+      - name: Verify Linux artifacts
+        run: |
+          ls -lh build/linux-*/*.deb build/linux-*/*.rpm build/linux-*/*.tar.gz
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: guta-linux
+          path: build/linux-*
+          retention-days: 3
+          if-no-files-found: error
+
+  release:
+    name: 发布 GitHub Release
+    needs:
+      - package-macos
+      - package-windows
+      - package-linux
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: guta-macos
+          path: release-assets/macos
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: guta-windows
+          path: release-assets/windows
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: guta-linux
+          path: release-assets/linux
+
+      - name: Prepare release assets and notes
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          bash scripts/prepare-release.sh "$VERSION" release-assets release-assets/out release-notes.md
+          ls -lh release-assets/out
+          cat release-notes.md
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          TITLE="谷塔 v${VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/out/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file release-notes.md
+          else
+            ARGS=(release create "$TAG" release-assets/out/* --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file release-notes.md --verify-tag)
+            if [[ "$VERSION" == *-* ]]; then
+              ARGS+=(--prerelease)
+            else
+              ARGS+=(--latest)
+            fi
+            gh "${ARGS[@]}"
+          fi

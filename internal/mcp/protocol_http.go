@@ -273,7 +273,7 @@ func dispatchRPCRequest(ctx context.Context, registry *Registry, req rpcRequest)
 				"name":    ServerName,
 				"version": ServerVersion,
 			},
-			"instructions": "Guta local-first knowledge vault MCP tools. Patch writes default to propose mode for user review.",
+			"instructions": "谷塔 local-first knowledge vault MCP tools. Patch writes default to propose mode for user review.",
 		}), true
 
 	case "notifications/initialized", "notifications/cancelled", "logging/setLevel":

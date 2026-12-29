@@ -1,6 +1,7 @@
 // Package secretstore provides a small cross-platform credential storage
-// abstraction. macOS uses the system Keychain via the `security` CLI; tests and
-// unsupported platforms use an in-memory implementation.
+// abstraction. macOS uses the system Keychain via the `security` CLI; Windows
+// and Linux use MyGo's native credential store (Windows Credential Manager and
+// Linux Secret Service via libsecret); tests use an in-memory implementation.
 package secretstore
 
 import (
@@ -12,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/egoist/mygo"
 )
 
 // ErrNotFound is returned by Get when a key does not exist. Implementations may
@@ -175,9 +178,65 @@ func (k *KeychainStore) Delete(ctx context.Context, key string) error {
 
 // PlatformStore returns KeychainStore on macOS and MemoryStore elsewhere. On
 // macOS callers that need deterministic tests should inject MemoryStore.
+// mygoStore adapts MyGo's Secrets module (Windows Credential Manager on
+// Windows, Secret Service via libsecret on Linux) to Store.
+type mygoStore struct {
+	service string
+}
+
+func (s mygoStore) module() mygo.SecretsModule {
+	return mygo.Secrets.Service(s.service)
+}
+
+func (s mygoStore) Get(ctx context.Context, key string) (string, bool, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return "", false, err
+		}
+	}
+	value, err := s.module().Get(key)
+	if err != nil {
+		if errors.Is(err, mygo.ErrSecretNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return string(value), true, nil
+}
+
+func (s mygoStore) Set(ctx context.Context, key, value string) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	return s.module().Set(key, []byte(value))
+}
+
+func (s mygoStore) Delete(ctx context.Context, key string) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	err := s.module().Delete(key)
+	if err != nil && errors.Is(err, mygo.ErrSecretNotFound) {
+		return nil
+	}
+	return err
+}
+
+// PlatformStore returns the persistent OS credential store for the current
+// platform. macOS keeps using the existing `security` CLI Keychain store so
+// previously saved credentials remain readable; Windows and Linux use MyGo's
+// native credential store (Credential Manager / Secret Service via libsecret).
 func PlatformStore(service string) Store {
+	service = strings.TrimSpace(service)
+	if service == "" {
+		service = "Guta"
+	}
 	if runtime.GOOS == "darwin" {
 		return NewKeychainStore(service)
 	}
-	return NewMemoryStore()
+	return mygoStore{service: service}
 }

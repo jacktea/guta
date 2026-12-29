@@ -5,7 +5,7 @@ import {
   type KdocDiffMergeChoice,
   type KdocDiffMergeDecisions,
   type KdocDiffSideInput,
-} from "@docfabric/kdoc-editor-bundle/diff";
+} from "@jacktea/kdoc-diff";
 import {
   GUTA_ALLOWED_IMAGE_SCHEMES,
   GUTA_IMAGE_SOURCE_MODE,

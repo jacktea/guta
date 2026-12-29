@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/DocFabric/pkg/transfer/docx"
-	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
+	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/docx"
+	"github.com/jacktea/kdoc/transfer/nativepkg"
 	"github.com/jacktea/guta/internal/app"
 	"github.com/jacktea/guta/internal/export"
 	"github.com/jacktea/guta/internal/mcp"

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/jacktea/DocFabric/pkg/transfer"
+	"github.com/jacktea/kdoc/transfer"
 )
 
 // MermaidRenderer renders one Mermaid diagram source to PNG bytes. Production

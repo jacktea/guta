@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/DocFabric/pkg/transfer/docx"
-	"github.com/jacktea/DocFabric/pkg/transfer/epub"
-	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
-	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
-	"github.com/jacktea/DocFabric/pkg/transfer/typst"
 	"github.com/jacktea/guta/internal/export"
 	"github.com/jacktea/guta/internal/vault"
+	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/docx"
+	"github.com/jacktea/kdoc/transfer/epub"
+	"github.com/jacktea/kdoc/transfer/markdown"
+	"github.com/jacktea/kdoc/transfer/nativepkg"
+	"github.com/jacktea/kdoc/transfer/typst"
 )
 
 // ExportFormat identifies one supported offline export format.
@@ -208,7 +208,7 @@ func (s *exportSource) build(ctx context.Context, resolver transfer.Resolver) (*
 	return transfer.BuildSpaceBundle(ctx, transfer.SpaceBundleInput{
 		SpaceID:     s.v.Meta().VaultID,
 		SpaceName:   s.spaceName,
-		ProjectName: "Guta",
+		ProjectName: "谷塔",
 		RootNodeID:  s.rootID,
 		Locale:      s.locale,
 		ContentMode: transfer.ContentModeLatestDraft,
@@ -312,10 +312,10 @@ func (a *App) collectExportSource(ctx context.Context, v *vault.Vault, nodeIDs [
 			return src, nil
 		}
 	} else {
-		src.spaceName = "Guta Export"
+		src.spaceName = "谷塔导出"
 	}
 	if src.spaceName == "" {
-		src.spaceName = "Guta Export"
+		src.spaceName = "谷塔导出"
 	}
 
 	visited := make(map[string]bool)
@@ -901,9 +901,9 @@ func buildDFPKGPackage(ctx context.Context, v *vault.Vault, bundle *transfer.Exp
 		}
 		spaceName := strings.TrimSpace(bundle.SpaceName)
 		if spaceName == "" {
-			spaceName = "Guta Export"
+			spaceName = "谷塔导出"
 		}
-		spaceName = transfer.ClampTitle(spaceName, "Guta Export")
+		spaceName = transfer.ClampTitle(spaceName, "谷塔导出")
 		space = &nativepkg.SpaceSnapshot{
 			Space: nativepkg.SpaceMetadata{
 				OriginalID:      vaultID,

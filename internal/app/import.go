@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
-	"github.com/jacktea/DocFabric/pkg/transfer"
-	"github.com/jacktea/DocFabric/pkg/transfer/docx"
-	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
-	"github.com/jacktea/DocFabric/pkg/transfer/nativepkg"
+	"github.com/jacktea/kdoc/kdoc"
+	"github.com/jacktea/kdoc/transfer"
+	"github.com/jacktea/kdoc/transfer/docx"
+	"github.com/jacktea/kdoc/transfer/markdown"
+	"github.com/jacktea/kdoc/transfer/nativepkg"
 	"github.com/jacktea/guta/internal/vault"
 )
 

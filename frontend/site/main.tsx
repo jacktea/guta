@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "@docfabric/kdoc-editor-bundle/renderer/styles.css";
+import "@jacktea/kdoc-renderer/styles.css";
 import "./styles.css";
 import { App } from "./App.tsx";
 

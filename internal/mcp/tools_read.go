@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jacktea/DocFabric/pkg/kdoc"
-	"github.com/jacktea/DocFabric/pkg/transfer/markdown"
+	"github.com/jacktea/kdoc/kdoc"
+	"github.com/jacktea/kdoc/transfer/markdown"
 	"github.com/jacktea/guta/internal/jsonutil"
 	"github.com/jacktea/guta/internal/vault"
 )

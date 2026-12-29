@@ -2,12 +2,12 @@ import type {
   KdocImageSourceMode,
   KdocInsertKind,
   KdocResourceAdapter,
-} from "@docfabric/kdoc-editor-bundle";
-import { insertKinds as defaultInsertKinds } from "@docfabric/kdoc-editor-bundle/editor/core";
+} from "@jacktea/kdoc-editor";
+import { insertKinds as defaultInsertKinds } from "@jacktea/kdoc-editor/core";
 import type {
   KdocImageRef,
   KdocResolvedImage,
-} from "@docfabric/kdoc-editor-bundle/renderer";
+} from "@jacktea/kdoc-renderer";
 
 export const GUTA_IMAGE_SOURCE_MODE: KdocImageSourceMode = "asset-only";
 export const GUTA_ALLOWED_IMAGE_SCHEMES = ["mygo"] as const;
@@ -183,7 +183,7 @@ export function createSpikeSampleDocument(sampleAssetSha256: string) {
         content: [
           {
             type: "text" as const,
-            text: "Single reused ui.WebView rendering @docfabric/kdoc-editor-bundle with mygo://asset streaming and Mod-k hyperlink preservation.",
+            text: "Single reused ui.WebView rendering @jacktea/kdoc-editor with mygo://asset streaming and Mod-k hyperlink preservation.",
           },
         ],
       },
