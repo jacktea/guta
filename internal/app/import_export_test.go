@@ -684,11 +684,16 @@ func TestExportAllSixFormatsSingleAndSubtreeWithMermaidAndTypst(t *testing.T) {
 		}
 	}
 	// Fake renderer saw mermaidDup once per export (docx + pdf) because it was deduped within each export.
-	if renderCalls[transfer.CanonicalMermaidCode(mermaidDup)] != 2 {
-		t.Fatalf("mermaid dup render calls = %d, want 2 (once per docx/pdf export)", renderCalls[transfer.CanonicalMermaidCode(mermaidDup)])
+	// PDF is skipped when typst is unavailable, so only DOCX renders in that case.
+	wantRenderCalls := 1
+	if typstStatus.Available {
+		wantRenderCalls = 2
 	}
-	if renderCalls[transfer.CanonicalMermaidCode(mermaidUnique)] != 2 {
-		t.Fatalf("mermaid unique render calls = %d, want 2", renderCalls[transfer.CanonicalMermaidCode(mermaidUnique)])
+	if renderCalls[transfer.CanonicalMermaidCode(mermaidDup)] != wantRenderCalls {
+		t.Fatalf("mermaid dup render calls = %d, want %d (once per docx/pdf export)", renderCalls[transfer.CanonicalMermaidCode(mermaidDup)], wantRenderCalls)
+	}
+	if renderCalls[transfer.CanonicalMermaidCode(mermaidUnique)] != wantRenderCalls {
+		t.Fatalf("mermaid unique render calls = %d, want %d", renderCalls[transfer.CanonicalMermaidCode(mermaidUnique)], wantRenderCalls)
 	}
 
 	// --- Single leaf document export to all 6 formats ---
