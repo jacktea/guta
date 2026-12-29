@@ -65,11 +65,13 @@ jobs:
           CGO_ENABLED=0 go vet ./...
           CGO_ENABLED=0 go test ./...
 
-      - name: Upload frontend dist
+      - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:
-          name: frontend-dist
-          path: frontend/dist
+          name: frontend-build
+          path: |
+            frontend/dist
+            frontend/dist-site
           retention-days: 1
           if-no-files-found: error
 
@@ -89,11 +91,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Download frontend dist
+      - name: Download frontend build
         uses: actions/download-artifact@v4
         with:
-          name: frontend-dist
-          path: frontend/dist
+          name: frontend-build
+          path: frontend
 
       - name: Build macOS app and dmg
         run: bash scripts/build.sh -p darwin/universal --skip-frontend --out build
@@ -125,11 +127,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Download frontend dist
+      - name: Download frontend build
         uses: actions/download-artifact@v4
         with:
-          name: frontend-dist
-          path: frontend/dist
+          name: frontend-build
+          path: frontend
 
       - name: Install NSIS
         run: |
@@ -169,11 +171,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Download frontend dist
+      - name: Download frontend build
         uses: actions/download-artifact@v4
         with:
-          name: frontend-dist
-          path: frontend/dist
+          name: frontend-build
+          path: frontend
 
       - name: Build Linux packages
         run: bash scripts/build.sh -p linux/amd64,linux/arm64 --skip-frontend --out build
