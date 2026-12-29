@@ -78,7 +78,7 @@ jobs:
   package-macos:
     name: 打包 macOS
     needs: checks
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
