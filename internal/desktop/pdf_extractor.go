@@ -45,7 +45,7 @@ func NewOffscreenPDFTextExtractor() *OffscreenPDFTextExtractor {
 		offscreen: offscreenWebView{
 			route:       "/?mode=pdf-extract",
 			readyGlobal: "__gutaExtractPdfPages",
-			title:       "Guta Offscreen PDF Text Extractor",
+			title:       "谷塔 Offscreen PDF Text Extractor",
 		},
 		timeout: DefaultPDFExtractionTimeout,
 	}

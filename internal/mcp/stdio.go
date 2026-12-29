@@ -143,7 +143,7 @@ func RunStdio(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, op
 	defer func() { _ = runner.Close() }()
 
 	if probeAlive {
-		logger.Printf("proxying stdio MCP to running Guta GUI at %s", descURL)
+		logger.Printf("proxying stdio MCP to running 谷塔 GUI at %s", descURL)
 		runner.proxy = &proxyClient{client: client, url: descURL, token: desc.Token}
 	} else {
 		// Open the vault/index/sync state eagerly so the very first tool call is fast.

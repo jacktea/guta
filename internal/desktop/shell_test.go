@@ -57,7 +57,7 @@ func TestObsidianShellDefaultsWelcomeI18nAndSidebarToggle(t *testing.T) {
 
 	tt := ui.NewTester(desktop.ShellView(state), 1200, 780)
 	tt.Frame()
-	if !tt.HasText("欢迎使用 Guta") || !tt.HasText("打开本地文件夹") || !tt.HasText("新建仓库") {
+	if !tt.HasText("欢迎使用谷塔") || !tt.HasText("打开本地文件夹") || !tt.HasText("新建仓库") {
 		t.Fatalf("expected zh-CN welcome empty state, got texts=%v", tt.Texts())
 	}
 	// Sidebar should not duplicate primary Open/Create buttons on welcome screen.
@@ -68,7 +68,7 @@ func TestObsidianShellDefaultsWelcomeI18nAndSidebarToggle(t *testing.T) {
 	// Switch live to English.
 	state.SetLocale(desktop.LocaleEN)
 	tt.Frame()
-	if !tt.HasText("Welcome to Guta") || !tt.HasText("Open folder as vault") || !tt.HasText("Create new vault") {
+	if !tt.HasText("Welcome to 谷塔") || !tt.HasText("Open folder as vault") || !tt.HasText("Create new vault") {
 		t.Fatalf("expected en-US welcome state after locale switch, got texts=%v", tt.Texts())
 	}
 	state.SetLocale(desktop.LocaleZH)

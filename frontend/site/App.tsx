@@ -11,7 +11,6 @@ import {
   IconPanelLeft,
   IconSearch,
   IconSun,
-  IconVault,
   NodeTypeIcon,
 } from "./components/Icons.tsx";
 import { KdocView } from "./components/KdocView.tsx";
@@ -164,7 +163,7 @@ export function App() {
       .then((data) => {
         setSite(data);
         setThemeMode(loadStoredThemeMode(data.themes?.mode));
-        document.title = data.title || "Guta Site";
+        document.title = data.title || "谷塔站点";
       })
       .catch((err) => {
         setSiteError(err instanceof Error ? err.message : String(err));
@@ -807,7 +806,7 @@ export function App() {
             onClick={() => setDrawerOpen(false)}
           >
             <span className="guta-sidebar-brand-icon" aria-hidden="true">
-              <IconVault size={14} />
+              <img src="./logo-mark.png" alt="" width={16} height={16} draggable={false} />
             </span>
             <span className="guta-sidebar-brand-text">{site.title}</span>
           </a>
@@ -840,7 +839,15 @@ export function App() {
               <IconPanelLeft size={15} />
             </button>
             <a href={buildHomeRoute()} className="guta-header-brand">
-              {site.title}
+              <img
+                className="guta-header-brand-mark"
+                src="./logo-mark.png"
+                alt=""
+                width={16}
+                height={16}
+                draggable={false}
+              />
+              <span>{site.title}</span>
             </a>
           </div>
           <div className="guta-header-right">

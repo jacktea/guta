@@ -1,0 +1,33 @@
+{
+  "name": "谷塔",
+  "slug": "guta",
+  "identifier": "io.github.jacktea.guta",
+  "version": "0.0.1",
+  "copyright": "Copyright © 2026 jacktea",
+  "publisher": "jacktea",
+  "license": "Apache-2.0",
+  "icon": "resources/icon.png",
+  "main": "./cmd/guta",
+  "out": "build",
+  "resourcesExclude": [
+    "icon.png",
+    "logo.png",
+    "logo-zh.png",
+    "logo-mark.png"
+  ],
+  "windows": {
+    "displayName": "谷塔",
+    "installDirName": "Guta"
+  },
+  "linux": {
+    "maintainer": "jacktea",
+    "comment": "本地优先的知识库与富文本编辑器",
+    "categories": [
+      "Office",
+      "TextEditor"
+    ],
+    "command": [
+      "guta"
+    ]
+  }
+}

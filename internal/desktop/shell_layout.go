@@ -907,6 +907,7 @@ func titleBarView(st *ShellState) {
 				s.Width(s.Fill),
 				s.NoShrink(true),
 				s.Align(s.Center),
+				s.Gap(6),
 				s.Background(s.Palette.Surface),
 				s.BorderWidth(0, 0, 1, 0),
 				s.BorderColor(s.Palette.Border),
@@ -923,7 +924,8 @@ func titleBarView(st *ShellState) {
 				}),
 			).
 			Children(func() {
-				ui.Text("Guta").Style(
+				ui.Image(appMark()).Style(s.Width(16), s.Height(16), s.NoShrink(true))
+				ui.Text("谷塔").Style(
 					s.FontSize(12),
 					s.FontWeight(s.Semibold),
 					s.TextColor(s.Palette.TextMuted),
@@ -2185,7 +2187,6 @@ func docNavBarView(st *ShellState) {
 
 // welcomeEmptyView mirrors Obsidian's vault onboarding empty state when no vault is open.
 func welcomeEmptyView(st *ShellState) {
-	ic := icons()
 	ui.Column().Style(
 		s.Grow(1),
 		s.Width(s.Fill),
@@ -2206,7 +2207,7 @@ func welcomeEmptyView(st *ShellState) {
 				s.BorderColor(s.Palette.Border),
 			).Children(func() {
 				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-					ui.Icon(ic.vault).Style(s.Width(28), s.Height(28), s.TextColor(s.Palette.Accent))
+					ui.Image(appMark()).Style(s.Width(44), s.Height(44), s.NoShrink(true))
 					ui.Column().Style(s.Gap(2)).Children(func() {
 						ui.Text(t.WelcomeTitle).Style(s.FontSize(20), s.FontWeight(s.Bold))
 						ui.Text(t.WelcomeSubtitle).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
@@ -2252,6 +2253,7 @@ func emptyTabView(st *ShellState) {
 	).Children(func() {
 		ui.Dynamic(func() {
 			t := st.T()
+			ui.Image(appMark()).Style(s.Width(40), s.Height(40))
 			ui.Text(t.NoFileOpen).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 			ui.Column().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Button(t.CreateNewNoteHint).Style(compactChipSt).OnClick(st.NewDocumentTabFromUI)

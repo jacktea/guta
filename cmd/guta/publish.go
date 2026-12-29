@@ -90,7 +90,7 @@ func runPublishCLIWithDeps(ctx context.Context, args []string, stdout, stderr io
 	fs.StringVar(&homeNodeFlag, "home-node", "", "home document node ID")
 	fs.Var(&excludeTags, "exclude-tag", "tag to exclude recursively (repeatable or comma-separated)")
 	fs.BoolVar(&includePDFAnn, "include-pdf-annotations", true, "include PDF annotations and comments in export and search index")
-	fs.BoolVar(&forceFlag, "force", false, "allow writing into a non-empty directory without a Guta manifest")
+	fs.BoolVar(&forceFlag, "force", false, "allow writing into a non-empty directory without a 谷塔 manifest")
 	fs.BoolVar(&serveFlag, "serve", false, "start a local loopback preview server after publishing")
 	fs.IntVar(&portFlag, "port", 0, "port for --serve (default 0 chooses a random free port)")
 	fs.BoolVar(&openFlag, "open", false, "open the preview URL in the default browser (with --serve)")
@@ -240,5 +240,5 @@ func resolvePublishVaultPath(flagPath string) (string, error) {
 	if err != nil && !errors.Is(err, platform.ErrNoActiveVault) {
 		return "", fmt.Errorf("load active vault config: %w", err)
 	}
-	return "", errors.New("no vault specified (use --vault, set GUTA_VAULT_PATH, or open a vault in Guta)")
+	return "", errors.New("no vault specified (use --vault, set GUTA_VAULT_PATH, or open a vault in 谷塔)")
 }
